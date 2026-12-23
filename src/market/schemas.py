@@ -263,3 +263,8 @@ class OwnedCourse(ResponseBody):
     lessons: list[OwnedLesson]
     progress: Progress
     own_review: Review | None
+
+
+class Recommendations(ResponseBody):
+    strategy: Literal["bought_together", "popular"]
+    items: list[CourseCard]

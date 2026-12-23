@@ -156,6 +156,13 @@ class Course(Base):
             "id",
             postgresql_where=text(PUBLISHED),
         ),
+        Index(
+            "ix_courses_popular",
+            "sales",
+            "published_at",
+            "id",
+            postgresql_where=text(PUBLISHED),
+        ),
         Index("ix_courses_price", "price_minor", "id", postgresql_where=text(PUBLISHED)),
         Index(
             "ix_courses_rating",
@@ -223,9 +230,10 @@ class OrderLine(Base):
     """Title and price are copies: an order does not change with the course."""
 
     __tablename__ = "order_lines"
+    __table_args__ = (Index(None, "course_id", "order_id"),)
 
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
-    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id"), primary_key=True, index=True)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id"), primary_key=True)
     title: Mapped[str]
     price_minor: Mapped[int]
 

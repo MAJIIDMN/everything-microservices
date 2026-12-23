@@ -12,11 +12,6 @@ from tests.contract.openapi_diff import differences, operations
 
 CONTRACT = Path(__file__).parents[2] / "contracts" / "openapi.yaml"
 
-# Operations of the contract that no code serves yet. A served one must leave this list.
-NOT_BUILT = {
-    *("getRecommendations",),
-}
-
 
 @pytest.fixture(scope="module")
 def contract() -> dict[str, Any]:
@@ -34,10 +29,7 @@ def served() -> dict[str, Any]:
 def test_served_operations_equal_the_contract(
     served: dict[str, Any], contract: dict[str, Any]
 ) -> None:
-    expected = operations(contract)
-    assert expected.keys() >= NOT_BUILT
-    built = {name: value for name, value in expected.items() if name not in NOT_BUILT}
-    assert "\n".join(differences(operations(served), built)) == ""
+    assert "\n".join(differences(operations(served), operations(contract))) == ""
 
 
 def test_served_document_header_equals_the_contract(

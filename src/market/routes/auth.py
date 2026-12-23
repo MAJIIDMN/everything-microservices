@@ -28,6 +28,16 @@ def _signed_in(
 SignedInUser = Annotated[Identity, Depends(_signed_in)]
 
 
+def _maybe_signed_in(request: Request) -> Identity | None:
+    """For routes that work without a token. A bad one counts as none."""
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    secret = request.app.state.settings.token_secret.get_secret_value()
+    return read_access_token(token, secret) if scheme.lower() == "bearer" else None
+
+
+OptionalUser = Annotated[Identity | None, Depends(_maybe_signed_in)]
+
+
 def _instructor(caller: SignedInUser) -> Identity:
     if caller.role != "instructor":
         raise Problem("forbidden")
