@@ -14,7 +14,6 @@ CONTRACT = Path(__file__).parents[2] / "contracts" / "openapi.yaml"
 
 # Operations of the contract that no code serves yet. A served one must leave this list.
 NOT_BUILT = {
-    *("listCategories", "listCourses", "getCourse"),
     *("listReviews", "createReview", "getRecommendations"),
     *("getCart", "addToCart", "removeFromCart"),
     *("listOrders", "createOrder", "getOrder", "payOrder", "cancelOrder", "refundOrder"),
@@ -43,7 +42,7 @@ def test_served_operations_equal_the_contract(
     expected = operations(contract)
     assert expected.keys() >= NOT_BUILT
     built = {name: value for name, value in expected.items() if name not in NOT_BUILT}
-    assert differences(operations(served), built) == []
+    assert "\n".join(differences(operations(served), built)) == ""
 
 
 def test_served_document_header_equals_the_contract(

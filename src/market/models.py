@@ -1,12 +1,28 @@
 """Tables. The migrations in market/migrations build them, a test compares both."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, MetaData, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import (
+    CheckConstraint,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    Numeric,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.orm import DeclarativeBase, Mapped, deferred, mapped_column, relationship
 
 from market.ids import uuid7
+
+PUBLISHED = "status = 'published'"
 
 
 class Base(DeclarativeBase):
@@ -55,3 +71,88 @@ class RateLimitHit(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
     key: Mapped[bytes]
     at: Mapped[datetime]
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+
+
+class Lesson(Base):
+    __tablename__ = "lessons"
+    __table_args__ = (
+        UniqueConstraint("course_id", "position", deferrable=True, initially="DEFERRED"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    title: Mapped[str]
+    body: Mapped[str] = mapped_column(deferred=True, deferred_raiseload=True)
+    duration_s: Mapped[int]
+
+
+class Course(Base):
+    __tablename__ = "courses"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    slug: Mapped[str] = mapped_column(unique=True)
+    instructor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"))
+    title: Mapped[str]
+    summary: Mapped[str]
+    description: Mapped[str]
+    level: Mapped[str]
+    price_minor: Mapped[int]
+    currency: Mapped[str]
+    status: Mapped[str]
+    rating_avg: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    rating_count: Mapped[int] = mapped_column(default=0)
+    published_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime]
+    version: Mapped[int] = mapped_column(default=1)
+    search: Mapped[str] = deferred(
+        mapped_column(
+            TSVECTOR,
+            Computed(
+                "setweight(to_tsvector('english', title), 'A') || "
+                "setweight(to_tsvector('english', summary), 'B')",
+                persisted=True,
+            ),
+        ),
+        raiseload=True,
+    )
+
+    # Loading one of these by accident is an error, queries ask for them.
+    category: Mapped[Category] = relationship(lazy="raise")
+    instructor: Mapped[User] = relationship(lazy="raise")
+    lessons: Mapped[list[Lesson]] = relationship(
+        lazy="raise", order_by=Lesson.position, cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("price_minor >= 0", name="price"),
+        CheckConstraint("level IN ('beginner', 'intermediate', 'advanced')", name="level"),
+        CheckConstraint("status IN ('draft', 'published', 'withdrawn')", name="status"),
+        CheckConstraint("status = 'draft' OR published_at IS NOT NULL", name="date"),
+        Index(None, "instructor_id", "id"),
+        Index(None, "search", postgresql_using="gin"),
+        Index("ix_courses_newest", "published_at", "id", postgresql_where=text(PUBLISHED)),
+        Index(
+            "ix_courses_category",
+            "category_id",
+            "published_at",
+            "id",
+            postgresql_where=text(PUBLISHED),
+        ),
+        Index("ix_courses_price", "price_minor", "id", postgresql_where=text(PUBLISHED)),
+        Index(
+            "ix_courses_rating",
+            func.coalesce(rating_avg, text("0")),
+            "id",
+            postgresql_where=text(PUBLISHED),
+        ),
+    )

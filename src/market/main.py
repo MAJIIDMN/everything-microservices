@@ -9,7 +9,7 @@ from market.db import make_engine
 from market.errors import install_error_handlers
 from market.observability import RequestIdMiddleware, configure_logging
 from market.openapi import install_openapi
-from market.routes import identity, operations
+from market.routes import catalog, identity, operations
 
 
 @asynccontextmanager
@@ -34,6 +34,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     install_openapi(app)
     app.add_middleware(RequestIdMiddleware)
-    for module in (identity, operations):
+    for module in (identity, catalog, operations):
         app.include_router(module.router)
     return app

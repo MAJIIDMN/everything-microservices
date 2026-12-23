@@ -39,6 +39,10 @@ def operations(document: dict[str, Any]) -> dict[str, Any]:
                 continue
             resolved = _resolve(operation, document)
             parameters = resolved.pop("parameters", [])
+            for parameter in parameters:
+                # FastAPI repeats the description of a parameter in its schema.
+                if parameter["schema"].get("description") == parameter.get("description"):
+                    parameter["schema"].pop("description", None)
             resolved["parameters"] = {f"{p['in']} {p['name']}": p for p in parameters}
             resolved.setdefault("security", document.get("security", []))
             found[operation["operationId"]] = {"route": f"{method} {path}", **resolved}

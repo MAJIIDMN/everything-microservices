@@ -1,5 +1,6 @@
 """Request and response bodies. Names and limits follow contracts/openapi.yaml."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -13,7 +14,9 @@ def _without_nul(value: str) -> str:
 
 
 Text = Annotated[str, AfterValidator(_without_nul)]
+NotNegative = Annotated[int, Field(ge=0)]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
+Level = Literal["beginner", "intermediate", "advanced"]
 Role = Literal["learner", "instructor"]
 
 
@@ -69,3 +72,52 @@ class RegisterRequest(RequestBody):
 class LoginRequest(RequestBody):
     email: Email = Field(max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+
+class Page[Item](ResponseBody):
+    items: list[Item]
+    next_cursor: str | None
+
+
+class Money(ResponseBody):
+    amount_minor: NotNegative
+    currency: str = Field(pattern="^[A-Z]{3}$")
+
+
+class Rating(ResponseBody):
+    average: Annotated[float, Field(ge=1, le=5)] | None
+    count: NotNegative
+
+
+class Category(ResponseBody):
+    slug: str
+    name: str
+
+
+class Categories(ResponseBody):
+    items: list[Category]
+
+
+class CourseCard(ResponseBody):
+    id: UUID
+    slug: str
+    title: str
+    summary: str
+    category: str
+    level: Level
+    price: Money
+    rating: Rating
+    instructor_name: str
+
+
+class LessonOutline(ResponseBody):
+    id: UUID
+    position: int
+    title: str
+    duration_s: int
+
+
+class Course(CourseCard):
+    description: str = Field(description="Markdown without HTML")
+    lessons: list[LessonOutline]
+    published_at: datetime
