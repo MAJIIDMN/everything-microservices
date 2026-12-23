@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 )
 
@@ -16,6 +17,7 @@ const defaultTimeout = 10 * time.Second
 
 type API struct {
 	Service *service.Service
+	Tokens  auth.Tokens
 	Log     *slog.Logger
 	Timeout time.Duration // of one request, 10 seconds when it is 0
 }
@@ -31,6 +33,12 @@ type handlerFunc func(w http.ResponseWriter, r *http.Request) error
 
 func (a *API) routes() []route {
 	return []route{
+		{"POST /v1/auth/register", a.register},
+		{"POST /v1/auth/login", a.login},
+		{"POST /v1/auth/refresh", a.refresh},
+		{"POST /v1/auth/logout", a.logout},
+		{"GET /v1/me", a.signedIn(a.me)},
+
 		{"GET /healthz", a.health},
 		{"GET /readyz", a.ready},
 		{"GET /openapi.yaml", a.contract},

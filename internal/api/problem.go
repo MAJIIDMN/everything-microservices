@@ -18,9 +18,14 @@ type answer struct {
 }
 
 var answers = map[problem.Code]answer{
+	problem.Unauthenticated:    {401, "Not signed in"},
+	problem.InvalidCredentials: {401, "Wrong email or password"},
+	problem.Forbidden:          {403, "Not allowed"},
 	problem.NotFound:           {404, "Not found"},
 	problem.MethodNotAllowed:   {405, "Method not allowed"},
+	problem.EmailTaken:         {409, "This email has an account"},
 	problem.ValidationFailed:   {422, "Invalid input"},
+	problem.RateLimited:        {429, "Too many attempts"},
 	problem.Internal:           {500, "Something went wrong"},
 	problem.ServiceUnavailable: {503, "Service unavailable"},
 }

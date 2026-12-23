@@ -1,4 +1,7 @@
 // Command market is the application: the HTTP API and its background work in one process.
+//
+//	market          serve
+//	market migrate  bring the database up to date
 package main
 
 import (
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/api"
+	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
@@ -26,17 +30,23 @@ const shutdownTimeout = 20 * time.Second
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Getenv, os.Stderr); err != nil {
+	if err := run(ctx, os.Args[1:], os.Getenv, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "market:", err)
 		os.Exit(1)
 	}
 }
 
 // run serves until ctx ends, then finishes the open requests.
-func run(ctx context.Context, getenv func(string) string, logs io.Writer) error {
+func run(ctx context.Context, args []string, getenv func(string) string, logs io.Writer) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err
+	}
+	if len(args) > 0 {
+		if len(args) > 1 || args[0] != "migrate" {
+			return fmt.Errorf("unknown arguments %q", args)
+		}
+		return store.Migrate(ctx, cfg.DatabaseURL)
 	}
 	log := logging.New(logs)
 	db, err := store.Open(cfg.DatabaseURL, cfg.DBPoolSize)
@@ -45,7 +55,11 @@ func run(ctx context.Context, getenv func(string) string, logs io.Writer) error 
 	}
 	defer db.Close()
 
-	app := &api.API{Service: service.New(db), Log: log}
+	app := &api.API{
+		Service: service.New(db, service.Options{RegistrationsPerAddress: cfg.RegistrationsPerAddress}),
+		Tokens:  auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
+		Log:     log,
+	}
 	server := &http.Server{
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

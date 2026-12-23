@@ -1,20 +1,18 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/api"
+	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
@@ -28,6 +26,13 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "test database:", err)
 		os.Exit(1)
+	}
+	if url != "" {
+		if err := store.Migrate(context.Background(), url); err != nil {
+			drop()
+			fmt.Fprintln(os.Stderr, "migrations:", err)
+			os.Exit(1)
+		}
 	}
 	databaseURL = url
 	code := m.Run()
@@ -60,37 +65,13 @@ func needsPostgres(t *testing.T) {
 func offline(t *testing.T) http.Handler {
 	t.Helper()
 	pool := openPool(t, "postgres://nobody@127.0.0.1:1/none", 2)
-	app := &api.API{Service: service.New(pool), Log: slog.New(slog.DiscardHandler)}
-	return app.Handler()
+	return newAPI(pool).Handler()
 }
 
-// response is an answer of the application with its decoded body.
-type response struct {
-	*httptest.ResponseRecorder
-	JSON map[string]any
-}
-
-// call sends a request and checks the answer against the contract.
-func call(t *testing.T, app http.Handler, method, target string) response {
-	t.Helper()
-	recorder := httptest.NewRecorder()
-	app.ServeHTTP(recorder, httptest.NewRequest(method, target, nil))
-	if err := served.check(method, strings.Split(target, "?")[0], recorder); err != nil {
-		t.Errorf("contract: %v", err)
-	}
-	answer := response{ResponseRecorder: recorder}
-	if recorder.Body.Len() > 0 {
-		if err := json.NewDecoder(bytes.NewReader(recorder.Body.Bytes())).Decode(&answer.JSON); err != nil {
-			t.Fatalf("%s %s: body is not JSON: %v", method, target, err)
-		}
-	}
-	return answer
-}
-
-// wantProblem checks the status and the code of an error.
-func (r response) wantProblem(t *testing.T, status int, code string) {
-	t.Helper()
-	if r.Code != status || r.JSON["code"] != code {
-		t.Errorf("got %d %v, want %d %s: %s", r.Code, r.JSON["code"], status, code, r.Body)
+func newAPI(pool *pgxpool.Pool) *api.API {
+	return &api.API{
+		Service: service.New(pool, service.Options{}),
+		Tokens:  auth.Tokens{Secret: []byte(tokenSecret), Now: time.Now},
+		Log:     slog.New(slog.DiscardHandler),
 	}
 }

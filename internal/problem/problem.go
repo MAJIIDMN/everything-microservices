@@ -11,9 +11,14 @@ type Code string
 
 const (
 	Internal           Code = "internal_error"
+	EmailTaken         Code = "email_taken"
+	Forbidden          Code = "forbidden"
+	InvalidCredentials Code = "invalid_credentials"
 	MethodNotAllowed   Code = "method_not_allowed"
 	NotFound           Code = "not_found"
+	RateLimited        Code = "rate_limited"
 	ServiceUnavailable Code = "service_unavailable"
+	Unauthenticated    Code = "unauthenticated"
 	ValidationFailed   Code = "validation_failed"
 )
 

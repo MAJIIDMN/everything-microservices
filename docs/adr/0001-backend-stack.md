@@ -14,6 +14,8 @@ Go, with the standard library first: `net/http` for routing, `log/slog` for logs
 |---|---|
 | `github.com/jackc/pgx/v5` | PostgreSQL driver and connection pool. The standard library has none |
 | `github.com/google/uuid` | UUIDv7 ids. The standard library cannot make them |
+| `github.com/golang-jwt/jwt/v5` | Signs and checks access tokens. Hand-written checks of tokens go wrong easily |
+| `golang.org/x/crypto` | Argon2id for passwords. The standard library has only PBKDF2 |
 | `github.com/santhosh-tekuri/jsonschema/v6` | Tests only. Checks answers against the contract |
 | `github.com/goccy/go-yaml` | Tests only. Reads the contract |
 

@@ -12,7 +12,10 @@ func getenv(values map[string]string) func(string) string {
 }
 
 func TestDefaults(t *testing.T) {
-	loaded, err := config.Load(getenv(map[string]string{"MARKET_DATABASE_URL": "postgres://db"}))
+	loaded, err := config.Load(getenv(map[string]string{
+		"MARKET_DATABASE_URL": "postgres://db",
+		"MARKET_TOKEN_SECRET": strings.Repeat("s", 32),
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,11 +25,11 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestEveryMistakeIsReportedAtOnce(t *testing.T) {
-	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0"}))
+	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0", "MARKET_TOKEN_SECRET": "short"}))
 	if err == nil {
 		t.Fatal("a broken configuration was accepted")
 	}
-	for _, name := range []string{"MARKET_DATABASE_URL", "MARKET_DB_POOL_SIZE"} {
+	for _, name := range []string{"MARKET_DATABASE_URL", "MARKET_DB_POOL_SIZE", "MARKET_TOKEN_SECRET"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is missing in %q", name, err)
 		}

@@ -2,55 +2,38 @@ package api_test
 
 import (
 	"context"
-	"log/slog"
-	"net/http"
 	"testing"
 	"time"
-
-	"github.com/MAJIIDMN/everything-microservices/internal/api"
-	"github.com/MAJIIDMN/everything-microservices/internal/service"
 )
 
+func offlineClient(t *testing.T) *client {
+	return &client{t: t, handler: offline(t)}
+}
+
 func TestHealthNeedsNoDatabase(t *testing.T) {
-	answer := call(t, offline(t), "GET", "/healthz")
-	if answer.Code != http.StatusOK || answer.JSON["status"] != "ok" {
-		t.Errorf("got %d %s", answer.Code, answer.Body)
-	}
+	equal(t, offlineClient(t).get("/healthz").want(200).at("status"), "ok")
 }
 
 func TestNotReadyWithoutADatabase(t *testing.T) {
-	answer := call(t, offline(t), "GET", "/readyz")
-	answer.wantProblem(t, 503, "service_unavailable")
-	if got := answer.Header().Get("Content-Type"); got != "application/problem+json" {
-		t.Errorf("content type %q", got)
-	}
-	if got := answer.Header().Get("Retry-After"); got != "5" {
-		t.Errorf("Retry-After %q", got)
-	}
+	answer := offlineClient(t).get("/readyz").wantProblem(503, "service_unavailable")
+	equal(t, answer.Header().Get("Content-Type"), "application/problem+json")
+	equal(t, answer.Header().Get("Retry-After"), "5")
 }
 
 func TestErrorsAreProblemDocumentsWithTheRequestID(t *testing.T) {
-	answer := call(t, offline(t), "GET", "/nowhere")
-	answer.wantProblem(t, 404, "not_found")
+	answer := offlineClient(t).get("/nowhere").wantProblem(404, "not_found")
 	if id := answer.Header().Get("X-Request-Id"); id == "" || answer.JSON["request_id"] != id {
 		t.Errorf("header %q, body %v", id, answer.JSON["request_id"])
 	}
 }
 
 func TestWrongMethodNamesTheRightOnes(t *testing.T) {
-	answer := call(t, offline(t), "POST", "/healthz")
-	answer.wantProblem(t, 405, "method_not_allowed")
-	if got := answer.Header().Get("Allow"); got != "GET, HEAD" {
-		t.Errorf("Allow %q", got)
-	}
+	answer := offlineClient(t).do("POST", "/healthz", nil).wantProblem(405, "method_not_allowed")
+	equal(t, answer.Header().Get("Allow"), "GET, HEAD")
 }
 
 func TestReadyWithPostgreSQL(t *testing.T) {
-	needsPostgres(t)
-	app := &api.API{Service: service.New(openPool(t, databaseURL, 2)), Log: slog.New(slog.DiscardHandler)}
-	if answer := call(t, app.Handler(), "GET", "/readyz"); answer.Code != http.StatusOK {
-		t.Errorf("got %d %s", answer.Code, answer.Body)
-	}
+	newShop(t).guest().get("/readyz").want(200)
 }
 
 func TestAFullPoolAnswers503(t *testing.T) {
@@ -61,6 +44,8 @@ func TestAFullPoolAnswers503(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Release()
-	app := &api.API{Service: service.New(pool), Log: slog.New(slog.DiscardHandler), Timeout: 100 * time.Millisecond}
-	call(t, app.Handler(), "GET", "/readyz").wantProblem(t, 503, "service_unavailable")
+	app := newAPI(pool)
+	app.Timeout = 100 * time.Millisecond
+	c := &client{t: t, handler: app.Handler()}
+	c.get("/readyz").wantProblem(503, "service_unavailable")
 }

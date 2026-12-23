@@ -1,4 +1,4 @@
-.PHONY: setup lint format vuln test test-pg db-up db-down run
+.PHONY: setup lint generate format vuln test test-pg db-up db-down migrate run
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -10,11 +10,15 @@ setup: ## Download the modules and build the pinned tools into bin/
 	go mod download
 	go build -C tools -o ../bin/ tool
 
-lint: ## Formatting, suspicious code and an untidy go.mod
+lint: ## Formatting, suspicious code, an untidy go.mod and stale generated code
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
 	go mod tidy -diff
 	go vet ./...
 	bin/staticcheck ./...
+	bin/sqlc diff
+
+generate: ## Go code from the SQL in internal/store/queries
+	bin/sqlc generate
 
 format:
 	gofmt -w .
@@ -39,5 +43,8 @@ db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
 db-down:
 	docker stop $(PG_CONTAINER)
 
-run: ## Needs a .env file, see .env.example
+migrate: ## Needs a .env file, see .env.example
+	set -a && . ./.env && set +a && go run ./cmd/market migrate
+
+run: migrate
 	set -a && . ./.env && set +a && go run ./cmd/market
