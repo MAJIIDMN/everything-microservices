@@ -22,6 +22,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, deferred, mapped_column, rel
 
 from market.ids import uuid7
 
+# The only currency on sale. Amounts carry it, so that a second one needs no migration.
+CURRENCY = "USD"
 PUBLISHED = "status = 'published'"
 
 
@@ -111,6 +113,7 @@ class Course(Base):
     status: Mapped[str]
     rating_avg: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
     rating_count: Mapped[int] = mapped_column(default=0)
+    sales: Mapped[int] = mapped_column(default=0)
     published_at: Mapped[datetime | None]
     updated_at: Mapped[datetime]
     version: Mapped[int] = mapped_column(default=1)
@@ -135,6 +138,7 @@ class Course(Base):
 
     __table_args__ = (
         CheckConstraint("price_minor >= 0", name="price"),
+        CheckConstraint("sales >= 0", name="sales"),
         CheckConstraint("level IN ('beginner', 'intermediate', 'advanced')", name="level"),
         CheckConstraint("status IN ('draft', 'published', 'withdrawn')", name="status"),
         CheckConstraint("status = 'draft' OR published_at IS NOT NULL", name="date"),

@@ -17,9 +17,13 @@ log = logging.getLogger(__name__)
 CATALOGUE: dict[str, tuple[int, str]] = {
     "unauthenticated": (401, "Not signed in"),
     "invalid_credentials": (401, "Wrong email or password"),
+    "forbidden": (403, "Not allowed"),
     "not_found": (404, "Not found"),
     "method_not_allowed": (405, "Method not allowed"),
     "email_taken": (409, "This email has an account"),
+    "course_not_publishable": (409, "This course cannot be on sale"),
+    "course_not_published": (409, "This course was never on sale"),
+    "version_conflict": (409, "Somebody else saved this course"),
     "validation_failed": (422, "Invalid input"),
     "rate_limited": (429, "Too many attempts"),
     "internal_error": (500, "Something went wrong"),

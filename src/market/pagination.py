@@ -3,12 +3,18 @@
 import base64
 import json
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from pydantic import TypeAdapter
 
 from market.errors import Problem
+
+
+class HasId(Protocol):
+    @property
+    def id(self) -> UUID: ...
+
 
 type After[Value] = tuple[Value, UUID] | None
 
@@ -29,6 +35,16 @@ def decode_cursor[Value](cursor: str | None, sort: str, value: TypeAdapter[Value
         return value.validate_python(found_value), UUID(row_id)
     except (ValueError, TypeError, AttributeError) as error:
         raise Problem("validation_failed", errors=[("cursor", "invalid_format")]) from error
+
+
+def encode_id_cursor(row: HasId) -> str:
+    """For lists in the order of their ids: a uuid7 sorts by creation time."""
+    return encode_cursor("id", "", row.id)
+
+
+def decode_id_cursor(cursor: str | None) -> UUID | None:
+    after = decode_cursor(cursor, "id", TypeAdapter(str))
+    return after and after[1]
 
 
 def cut_page[Row](

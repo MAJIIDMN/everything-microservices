@@ -5,11 +5,18 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+from pydantic_core import PydanticCustomError
 
 
 def _without_nul(value: str) -> str:
     if "\0" in value:
         raise ValueError("PostgreSQL cannot store NUL characters")
+    return value
+
+
+def _fits_the_column(value: int) -> int:
+    if value >= 2**31:
+        raise PydanticCustomError("less_than_equal", "Must be less than 2147483648")
     return value
 
 
@@ -121,3 +128,40 @@ class Course(CourseCard):
     description: str = Field(description="Markdown without HTML")
     lessons: list[LessonOutline]
     published_at: datetime
+
+
+class LessonInput(RequestBody):
+    # Null is refused: the default is not validated, a sent value is.
+    id: UUID = Field(  # type: ignore[assignment]
+        default=None, strict=False, description="Leave out for a new lesson"
+    )
+    title: Text = Field(min_length=1, max_length=120)
+    body: Text = Field(min_length=1, max_length=50_000)
+    duration_s: Annotated[NotNegative, AfterValidator(_fits_the_column)]
+
+
+class _CourseContent(BaseModel):
+    title: Text = Field(min_length=1, max_length=120)
+    summary: Text = Field(min_length=1, max_length=300)
+    description: Text = Field(min_length=1, max_length=20_000)
+    category: Text
+    level: Level
+    lessons: list[LessonInput] = Field(max_length=100)
+
+
+class CourseInput(_CourseContent, RequestBody):
+    price_minor: int = Field(ge=0, le=100_000)
+
+
+class CourseUpdate(CourseInput):
+    version: int = Field(description="Version that was read")
+
+
+class InstructorCourse(_CourseContent, ResponseBody):
+    id: UUID
+    slug: str
+    status: Literal["draft", "published", "withdrawn"]
+    version: int
+    price: Money
+    sales: int
+    updated_at: datetime

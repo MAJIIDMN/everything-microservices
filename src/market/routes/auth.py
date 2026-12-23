@@ -28,6 +28,15 @@ def _signed_in(
 SignedInUser = Annotated[Identity, Depends(_signed_in)]
 
 
+def _instructor(caller: SignedInUser) -> Identity:
+    if caller.role != "instructor":
+        raise Problem("forbidden")
+    return caller
+
+
+Instructor = Annotated[Identity, Depends(_instructor)]
+
+
 def client_address(request: Request) -> str:
     # Behind a proxy, uvicorn's --forwarded-allow-ips decides whose X-Forwarded-For counts.
     return request.client.host if request.client else ""

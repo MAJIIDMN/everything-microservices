@@ -12,6 +12,8 @@
 | Unknown fields | The frontend ignores them. The backend rejects them in requests with 422 |
 | Unknown enum values | The frontend shows a neutral label and does not crash |
 | Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
+| Text | A NUL character answers 422, PostgreSQL cannot store it |
+| `duration_s` | Up to 2147483647. A higher value answers 422 |
 | Tracing | The backend returns `X-Request-Id`. The frontend shows it on error screens |
 
 ## Authentication
@@ -56,12 +58,23 @@ The frontend decides on `code`, never on `title` or `detail`. For `validation_fa
 | 409 | `order_not_payable` | Reload the order |
 | 409 | `refund_not_allowed` | Show the reason |
 | 409 | `already_reviewed` | Open the existing review |
-| 409 | `course_not_publishable` | List what is missing |
+| 409 | `course_not_publishable` | List what is missing from `errors` |
+| 409 | `course_not_published` | Reload the course. A draft cannot be withdrawn |
 | 409 | `version_conflict` | Reload the draft, keep the user's text |
 | 422 | `validation_failed` | Messages on the fields |
 | 422 | `idempotency_key_reused` | Bug. Report it, create a new key |
 | 429 | `rate_limited` | Wait for `Retry-After` |
+| 500 | `internal_error` | Error screen with the request id |
+| 503 | `service_unavailable` | Error screen, try again after `Retry-After` |
 | 503 | `payments_unavailable` | "Payment is not available right now. Your order is saved." |
+
+## Courses
+
+- A price of 0 in a draft means "no price yet". Such a course cannot be published.
+- Publishing a published course or withdrawing a withdrawn one answers 200 and changes nothing.
+- Withdrawing is final. Publishing again answers `course_not_publishable`.
+- A published or withdrawn course must keep a price and at least one lesson.
+- A withdrawn course answers 404 on its public page. Its owners keep it in their library.
 
 ## Checkout
 

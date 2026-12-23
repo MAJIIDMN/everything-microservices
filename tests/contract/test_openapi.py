@@ -18,8 +18,7 @@ NOT_BUILT = {
     *("getCart", "addToCart", "removeFromCart"),
     *("listOrders", "createOrder", "getOrder", "payOrder", "cancelOrder", "refundOrder"),
     *("getLibrary", "getOwnedCourse", "completeLesson", "reopenLesson"),
-    *("listOwnCourses", "createCourse", "getOwnCourse", "updateCourse"),
-    *("publishCourse", "withdrawCourse", "providerWebhook"),
+    "providerWebhook",
 }
 
 
