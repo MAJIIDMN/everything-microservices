@@ -82,12 +82,16 @@ def create(
         return show(order)
 
 
+def require_own(db: Session, user_id: UUID, order_id: UUID, *, lock: bool = False) -> models.Order:
+    order = orders.own_order(db, user_id, order_id, lock=lock)
+    if order is None:
+        raise Problem("not_found")
+    return order
+
+
 def get_own(db: Session, user_id: UUID, order_id: UUID) -> Order:
     with db.begin():
-        order = orders.own_order(db, user_id, order_id)
-        if order is None:
-            raise Problem("not_found")
-        return show(order)
+        return show(require_own(db, user_id, order_id))
 
 
 def list_own(db: Session, user_id: UUID, cursor: str | None, limit: int) -> Page[Order]:
@@ -100,9 +104,7 @@ def list_own(db: Session, user_id: UUID, cursor: str | None, limit: int) -> Page
 
 def cancel(db: Session, user_id: UUID, order_id: UUID) -> Order:
     with db.begin():
-        order = orders.own_order(db, user_id, order_id, lock=True)
-        if order is None:
-            raise Problem("not_found")
+        order = require_own(db, user_id, order_id, lock=True)
         if order.status not in ("pending_payment", "cancelled"):
             raise Problem("order_already_paid")
         if order.status == "pending_payment":

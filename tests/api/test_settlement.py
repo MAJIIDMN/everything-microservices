@@ -242,3 +242,28 @@ def test_old_tokens_and_attempts_are_deleted(shop: Shop) -> None:
     with shop.app.state.sessions() as db:
         for table in (RefreshToken, RateLimitHit):
             assert db.scalar(select(func.count()).select_from(table)) == 0
+
+
+def test_a_refund_of_an_earlier_attempt_keeps_the_paid_order(shop: Shop) -> None:
+    ada = shop.learner()
+    course = shop.course()
+    order = buy(ada, course)
+    pay(ada, order, "tok_slow")
+    (first,) = shop.provider._charges.values()
+    failed = {
+        "id": "evt_a",
+        "type": "charge.failed",
+        "charge_id": first.id,
+        "created_at": "2027-01-05T10:15:30Z",
+    }
+    shop.webhook(failed)
+    pay(ada, order, "tok_ok")
+    shop.wait(1)
+    assert state(ada, order) == ("completed", "captured")
+
+    shop.wait(8)
+    shop.work()
+    shop.wait(1)
+    assert first.status == "refunded"
+    assert state(ada, order) == ("completed", "captured")
+    assert ada.get(f"/v1/library/{course.id}").status_code == 200

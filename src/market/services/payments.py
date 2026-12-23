@@ -21,7 +21,7 @@ from market.provider import NoAnswer, NotReached, ProviderClient, UnknownToken
 from market.repositories import catalog, orders, payments
 from market.repositories import learning as enrolments
 from market.services import learning
-from market.services.orders import REFUND_PERIOD, get_own, show
+from market.services.orders import REFUND_PERIOD, get_own, require_own, show
 
 log = logging.getLogger(__name__)
 
@@ -61,9 +61,7 @@ def start(
 
 def _open_payment(db: Session, user_id: UUID, order_id: UUID, check_after: timedelta) -> Payment:
     with db.begin():
-        order = orders.own_order(db, user_id, order_id, lock=True)
-        if order is None:
-            raise Problem("not_found")
+        order = require_own(db, user_id, order_id, lock=True)
         now = clock.now()
         if order.status == "cancelled":
             raise Problem("order_not_payable")
@@ -163,8 +161,10 @@ def _apply(
         # The money was taken for an attempt that counts as failed.
         _request_refund(payment)
     elif status == "refunded" and payment.status != "refunded":
+        # An earlier attempt can be paid back while a later one has paid the order.
+        paid_the_order = payment.status == "captured"
         payment.status = "refunded"
-        if order.status in ("completed", "refund_pending"):
+        if paid_the_order and order.status in ("completed", "refund_pending"):
             order.status = "refunded"
             learning.revoke(db, order)
     else:
@@ -180,9 +180,7 @@ def _request_refund(payment: Payment) -> None:
 
 def refund(db: Session, user_id: UUID, order_id: UUID, reason: str) -> schemas.Order:
     with db.begin():
-        order = orders.own_order(db, user_id, order_id, lock=True)
-        if order is None:
-            raise Problem("not_found")
+        order = require_own(db, user_id, order_id, lock=True)
         if order.status == "refund_pending":
             return show(order)
         if order.status != "completed" or order.completed_at is None:
