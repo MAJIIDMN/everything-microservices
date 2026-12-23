@@ -67,6 +67,7 @@ func (a *API) routes() []route {
 		{"GET /v1/library/{course_id}", a.signedIn(a.ownedCourse)},
 		{"PUT /v1/library/{course_id}/lessons/{lesson_id}/completion", a.signedIn(a.completeLesson)},
 		{"DELETE /v1/library/{course_id}/lessons/{lesson_id}/completion", a.signedIn(a.reopenLesson)},
+		{"GET /v1/recommendations", a.recommendations},
 
 		{"GET /healthz", a.health},
 		{"GET /readyz", a.ready},

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 )
@@ -74,6 +76,17 @@ func (q *query) integer(name string, smallest, largest int64) *int64 {
 		q.mistake(name, code)
 	}
 	return &number
+}
+
+func (q *query) id(name string) *uuid.UUID {
+	if !q.values.Has(name) {
+		return nil
+	}
+	id, err := uuid.Parse(q.values.Get(name))
+	if err != nil {
+		q.mistake(name, "invalid_format")
+	}
+	return &id
 }
 
 // page reads what all lists have in common.

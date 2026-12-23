@@ -45,9 +45,6 @@ func TestEveryRequestIsCheckedAsTheContractSays(t *testing.T) {
 	c.token = token
 
 	for _, name := range slices.Sorted(maps.Keys(served.operations)) {
-		if slices.Contains(notBuiltYet, name) {
-			continue
-		}
 		method, path, _ := strings.Cut(name, " ")
 		operation := document["paths"].(map[string]any)[path].(map[string]any)[strings.ToLower(method)].(map[string]any)
 		t.Run(operation["operationId"].(string), func(t *testing.T) {

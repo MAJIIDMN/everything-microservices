@@ -179,18 +179,11 @@ func (c *contract) validate(schemaURL string, body []byte) error {
 	return schema.Validate(value)
 }
 
-// notBuiltYet lists the operations of later features. A test fails when one of them exists.
-var notBuiltYet = []string{
-	"GET /v1/recommendations",
-}
-
 func TestTheRoutesAreTheOperationsOfTheContract(t *testing.T) {
 	const contractItself = "GET /openapi.yaml"
 	want := []string{contractItself}
 	for operation := range served.operations {
-		if !slices.Contains(notBuiltYet, operation) {
-			want = append(want, operation)
-		}
+		want = append(want, operation)
 	}
 	got := (&api.API{}).Patterns()
 	slices.Sort(want)
@@ -198,6 +191,20 @@ func TestTheRoutesAreTheOperationsOfTheContract(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("routes\n%s\ncontract\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+func TestProtectedOperationsRefuseGuests(t *testing.T) {
+	c, protected := offlineClient(t), 0
+	for name, operation := range served.operations {
+		if _, public := operation["security"]; public { // an empty list, or the refresh cookie
+			continue
+		}
+		protected++
+		method, path, _ := strings.Cut(name, " ")
+		path = strings.NewReplacer("{", "", "}", "").Replace(path) // even the id does not matter
+		c.do(method, path, nil).wantProblem(401, "unauthenticated")
+	}
+	equal(t, protected, 21)
 }
 
 func TestTheContractIsServedAsItIs(t *testing.T) {
@@ -260,9 +267,6 @@ func uncheckedAnswers() error {
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(served.operations)) {
-		if slices.Contains(notBuiltYet, name) {
-			continue
-		}
 		for status := range served.operations[name]["responses"].(map[string]any) {
 			if strings.HasPrefix(status, "2") && !served.seen[name+" "+status] {
 				errs = append(errs, fmt.Errorf("no test checked %s %s against the contract", name, status))
