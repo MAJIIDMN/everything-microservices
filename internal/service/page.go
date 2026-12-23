@@ -115,3 +115,16 @@ func (p *place) price() (*int32, error) {
 
 // formatFloat writes as many digits as it takes to read the same number back.
 func formatFloat(value float64) string { return strconv.FormatFloat(value, 'g', -1, 64) }
+
+// Many lists are in the order of their ids: a UUIDv7 sorts by the time it was made.
+
+func idCursor(id uuid.UUID) string { return encodeCursor("id", "", id) }
+
+// beforeID returns the id of the last row of the page before, or nil for the first page.
+func (q PageQuery) beforeID() (*uuid.UUID, error) {
+	last, err := decodeCursor(q.Cursor, "id")
+	if last == nil || err != nil {
+		return nil, err
+	}
+	return &last.id, nil
+}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/api"
@@ -93,6 +94,8 @@ type client struct {
 	mu     sync.Mutex
 	token  string
 	cookie string // the refresh token
+
+	identity auth.Identity // for signedIn
 }
 
 func (s *shop) guest() *client { return &client{t: s.t, handler: s.handler} }
@@ -108,6 +111,28 @@ func (s *shop) signUp(email, role string) *client {
 	c := s.guest()
 	c.do("POST", "/v1/auth/register", account(email, role)).want(201)
 	return c
+}
+
+// signedIn returns a client with a new account. It skips the registration, because hashing a
+// password is slow.
+func (s *shop) signedIn(name, role string) *client {
+	s.t.Helper()
+	c := s.guest()
+	c.identity = auth.Identity{UserID: uuid.Must(uuid.NewV7()), Role: role}
+	s.exec(`INSERT INTO users (id, email, password_hash, display_name, role, created_at)
+		VALUES ($1, $2, '-', $3, $4, now())`, c.identity.UserID, name+"@example.com", name, role)
+	s.renew(c)
+	return c
+}
+
+// renew gives a client a new access token. They last only 15 minutes.
+func (s *shop) renew(c *client) {
+	s.t.Helper()
+	token, err := auth.Tokens{Secret: []byte(tokenSecret), Now: s.clock.Now}.Issue(c.identity)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	c.token = token
 }
 
 // do sends a request, with a body unless it is nil, and checks the answer against the contract.

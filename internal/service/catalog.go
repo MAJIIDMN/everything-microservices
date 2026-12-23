@@ -14,6 +14,9 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
 )
 
+// currency is the only one on sale. Amounts carry it, so that a second one needs no migration.
+const currency = "USD"
+
 // Money is an amount in the smallest unit of a currency. It is never a float.
 type Money struct {
 	AmountMinor int64  `json:"amount_minor"`

@@ -23,6 +23,16 @@ func (a *API) signedIn(next signedInFunc) handlerFunc {
 	}
 }
 
+// instructor also refuses learners.
+func (a *API) instructor(next signedInFunc) handlerFunc {
+	return a.signedIn(func(w http.ResponseWriter, r *http.Request, caller auth.Identity) error {
+		if caller.Role != "instructor" {
+			return problem.New(problem.Forbidden)
+		}
+		return next(w, r, caller)
+	})
+}
+
 // caller reads the access token of a request. It returns false for a guest.
 func (a *API) caller(r *http.Request) (auth.Identity, bool) {
 	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")

@@ -16,6 +16,7 @@ Go, with the standard library first: `net/http` for routing, `log/slog` for logs
 | `github.com/google/uuid` | UUIDv7 ids. The standard library cannot make them |
 | `github.com/golang-jwt/jwt/v5` | Signs and checks access tokens. Hand-written checks of tokens go wrong easily |
 | `golang.org/x/crypto` | Argon2id for passwords. The standard library has only PBKDF2 |
+| `golang.org/x/text` | Splits "é" into "e" and an accent, for readable addresses of courses. `pgx` needs it too |
 | `github.com/santhosh-tekuri/jsonschema/v6` | Tests only. Checks answers against the contract |
 | `github.com/goccy/go-yaml` | Tests only. Reads the contract |
 

@@ -10,16 +10,19 @@ import "time"
 type Code string
 
 const (
-	Internal           Code = "internal_error"
-	EmailTaken         Code = "email_taken"
-	Forbidden          Code = "forbidden"
-	InvalidCredentials Code = "invalid_credentials"
-	MethodNotAllowed   Code = "method_not_allowed"
-	NotFound           Code = "not_found"
-	RateLimited        Code = "rate_limited"
-	ServiceUnavailable Code = "service_unavailable"
-	Unauthenticated    Code = "unauthenticated"
-	ValidationFailed   Code = "validation_failed"
+	Internal             Code = "internal_error"
+	CourseNotPublishable Code = "course_not_publishable"
+	CourseNotPublished   Code = "course_not_published"
+	EmailTaken           Code = "email_taken"
+	Forbidden            Code = "forbidden"
+	InvalidCredentials   Code = "invalid_credentials"
+	MethodNotAllowed     Code = "method_not_allowed"
+	NotFound             Code = "not_found"
+	RateLimited          Code = "rate_limited"
+	ServiceUnavailable   Code = "service_unavailable"
+	Unauthenticated      Code = "unauthenticated"
+	ValidationFailed     Code = "validation_failed"
+	VersionConflict      Code = "version_conflict"
 )
 
 // Error is an answer to the client, not a fault.

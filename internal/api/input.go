@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -13,21 +14,24 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 )
 
 // smallBody is the largest request body in bytes, except where a handler allows more.
 const smallBody = 64 << 10
 
-// input is a JSON object from a request. A handler takes the fields out one by one. Mistakes
-// are collected, so that check can report all of them at once.
+// input is a JSON object from a request, or an object inside of it. A handler takes the fields
+// out one by one. Mistakes are collected, so that check can report all of them at once.
 //
 // Decoding into a struct would be shorter, but encoding/json stops at the first mistake, takes
 // null for a missing value and does not say which field was missing.
 type input struct {
 	values   map[string]json.RawMessage
-	path     string // "" or for example "lessons.0."
-	mistakes []problem.Field
+	path     string           // "" or for example "lessons.0."
+	mistakes *[]problem.Field // of the whole request
+	inner    []*input
 }
 
 // readBody reads the JSON object in the body of a request.
@@ -40,7 +44,7 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) (*input, erro
 	if err != nil || !utf8.Valid(content) || !json.Valid(content) {
 		return nil, invalid("", "invalid_json")
 	}
-	in := &input{}
+	in := &input{mistakes: &[]problem.Field{}}
 	if err := json.Unmarshal(content, &in.values); err != nil || in.values == nil {
 		return nil, invalid("", "invalid_format")
 	}
@@ -52,18 +56,25 @@ func invalid(field, code string) error {
 }
 
 func (in *input) mistake(name, code string) {
-	in.mistakes = append(in.mistakes, problem.Field{Field: in.path + name, Code: code})
+	*in.mistakes = append(*in.mistakes, problem.Field{Field: in.path + name, Code: code})
 }
 
 // check returns the collected mistakes. A field that nobody took out is one too.
 func (in *input) check() error {
+	in.reportUnknown()
+	if len(*in.mistakes) > 0 {
+		return problem.Invalid(*in.mistakes...)
+	}
+	return nil
+}
+
+func (in *input) reportUnknown() {
 	for _, name := range slices.Sorted(maps.Keys(in.values)) {
 		in.mistake(name, "unknown_field")
 	}
-	if len(in.mistakes) > 0 {
-		return problem.Invalid(in.mistakes...)
+	for _, inner := range in.inner {
+		inner.reportUnknown()
 	}
-	return nil
 }
 
 // take removes a required field and returns its JSON.
@@ -148,6 +159,75 @@ func (in *input) oneOf(name string, allowed ...string) string {
 		in.mistake(name, "not_allowed")
 	}
 	return text
+}
+
+// integer takes a whole number. 1.0 and "1" are none.
+func (in *input) integer(name string, smallest, largest int64) int64 {
+	value, ok := in.take(name)
+	if !ok {
+		return 0
+	}
+	number, code := parseInteger(string(value), smallest, largest)
+	if code != "" {
+		in.mistake(name, code)
+	}
+	return number
+}
+
+// optionalID takes an id. It returns nil when there is none, but null is a mistake.
+func (in *input) optionalID(name string) *uuid.UUID {
+	if _, ok := in.values[name]; !ok {
+		return nil
+	}
+	text, ok := in.string(name, 0, noLimit)
+	id, err := uuid.Parse(text)
+	if ok && err != nil {
+		in.mistake(name, "invalid_format")
+	}
+	return &id
+}
+
+// list takes a list of objects.
+func (in *input) list(name string, longest int) []*input {
+	value, ok := in.take(name)
+	if !ok {
+		return nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(value, &items) != nil || items == nil {
+		in.mistake(name, "invalid_format")
+		return nil
+	}
+	if len(items) > longest {
+		in.mistake(name, "too_long")
+		return nil
+	}
+	var objects []*input
+	for i, item := range items {
+		if object, ok := in.object(fmt.Sprintf("%s.%d", name, i), item); ok {
+			objects = append(objects, object)
+		}
+	}
+	return objects
+}
+
+func (in *input) object(name string, value json.RawMessage) (*input, bool) {
+	object := &input{path: in.path + name + ".", mistakes: in.mistakes}
+	if json.Unmarshal(value, &object.values) != nil || object.values == nil {
+		in.mistake(name, "invalid_format")
+		return nil, false
+	}
+	in.inner = append(in.inner, object)
+	return object, true
+}
+
+// pathID reads an id from the path of a request.
+func pathID(r *http.Request, name string) (uuid.UUID, error) {
+	id, err := uuid.Parse(r.PathValue(name))
+	if err != nil {
+		return id, invalid(name, "invalid_format")
+	}
+	return id, nil
 }
 
 // parseInteger returns the number, or the code of the mistake. A number that does not fit into
