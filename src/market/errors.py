@@ -7,7 +7,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
 from market.request_id import current_request_id
@@ -111,6 +112,8 @@ def install_error_handlers(app: FastAPI) -> None:
         return response
 
     @app.exception_handler(OperationalError)
-    def on_database_down(_: Request, error: OperationalError) -> JSONResponse:
-        log.error("database unavailable: %s", type(error.orig).__name__)
+    @app.exception_handler(PoolTimeoutError)
+    def on_database_down(_: Request, error: SQLAlchemyError) -> JSONResponse:
+        cause = getattr(error, "orig", None) or error
+        log.error("database unavailable: %s", type(cause).__name__)
         return problem_response(Problem("service_unavailable", retry_after=5))

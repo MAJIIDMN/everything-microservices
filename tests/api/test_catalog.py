@@ -1,3 +1,4 @@
+import base64
 from typing import Any
 
 import pytest
@@ -124,6 +125,7 @@ def test_a_cursor_only_fits_its_own_sort(app: FastAPI, client: TestClient) -> No
         {"cursor": "🥖"},
         {"cursor": ""},
         {"cursor": "bnVsbA"},
+        {"cursor": base64.urlsafe_b64encode(b"[" * 20_000).decode()},
     ):
         response = client.get("/v1/courses", params=query)
         assert response.status_code == 422, query

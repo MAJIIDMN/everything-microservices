@@ -14,6 +14,8 @@ def make_engine(settings: Settings) -> Engine:
         pool_size=settings.db_pool_size,
         max_overflow=0,
         pool_pre_ping=True,
+        # Parameters hold emails and hashes, they must not reach the log.
+        hide_parameters=True,
         connect_args={"connect_timeout": 5},
     )
 

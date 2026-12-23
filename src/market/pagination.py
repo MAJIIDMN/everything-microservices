@@ -33,7 +33,7 @@ def decode_cursor[Value](cursor: str | None, sort: str, value: TypeAdapter[Value
         if found_sort != sort:
             raise ValueError("cursor of another sort order")
         return value.validate_python(found_value), UUID(row_id)
-    except (ValueError, TypeError, AttributeError) as error:
+    except (ValueError, TypeError, AttributeError, RecursionError) as error:
         raise Problem("validation_failed", errors=[("cursor", "invalid_format")]) from error
 
 
