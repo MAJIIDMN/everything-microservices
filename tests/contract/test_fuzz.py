@@ -54,4 +54,4 @@ def test_generated_requests_get_answers_from_the_contract(base_url: str) -> None
     result = subprocess.run(  # noqa: S603
         command, capture_output=True, text=True, timeout=120, env=environment, check=False
     )
-    assert result.returncode == 0, result.stdout[-6000:]
+    assert result.returncode == 0, result.stdout[:6000]

@@ -60,7 +60,8 @@ def published_courses(
     if wanted.level is not None:
         query = query.where(Course.level == wanted.level)
     if wanted.max_price_minor is not None:
-        query = query.where(Course.price_minor <= wanted.max_price_minor)
+        # The column is a 32-bit integer, and a higher limit excludes nothing.
+        query = query.where(Course.price_minor <= min(wanted.max_price_minor, 2**31 - 1))
     row = tuple_(key, Course.id)
     ascending = sort == "price_asc"
     if after is not None:

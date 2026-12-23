@@ -216,6 +216,7 @@ def test_a_webhook_needs_a_fresh_and_valid_signature(shop: Shop) -> None:
         shop.webhook(captured, signature="é"),
         shop.webhook(captured, age_s=301),
         shop.webhook(captured, age_s=-301),
+        shop.webhook(captured, age_s=10**400),
         shop.webhook(b"not json", signature="0" * 64),
     ):
         assert outcome(response) == (401, "unauthenticated")

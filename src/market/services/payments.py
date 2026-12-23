@@ -113,7 +113,8 @@ def _find(order: models.Order, payment_id: UUID) -> Payment:
 def verify_signature(secret: str, timestamp: int, signature: str, body: bytes) -> None:
     message = str(timestamp).encode() + b"." + body
     expected = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
-    age = clock.now().timestamp() - timestamp
+    # Whole numbers: a float cannot hold every timestamp that somebody may send.
+    age = int(clock.now().timestamp()) - timestamp
     valid = hmac.compare_digest(expected.encode(), signature.encode())
     if not valid or abs(age) > SIGNATURE_LIFE_S:
         raise Problem("unauthenticated")

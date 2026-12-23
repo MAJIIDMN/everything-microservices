@@ -53,6 +53,7 @@ def test_filter_by_category_level_and_price(app: FastAPI, client: TestClient) ->
     assert titles(client, category="unknown") == []
     assert titles(client, level="advanced") == ["B"]
     assert titles(client, max_price_minor=2000, sort="price_asc") == ["A", "B"]
+    assert titles(client, max_price_minor=2**80, sort="price_asc") == ["A", "B", "C"]
     assert titles(client, category="programming", level="beginner", max_price_minor=9999) == ["C"]
 
 
