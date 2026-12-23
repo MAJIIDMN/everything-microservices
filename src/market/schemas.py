@@ -1,20 +1,42 @@
 """Request and response bodies. Names and limits follow contracts/openapi.yaml."""
 
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 
-class Status(BaseModel):
+def _without_nul(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("PostgreSQL cannot store NUL characters")
+    return value
+
+
+Text = Annotated[str, AfterValidator(_without_nul)]
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
+Role = Literal["learner", "instructor"]
+
+
+class RequestBody(BaseModel):
+    """Refuses unknown fields and does not turn "5" into 5."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class ResponseBody(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class Status(ResponseBody):
     status: Literal["ok"]
 
 
-class FieldError(BaseModel):
+class FieldError(ResponseBody):
     field: str
     code: str
 
 
-class Problem(BaseModel):
+class Problem(ResponseBody):
     type: str
     title: str
     status: int
@@ -22,3 +44,28 @@ class Problem(BaseModel):
     detail: str = Field(default_factory=str)
     request_id: str
     errors: list[FieldError] = Field(default_factory=list)
+
+
+class User(ResponseBody):
+    id: UUID
+    email: EmailStr
+    display_name: str
+    role: Role
+
+
+class Session(ResponseBody):
+    access_token: str
+    expires_in: int = Field(description="Seconds")
+    user: User
+
+
+class RegisterRequest(RequestBody):
+    email: Email = Field(max_length=254)
+    password: str = Field(min_length=12, max_length=128)
+    display_name: Text = Field(min_length=1, max_length=80)
+    role: Role
+
+
+class LoginRequest(RequestBody):
+    email: Email = Field(max_length=254)
+    password: str = Field(min_length=1, max_length=128)

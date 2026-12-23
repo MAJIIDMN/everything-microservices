@@ -1,4 +1,4 @@
-.PHONY: setup lint format test test-pg db-up db-down
+.PHONY: setup lint format test test-pg db-up db-down migrate run
 
 PG_CONTAINER := everything-ms-pg
 PG_PORT := 18432
@@ -32,3 +32,9 @@ db-up: ## Throwaway PostgreSQL on 127.0.0.1:18432
 
 db-down:
 	docker stop $(PG_CONTAINER)
+
+migrate: ## Needs MARKET_DATABASE_URL and MARKET_TOKEN_SECRET, see .env.example
+	uv run --locked python -m market.migrations
+
+run: migrate
+	uv run --locked uvicorn --factory market.main:create_app --host 127.0.0.1 --port 18080

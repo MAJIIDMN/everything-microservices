@@ -14,7 +14,6 @@ CONTRACT = Path(__file__).parents[2] / "contracts" / "openapi.yaml"
 
 # Operations of the contract that no code serves yet. A served one must leave this list.
 NOT_BUILT = {
-    *("register", "login", "refresh", "logout", "getMe"),
     *("listCategories", "listCourses", "getCourse"),
     *("listReviews", "createReview", "getRecommendations"),
     *("getCart", "addToCart", "removeFromCart"),

@@ -36,11 +36,11 @@ PROBLEMS = {
 }
 
 
-def responses(success: int = 200, *problems: int) -> dict[int | str, dict[str, Any]]:
+def responses(success: int = 200, *problems: int, **extra: Any) -> dict[int | str, dict[str, Any]]:
     """The `responses` argument of a route: the success status and its possible problems."""
     schema = {"$ref": "#/components/schemas/Problem"}
     content = {"application/problem+json": {"schema": schema}}
-    documented: dict[int | str, dict[str, Any]] = {success: {"description": "Success"}}
+    documented: dict[int | str, dict[str, Any]] = {success: {"description": "Success", **extra}}
     for status in problems:
         documented[status] = {"description": PROBLEMS[status], "content": content}
     return documented
