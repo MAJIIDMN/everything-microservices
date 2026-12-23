@@ -57,6 +57,8 @@ func (a *API) routes() []route {
 		{"POST /v1/orders", a.signedIn(a.createOrder)},
 		{"GET /v1/orders/{order_id}", a.signedIn(a.order)},
 		{"POST /v1/orders/{order_id}/payment", a.signedIn(a.pay)},
+		{"POST /v1/orders/{order_id}/cancel", a.signedIn(a.cancelOrder)},
+		{"POST /v1/orders/{order_id}/refund", a.signedIn(a.refundOrder)},
 		{"POST /v1/payments/webhook", a.webhook},
 
 		{"GET /healthz", a.health},

@@ -110,6 +110,38 @@ func (a *API) pay(w http.ResponseWriter, r *http.Request, caller auth.Identity) 
 	return reply(w, http.StatusAccepted, order)
 }
 
+func (a *API) cancelOrder(w http.ResponseWriter, r *http.Request, caller auth.Identity) error {
+	id, err := pathID(r, "order_id")
+	if err != nil {
+		return err
+	}
+	order, err := a.Service.CancelOrder(r.Context(), caller.UserID, id)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, order)
+}
+
+func (a *API) refundOrder(w http.ResponseWriter, r *http.Request, caller auth.Identity) error {
+	id, err := pathID(r, "order_id")
+	if err != nil {
+		return err
+	}
+	in, err := readBody(w, r, smallBody)
+	if err != nil {
+		return err
+	}
+	reason := in.text("reason", 1, 500)
+	if err := in.check(); err != nil {
+		return err
+	}
+	order, err := a.Service.RefundOrder(r.Context(), caller.UserID, id, reason)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusAccepted, order)
+}
+
 func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 	const name = "Idempotency-Key"
 	text, err := requiredHeader(r, name)

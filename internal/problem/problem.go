@@ -29,6 +29,7 @@ const (
 	PriceChanged         Code = "price_changed"
 	RateLimited          Code = "rate_limited"
 	ServiceUnavailable   Code = "service_unavailable"
+	RefundNotAllowed     Code = "refund_not_allowed"
 	Unauthenticated      Code = "unauthenticated"
 	ValidationFailed     Code = "validation_failed"
 	VersionConflict      Code = "version_conflict"

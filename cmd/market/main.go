@@ -23,6 +23,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
+	"github.com/MAJIIDMN/everything-microservices/internal/worker"
 )
 
 // How long a stop waits for work that has begun.
@@ -37,7 +38,7 @@ func main() {
 	}
 }
 
-// run serves until ctx ends, then finishes the open requests.
+// run serves until ctx ends, then finishes the open requests and the rounds of the worker.
 func run(ctx context.Context, args []string, getenv func(string) string, logs io.Writer) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
@@ -56,17 +57,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	}
 	defer db.Close()
 
+	shop := service.New(db, service.Options{
+		RegistrationsPerAddress: cfg.RegistrationsPerAddress,
+		TimeToPay:               cfg.TimeToPay,
+		Provider:                provider.New(cfg.ProviderURL),
+		WebhookSecret:           cfg.WebhookSecret,
+		CheckPaymentsAfter:      cfg.CheckPaymentsAfter,
+		Log:                     log,
+	})
 	app := &api.API{
-		Service: service.New(db, service.Options{
-			RegistrationsPerAddress: cfg.RegistrationsPerAddress,
-			TimeToPay:               cfg.TimeToPay,
-			Provider:                provider.New(cfg.ProviderURL),
-			WebhookSecret:           cfg.WebhookSecret,
-			CheckPaymentsAfter:      cfg.CheckPaymentsAfter,
-			Log:                     log,
-		}),
-		Tokens: auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
-		Log:    log,
+		Service: shop,
+		Tokens:  auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
+		Log:     log,
 	}
 	server := &http.Server{
 		Handler:           app.Handler(),
@@ -80,20 +82,24 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	}
 	log.Info("listening", "address", listener.Addr().String())
 
+	background := worker.Start(log,
+		worker.Job{Name: "expire orders", Pause: time.Second, Run: shop.ExpireOrders},
+		worker.Job{Name: "settle payments", Pause: time.Second, Run: shop.SettlePayments},
+		worker.Job{Name: "delete expired rows", Pause: 10 * time.Minute, Run: shop.DeleteExpired},
+	)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {
-	case err := <-served:
-		return err // the server failed, nobody asked it to stop
+	case err = <-served: // the server failed, nobody asked it to stop
 	case <-ctx.Done():
 	}
 
 	log.Info("stopping")
 	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := server.Shutdown(grace); err != nil {
-		return errors.Join(errors.New("requests did not finish in time"), err)
-	}
+	rounds := make(chan error, 1)
+	go func() { rounds <- background.Stop(grace) }()
+	err = errors.Join(err, server.Shutdown(grace), <-rounds)
 	log.Info("stopped")
-	return nil
+	return err
 }

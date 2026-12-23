@@ -53,3 +53,34 @@ ON CONFLICT DO NOTHING;
 
 -- name: EventsOfCharge :many
 SELECT payload FROM provider_events WHERE charge_id = $1 ORDER BY received_at;
+
+-- name: CapturedPayment :one
+SELECT * FROM payments WHERE order_id = $1 AND status = 'captured';
+
+-- name: AskRefund :exec
+UPDATE orders SET status = 'refund_pending', refund_reason = sqlc.arg(reason)::text WHERE id = sqlc.arg(id);
+
+-- name: ClaimUnsettled :many
+-- Payments to ask the provider about. No other worker gets them before their next check. The
+-- parentheses around OR matter: without them every open payment is due at once.
+WITH due AS MATERIALIZED (
+    SELECT p.id FROM payments AS p
+    WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
+      AND p.next_check_at <= sqlc.arg(now)
+    ORDER BY p.next_check_at
+    LIMIT sqlc.arg(row_limit)
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE payments SET next_check_at = sqlc.arg(next_check) FROM due WHERE payments.id = due.id
+RETURNING payments.*;
+
+-- name: ExpireOrders :exec
+-- Skips orders that a payment or a webhook holds. The next round finds them.
+WITH expired AS MATERIALIZED (
+    SELECT o.id FROM orders AS o
+    WHERE o.status = 'pending_payment' AND o.expires_at <= sqlc.arg(now)
+    ORDER BY o.expires_at
+    LIMIT 500
+    FOR NO KEY UPDATE SKIP LOCKED
+)
+UPDATE orders SET status = 'cancelled' FROM expired WHERE orders.id = expired.id;

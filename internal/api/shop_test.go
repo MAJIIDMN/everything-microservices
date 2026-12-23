@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,8 @@ type shop struct {
 
 	fakepay  *fakepay.Provider
 	provider *provider.Client // how the application reaches fakepay
+
+	webhooksWork atomic.Bool
 }
 
 func newShop(t *testing.T) *shop {
@@ -69,7 +72,14 @@ func newShop(t *testing.T) *shop {
 			WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'categories'));
 	END $$`)
 	// Both sides talk over real connections. The provider only works while the test waits.
-	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }))
+	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.webhooksWork.Load() {
+			w.WriteHeader(500)
+			return
+		}
+		s.handler.ServeHTTP(w, r)
+	}))
+	s.webhooksWork.Store(true)
 	t.Cleanup(webhooks.Close)
 	s.fakepay = fakepay.New(webhooks.URL+webhookPath, webhookSecret, s.clock.Now)
 	s.provider = provider.New("")

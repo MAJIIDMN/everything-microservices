@@ -31,6 +31,7 @@ var answers = map[problem.Code]answer{
 	problem.OrderAlreadyPaid:     {409, "This order is paid"},
 	problem.PaymentInProgress:    {409, "A payment is in progress"},
 	problem.OrderNotPayable:      {409, "This order can no longer be paid"},
+	problem.RefundNotAllowed:     {409, "This order cannot be refunded"},
 	problem.CourseNotPublishable: {409, "This course cannot be on sale"},
 	problem.CourseNotPublished:   {409, "This course was never on sale"},
 	problem.VersionConflict:      {409, "Somebody else saved this course"},

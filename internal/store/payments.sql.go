@@ -12,6 +12,96 @@ import (
 	"github.com/google/uuid"
 )
 
+const askRefund = `-- name: AskRefund :exec
+UPDATE orders SET status = 'refund_pending', refund_reason = $1::text WHERE id = $2
+`
+
+type AskRefundParams struct {
+	Reason string
+	ID     uuid.UUID
+}
+
+func (q *Queries) AskRefund(ctx context.Context, arg AskRefundParams) error {
+	_, err := q.db.Exec(ctx, askRefund, arg.Reason, arg.ID)
+	return err
+}
+
+const capturedPayment = `-- name: CapturedPayment :one
+SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments WHERE order_id = $1 AND status = 'captured'
+`
+
+func (q *Queries) CapturedPayment(ctx context.Context, orderID uuid.UUID) (Payment, error) {
+	row := q.db.QueryRow(ctx, capturedPayment, orderID)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.ProviderRef,
+		&i.FailureCode,
+		&i.RefundRequestedAt,
+		&i.NextCheckAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const claimUnsettled = `-- name: ClaimUnsettled :many
+WITH due AS MATERIALIZED (
+    SELECT p.id FROM payments AS p
+    WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
+      AND p.next_check_at <= $2
+    ORDER BY p.next_check_at
+    LIMIT $3
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE payments SET next_check_at = $1 FROM due WHERE payments.id = due.id
+RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
+`
+
+type ClaimUnsettledParams struct {
+	NextCheck time.Time
+	Now       time.Time
+	RowLimit  int32
+}
+
+// Payments to ask the provider about. No other worker gets them before their next check. The
+// parentheses around OR matter: without them every open payment is due at once.
+func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) ([]Payment, error) {
+	rows, err := q.db.Query(ctx, claimUnsettled, arg.NextCheck, arg.Now, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Payment{}
+	for rows.Next() {
+		var i Payment
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.Status,
+			&i.ProviderRef,
+			&i.FailureCode,
+			&i.RefundRequestedAt,
+			&i.NextCheckAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const completeOrder = `-- name: CompleteOrder :exec
 UPDATE orders SET status = 'completed', completed_at = $1::timestamptz WHERE id = $2
 `
@@ -100,6 +190,23 @@ func (q *Queries) EventsOfCharge(ctx context.Context, chargeID string) ([][]byte
 		return nil, err
 	}
 	return items, nil
+}
+
+const expireOrders = `-- name: ExpireOrders :exec
+WITH expired AS MATERIALIZED (
+    SELECT o.id FROM orders AS o
+    WHERE o.status = 'pending_payment' AND o.expires_at <= $1
+    ORDER BY o.expires_at
+    LIMIT 500
+    FOR NO KEY UPDATE SKIP LOCKED
+)
+UPDATE orders SET status = 'cancelled' FROM expired WHERE orders.id = expired.id
+`
+
+// Skips orders that a payment or a webhook holds. The next round finds them.
+func (q *Queries) ExpireOrders(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, expireOrders, now)
+	return err
 }
 
 const hasOpenPayment = `-- name: HasOpenPayment :one
