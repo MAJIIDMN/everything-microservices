@@ -1,6 +1,6 @@
 # 0003. PostgreSQL tests run in a local container and in CI
 
-Status: accepted, 2026-12-23
+Status: accepted, 2026-12-23. Updated for Go on 2026-12-24
 
 ## Context
 
@@ -8,10 +8,10 @@ The behaviour that matters here (locks, unique indexes, `SKIP LOCKED`) exists on
 
 ## Decision
 
-Tests that need PostgreSQL carry the marker `pg`. `make db-up` starts a throwaway `postgres:17-alpine` container on 127.0.0.1:18432 with its data in memory. CI uses a service container on the same port. Each test process creates its own database, runs the migrations and drops it afterwards.
+Tests that need PostgreSQL skip themselves when `MARKET_TEST_DATABASE_URL` is not set. `make test-pg` sets it. `make db-up` starts a throwaway `postgres:17-alpine` container on 127.0.0.1:18433 with its data in memory. CI uses a service container on the same port. The tests of each package create their own database, run the migrations and drop it afterwards.
 
 ## Consequences
 
 - `make test` stays free of Docker and covers what needs no database.
-- `make test-pg` can run several times in parallel.
+- `make test-pg` runs all tests, also those without a database. It can run several times in parallel.
 - The container has `fsync` off. It is unfit for measurements.

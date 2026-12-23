@@ -1,17 +1,27 @@
-# 0001. Python with FastAPI, SQLAlchemy and PostgreSQL
+# 0001. Go with the standard library, pgx, sqlc and PostgreSQL
 
-Status: accepted, 2026-12-23
+Status: accepted, 2026-12-24. Replaces the first version of this record, which chose Python with FastAPI. That version of stage 1 stays on the branch `python-stage-1`.
 
 ## Context
 
-One stack has to carry a monolith, a modular monolith and small services, so that the stages differ in architecture only.
+One stack has to carry a monolith, a modular monolith and small services, so that the stages differ in architecture only. The first purpose of the project is to learn how these architectures work, so a framework should hide little of it. Small services also gain from a fast start and a small memory footprint.
 
 ## Decision
 
-Python 3.12, FastAPI, SQLAlchemy 2 and Alembic on PostgreSQL. Endpoints and database access are synchronous: FastAPI runs them in its thread pool. HTTP calls and the test client use `httpx2`, because Starlette deprecated `httpx` for its test client.
+Go, with the standard library first: `net/http` for routing, `log/slog` for logs. Migrations are plain SQL files. Queries are plain SQL too, and `sqlc` generates typed Go functions from them.
+
+| Module | Why it is needed |
+|---|---|
+| `github.com/jackc/pgx/v5` | PostgreSQL driver and connection pool. The standard library has none |
+| `github.com/google/uuid` | UUIDv7 ids. The standard library cannot make them |
+| `github.com/santhosh-tekuri/jsonschema/v6` | Tests only. Checks answers against the contract |
+| `github.com/goccy/go-yaml` | Tests only. Reads the contract |
+
+Tools are pinned in `tools/go.mod`, apart from the application, and `make setup` builds them into `bin/`: `sqlc`, `staticcheck`, `govulncheck`.
 
 ## Consequences
 
-- Transactions read top to bottom, without `await` between statements.
-- One process serves at most as many requests at once as it has threads (40) and database connections (`MARKET_DB_POOL_SIZE`). More load means more processes.
+- There is no framework to learn, and none that generates the OpenAPI document. [ADR 0011](0011-contract-check.md) describes how the contract is checked instead.
+- Each request has its own goroutine. Transactions read top to bottom, and the database pool limits how many run at once.
+- `sqlc` cannot build a query from optional parts. A list with several sort orders needs one query for each.
 - PostgreSQL features such as `SKIP LOCKED`, partial indexes and full-text search are used freely. No other database works.

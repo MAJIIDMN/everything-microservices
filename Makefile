@@ -1,29 +1,35 @@
-.PHONY: setup lint format test test-pg db-up db-down migrate run run-provider
+.PHONY: setup lint format vuln test test-pg db-up db-down run
 
-PG_CONTAINER := everything-ms-pg
-PG_PORT := 18432
-unexport PYTHONPATH
+PG_CONTAINER := everything-ms-go-pg
+PG_PORT := 18433
+# Use the installed Go. Without this, a dependency could make Go download another version.
+export GOTOOLCHAIN := local
+export MARKET_TEST_DATABASE_URL ?= postgres://market:throwaway@127.0.0.1:$(PG_PORT)/market
 
-setup: ## Install the pinned versions
-	uv sync --locked
+setup: ## Download the modules and build the pinned tools into bin/
+	go mod download
+	go build -C tools -o ../bin/ tool
 
-lint: ## Style, formatting and types
-	uv run --locked ruff check .
-	uv run --locked ruff format --check .
-	uv run --locked mypy
+lint: ## Formatting, suspicious code and an untidy go.mod
+	test -z "$$(gofmt -l . | tee /dev/stderr)"
+	go mod tidy -diff
+	go vet ./...
+	bin/staticcheck ./...
 
 format:
-	uv run --locked ruff check --fix .
-	uv run --locked ruff format .
+	gofmt -w .
+
+vuln: ## Known vulnerabilities in the code that is used. An old patch version of Go counts too
+	bin/govulncheck ./...
 
 test: ## Everything that needs no PostgreSQL
-	uv run --locked pytest -q -m "not pg"
+	MARKET_TEST_DATABASE_URL= go test -race ./...
 
-test-pg: ## Needs `make db-up`, or MARKET_TEST_DATABASE_URL
-	uv run --locked pytest -q -m pg
+test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
+	go test -race -count=1 ./...
 
 # The data lives in memory and is gone after `make db-down`.
-db-up: ## Throwaway PostgreSQL on 127.0.0.1:18432
+db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
 	docker run --detach --rm --name $(PG_CONTAINER) --memory 512m \
 		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=300m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
@@ -33,11 +39,5 @@ db-up: ## Throwaway PostgreSQL on 127.0.0.1:18432
 db-down:
 	docker stop $(PG_CONTAINER)
 
-migrate: ## Needs a .env file, see .env.example
-	uv run --locked python -m market.migrations
-
-run: migrate
-	uv run --locked uvicorn --factory market.main:create_app --host 127.0.0.1 --port 18080 --no-access-log
-
-run-provider: ## The fake payment provider, next to `make run`
-	uv run --locked uvicorn --factory fakepay.app:create_app --host 127.0.0.1 --port 18081 --no-access-log
+run: ## Needs a .env file, see .env.example
+	set -a && . ./.env && set +a && go run ./cmd/market

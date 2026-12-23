@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: the backend of stage 1 exists, see "Stage 1 as built" in section 3. The frontend and stages 2 and 3 are plans.
+Status: the backend of stage 1 is being rebuilt in Go. "Stage 1 as built" in section 3 still describes the Python version, which is on the branch `python-stage-1`. The frontend and stages 2 and 3 are plans.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -8,13 +8,13 @@ Decisions made while building are in [adr/](adr/). The HTTP rules are in
 
 | Part | Choice | Reason |
 |---|---|---|
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic | Same tooling as the other projects |
+| Backend | Go, `net/http`, `pgx`, `sqlc`, SQL migrations | Small services that start fast, common in microservice jobs, and little hidden by a framework |
 | Database | PostgreSQL only | Outbox polling needs `FOR UPDATE SKIP LOCKED`. A second dialect would test something we do not ship |
 | Broker | NATS JetStream | One small binary, durable consumers, redelivery |
 | Gateway | Traefik | File-based weighted routing is enough for the strangler cut-over |
-| Boundaries | `import-linter` plus a database permission test | Imports and tables are both checked |
+| Boundaries | An import rule in the linter plus a database permission test | Imports and tables are both checked |
 | Frontend | React, TypeScript, Vite, TanStack Query, `openapi-typescript` | Static build, types come from the contract |
-| Tests | pytest, Schemathesis, Vitest, Playwright, k6 | |
+| Tests | `go test` with the race detector, Schemathesis, Vitest, Playwright, k6 | |
 | Traces | OpenTelemetry to Jaeger | |
 
 Versions are pinned by the worker after checking the current releases.
@@ -38,7 +38,7 @@ Allowed synchronous dependencies: ordering → catalog, ordering → payments, l
 
 ```mermaid
 flowchart LR
-  B[Browser] --> A[FastAPI app] --> D[(PostgreSQL, one schema)]
+  B[Browser] --> A[Go app] --> D[(PostgreSQL, one schema)]
   F[Fake provider] -->|webhook| A
 ```
 
@@ -91,7 +91,7 @@ flowchart LR
 - One package per module: `api`, `public`, `domain`, `store`. Other modules may import `public` only.
 - One PostgreSQL schema and role per module. No foreign keys across schemas.
 - Events are written to the module's outbox in the same transaction. A relay in the process delivers them.
-- Migration steps from stage 1: copy tables into schemas, drop cross-module foreign keys, replace joins with calls or local copies. Each step is one Alembic revision that can run while the app serves traffic.
+- Migration steps from stage 1: copy tables into schemas, drop cross-module foreign keys, replace joins with calls or local copies. Each step is one SQL migration that can run while the app serves traffic.
 
 ### Stage 3: microservices
 
@@ -257,11 +257,11 @@ Rules:
 
 ```text
 contracts/          openapi.yaml, events/*.json
-src/market/         stage 1 layers, later modules/<name>/{api,public,domain,store}
-services/           stage 3: payments/, recommendations/
-libs/messaging/     envelope, outbox, inbox, relay
+cmd/                one main package per program: market, fakepay, later payments, recommendations
+internal/           stage 1 layers, later modules/<name>/{api,public,domain,store} and messaging/
+tools/              go.mod that pins the development tools
 web/                React app
-tests/              unit/, modules/, contract/, e2e/
+tests/              e2e/. Unit, database and contract tests sit next to the code
 load/               k6 scripts and result files
 deploy/             compose.stage1.yaml, compose.stage2.yaml, compose.stage3.yaml, traefik/
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
@@ -271,7 +271,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 
 | No. | Decision | Default |
 |---|---|---|
-| 0001 | Backend stack | FastAPI |
+| 0001 | Backend stack | Go. Replaces FastAPI, decided on 2026-12-24 |
 | 0002 | Stages as tags on one branch | Tags. The guideline suggests branches, which drift apart |
 | 0003 | Where PostgreSQL tests run | A local container and a CI service container |
 | 0004 | Payment is asynchronous in every stage | Yes |

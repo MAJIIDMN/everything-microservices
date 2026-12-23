@@ -1,0 +1,41 @@
+// Package problem holds the errors that a client is meant to see.
+//
+// Every other error is a fault of the application: the client gets "internal_error" and the
+// cause goes to the log. The codes are listed in contracts/API_CONTRACT.md.
+package problem
+
+import "time"
+
+// Code is what the frontend decides on.
+type Code string
+
+const (
+	Internal           Code = "internal_error"
+	MethodNotAllowed   Code = "method_not_allowed"
+	NotFound           Code = "not_found"
+	ServiceUnavailable Code = "service_unavailable"
+	ValidationFailed   Code = "validation_failed"
+)
+
+// Error is an answer to the client, not a fault.
+type Error struct {
+	Code       Code
+	Detail     string
+	Fields     []Field
+	RetryAfter time.Duration
+}
+
+// Field names one invalid input, for example {"lessons.0.title", "too_long"}.
+type Field struct {
+	Field string `json:"field"`
+	Code  string `json:"code"`
+}
+
+func (e *Error) Error() string { return string(e.Code) }
+
+func New(code Code) *Error { return &Error{Code: code} }
+
+// Invalid says what is wrong with the input.
+func Invalid(fields ...Field) *Error {
+	return &Error{Code: ValidationFailed, Fields: fields}
+}

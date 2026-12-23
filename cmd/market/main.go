@@ -1,0 +1,77 @@
+// Command market is the application: the HTTP API and its background work in one process.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/api"
+	"github.com/MAJIIDMN/everything-microservices/internal/config"
+	"github.com/MAJIIDMN/everything-microservices/internal/logging"
+	"github.com/MAJIIDMN/everything-microservices/internal/service"
+	"github.com/MAJIIDMN/everything-microservices/internal/store"
+)
+
+// How long a stop waits for work that has begun.
+const shutdownTimeout = 20 * time.Second
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Getenv, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "market:", err)
+		os.Exit(1)
+	}
+}
+
+// run serves until ctx ends, then finishes the open requests.
+func run(ctx context.Context, getenv func(string) string, logs io.Writer) error {
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return err
+	}
+	log := logging.New(logs)
+	db, err := store.Open(cfg.DatabaseURL, cfg.DBPoolSize)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	app := &api.API{Service: service.New(db), Log: log}
+	server := &http.Server{
+		Handler:           app.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+	listener, err := net.Listen("tcp", cfg.Address)
+	if err != nil {
+		return err
+	}
+	log.Info("listening", "address", listener.Addr().String())
+
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		return err // the server failed, nobody asked it to stop
+	case <-ctx.Done():
+	}
+
+	log.Info("stopping")
+	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(grace); err != nil {
+		return errors.Join(errors.New("requests did not finish in time"), err)
+	}
+	log.Info("stopped")
+	return nil
+}

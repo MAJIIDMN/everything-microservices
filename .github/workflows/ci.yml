@@ -11,22 +11,24 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          enable-cache: true
+          go-version: 1.26.x # the newest patch, for its security fixes
+          check-latest: true
+          cache-dependency-path: "**/go.sum"
       - run: make setup
-      - run: make lint test
+      - run: make lint test vuln
       - name: Search the history for secrets
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
   pg:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     services:
       postgres:
         image: postgres:17-alpine
@@ -34,14 +36,15 @@ jobs:
           POSTGRES_USER: market
           POSTGRES_PASSWORD: throwaway
           POSTGRES_DB: market
-        ports: ["127.0.0.1:18432:5432"]
+        ports: ["127.0.0.1:18433:5432"]
         options: --health-cmd "pg_isready -U market" --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          enable-cache: true
-      - run: make setup
+          go-version: 1.26.x # the newest patch, for its security fixes
+          check-latest: true
+          cache: false # the other job writes the cache, with the tools that this one does not need
       - run: make test-pg

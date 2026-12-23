@@ -1,0 +1,61 @@
+// Package api is the HTTP layer. It implements contracts/openapi.yaml: it reads requests, finds
+// out who is calling, asks the service and writes the answer.
+package api
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/service"
+)
+
+// A request that waits longer than this, for example for a database connection, answers 503.
+const defaultTimeout = 10 * time.Second
+
+type API struct {
+	Service *service.Service
+	Log     *slog.Logger
+	Timeout time.Duration // of one request, 10 seconds when it is 0
+}
+
+type route struct {
+	pattern string
+	handle  handlerFunc
+}
+
+// handlerFunc is an http.HandlerFunc that may fail. Handler turns the error into an answer, so
+// no handler has to write one itself.
+type handlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+func (a *API) routes() []route {
+	return []route{
+		{"GET /healthz", a.health},
+		{"GET /readyz", a.ready},
+	}
+}
+
+// Handler returns the whole application as one http.Handler.
+func (a *API) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, route := range a.routes() {
+		mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+			if err := route.handle(w, r); err != nil {
+				a.writeError(w, r, err)
+			}
+		})
+	}
+	return a.middleware(mux)
+}
+
+func reply(w http.ResponseWriter, status int, body any) error {
+	content, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(content) // it fails only when the client is gone
+	return nil
+}
