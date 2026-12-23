@@ -9,7 +9,7 @@
 | Base path | `/v1`, same origin as the frontend |
 | Format | JSON, `snake_case`, UTC times in RFC 3339 |
 | Money | `{ "amount_minor": 4900, "currency": "USD" }`. Never a float |
-| Unknown fields | The frontend ignores them. The backend rejects them in requests with 422 |
+| Unknown fields | The frontend ignores them. The backend rejects them in requests with 422, except inside a `Money` and in provider events |
 | Unknown enum values | The frontend shows a neutral label and does not crash |
 | Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
 | Text | A NUL character answers 422, PostgreSQL cannot store it |
@@ -79,7 +79,7 @@ The frontend decides on `code`, never on `title` or `detail`. For `validation_fa
 ## Checkout
 
 1. `GET /v1/cart` shows current prices.
-2. `POST /v1/orders` with a new UUID as `Idempotency-Key` and `expected_total`. A different total answers `price_changed`. The frontend keeps the key until it gets an answer, so a retry cannot create a second order.
+2. `POST /v1/orders` with a new UUID as `Idempotency-Key` and `expected_total`. A different total answers `price_changed`. The frontend keeps the key until it gets an answer, so a retry cannot create a second order. A learner's checkouts run one after the other. An error does not use up the key.
 3. `POST /v1/orders/{id}/payment` answers 202. Payment is asynchronous in every stage, also in the monolith.
 4. Poll `GET /v1/orders/{id}` after 0.5, 1, 2, 3, then every 5 seconds. Stop on `completed`, `cancelled`, `refunded`, or when `payment.status` is `failed`. After 60 seconds show "Still processing" with a link to the order.
 

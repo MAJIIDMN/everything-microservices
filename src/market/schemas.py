@@ -87,6 +87,8 @@ class Page[Item](ResponseBody):
 
 
 class Money(ResponseBody):
+    model_config = ConfigDict(strict=True)
+
     amount_minor: NotNegative
     currency: str = Field(pattern="^[A-Z]{3}$")
 
@@ -165,3 +167,42 @@ class InstructorCourse(_CourseContent, ResponseBody):
     price: Money
     sales: int
     updated_at: datetime
+
+
+class CartItem(ResponseBody):
+    course: CourseCard
+    available: bool
+
+
+class Cart(ResponseBody):
+    items: list[CartItem]
+    total: Money
+
+
+class CreateOrderRequest(RequestBody):
+    expected_total: Money
+
+
+class OrderLine(ResponseBody):
+    course_id: UUID
+    title: str
+    price: Money
+
+
+class Payment(ResponseBody):
+    id: UUID
+    status: Literal["processing", "captured", "failed", "refunded"]
+    failure_code: str | None
+
+
+class Order(ResponseBody):
+    id: UUID
+    status: Literal[
+        "pending_payment", "paid", "completed", "cancelled", "refund_pending", "refunded"
+    ]
+    lines: list[OrderLine]
+    total: Money
+    payment: Payment | None
+    created_at: datetime
+    expires_at: datetime | None
+    refundable_until: datetime | None

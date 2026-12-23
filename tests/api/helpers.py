@@ -17,3 +17,7 @@ def register(
 
 def bearer(session: dict[str, Any]) -> dict[str, str]:
     return {"Authorization": f"Bearer {session['access_token']}"}
+
+
+def outcome(response: Any) -> tuple[int, str]:
+    return response.status_code, response.json()["code"]

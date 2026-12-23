@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.api.helpers import bearer, register
+from tests.api.helpers import bearer, outcome, register
 from tests.conftest import new_client
 
 pytestmark = pytest.mark.pg
@@ -47,10 +47,6 @@ def update_body(course: dict[str, Any], **changes: Any) -> dict[str, Any]:
     fields = ("title", "summary", "description", "category", "level", "lessons", "version")
     body = {name: course[name] for name in fields}
     return {**body, "price_minor": course["price"]["amount_minor"], **changes}
-
-
-def outcome(response: Any) -> tuple[int, str]:
-    return response.status_code, response.json()["code"]
 
 
 def test_a_draft_keeps_what_was_sent(grace: TestClient) -> None:

@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Computed,
     DateTime,
@@ -160,3 +161,51 @@ class Course(Base):
             postgresql_where=text(PUBLISHED),
         ),
     )
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id"), primary_key=True)
+    added_at: Mapped[datetime]
+
+
+class OrderLine(Base):
+    """Title and price are copies: an order does not change with the course."""
+
+    __tablename__ = "order_lines"
+
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id"), primary_key=True, index=True)
+    title: Mapped[str]
+    price_minor: Mapped[int]
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key"),
+        CheckConstraint(
+            "status IN ('pending_payment', 'paid', 'completed', 'cancelled', "
+            "'refund_pending', 'refunded')",
+            name="status",
+        ),
+        CheckConstraint("total_minor > 0", name="total"),
+        Index(None, "user_id", "id"),
+        Index(
+            "ix_orders_unpaid", "expires_at", postgresql_where=text("status = 'pending_payment'")
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str]
+    total_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str]
+    idempotency_key: Mapped[UUID]
+    request_hash: Mapped[bytes]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+    lines: Mapped[list[OrderLine]] = relationship(lazy="raise", order_by=OrderLine.course_id)

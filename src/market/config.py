@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,3 +13,4 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=20, ge=1)
     token_secret: SecretStr = Field(min_length=32)
     registrations_per_address: int = Field(default=20, ge=1, description="In 15 minutes")
+    time_to_pay: timedelta = Field(default=timedelta(minutes=30), gt=timedelta())
