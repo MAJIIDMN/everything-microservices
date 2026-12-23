@@ -12,6 +12,7 @@
 | Unknown fields | The frontend ignores them. The backend rejects them in requests with 422, except inside a `Money` and in provider events |
 | Unknown enum values | The frontend shows a neutral label and does not crash |
 | Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
+| Integers | Written without a fraction. `1.0` answers 422 |
 | Text | A NUL character answers 422, PostgreSQL cannot store it |
 | `duration_s` | Up to 2147483647. A higher value answers 422 |
 | Tracing | The backend returns `X-Request-Id`. The frontend shows it on error screens |
@@ -23,6 +24,9 @@
 3. On a 401 it calls `POST /v1/auth/refresh` once, then repeats the request. Parallel 401s share one refresh.
 4. If the refresh fails, it clears its cache and opens the login page with a return path.
 5. The page calls refresh on load to restore a session.
+6. A refresh token works once. A second use ends the session on that device, so two tabs must not refresh at the same time.
+7. `logout` answers 204 also without a cookie. An access token that was handed out stays valid until it expires.
+8. Login allows 5 wrong passwords per account and address in 15 minutes, registration 20 accounts per address.
 
 ## Errors
 

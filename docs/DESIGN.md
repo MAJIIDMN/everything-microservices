@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1, the monolith backend, is being built. Stages 2 and 3 below are plans.
+Status: the backend of stage 1 exists, see "Stage 1 as built" in section 3. The frontend and stages 2 and 3 are plans.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -43,6 +43,30 @@ flowchart LR
 ```
 
 Layers (routes, services, repositories), one schema, foreign keys across features, joins where they help, one transaction for "order paid and enrolment granted". A background task in the app expires unpaid orders.
+
+#### Stage 1 as built
+
+| Layer | Package | Does |
+|---|---|---|
+| Routes | `market/routes` | Declare the contract, find out who is calling |
+| Services | `market/services` | Hold the rules. Each function opens its own transactions |
+| Repositories | `market/repositories` | Hold the queries |
+| Models, schemas | `market/models.py`, `market/schemas.py` | Tables, and the bodies of requests and responses |
+
+The worker (`market/worker.py`) runs in a thread of each process. It expires orders, asks the provider about open payments, sends refunds, and deletes old tokens and login attempts. `fakepay` is the provider. It runs as its own process and knows the application only through HTTP.
+
+All tables live in one schema without the prefixes of section 5. These differ from section 5:
+
+- `courses` also has `sales`, `updated_at` and a stored `search` vector. `sales` counts completed orders and makes the popular list cheap.
+- `orders` also has `completed_at` and `refund_reason`.
+- `payments` also has `refund_requested_at` and `next_check_at`, which is the queue of the worker, see [ADR 0013](adr/0013-provider-calls.md).
+- `rate_limit_hits` counts login and registration attempts under a hash of the email and address.
+- There are no `recommendations` tables. Pairs come from a join over the order lines of completed orders.
+- Lists sort by the id where they can, because a UUIDv7 sorts by creation time.
+
+Locks are taken in this order: order, user, courses. A new code path has to keep it.
+
+Known limits: an access token stays valid for up to 15 minutes after a logout. The size of a request body is not limited, so the proxy in front has to do it. While the provider hangs, one round of the worker can take up to 100 seconds, and expired orders wait that long for their new status. They cannot be paid in that time.
 
 ### Stage 2: modular monolith
 
