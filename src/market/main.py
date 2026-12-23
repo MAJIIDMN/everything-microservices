@@ -8,6 +8,7 @@ from market.config import Settings
 from market.db import make_engine
 from market.errors import install_error_handlers
 from market.observability import RequestIdMiddleware, configure_logging
+from market.openapi import install_openapi
 from market.routes import operations
 
 
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings)
     app.state.sessions = sessionmaker(app.state.engine, expire_on_commit=False)
     install_error_handlers(app)
+    install_openapi(app)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(operations.router)
     return app
