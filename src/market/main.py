@@ -10,7 +10,7 @@ from market.errors import install_error_handlers
 from market.observability import RequestIdMiddleware, configure_logging
 from market.openapi import install_openapi
 from market.provider import ProviderClient
-from market.routes import catalog, identity, instructor, operations, ordering, webhooks
+from market.routes import catalog, identity, instructor, learning, operations, ordering, webhooks
 from market.worker import Worker
 
 
@@ -41,6 +41,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     install_openapi(app)
     app.add_middleware(RequestIdMiddleware)
-    for module in (identity, catalog, instructor, ordering, webhooks, operations):
+    for module in (identity, catalog, instructor, ordering, webhooks, learning, operations):
         app.include_router(module.router)
     return app

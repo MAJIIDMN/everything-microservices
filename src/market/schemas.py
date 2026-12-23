@@ -21,6 +21,7 @@ def _fits_the_column(value: int) -> int:
 
 
 Text = Annotated[str, AfterValidator(_without_nul)]
+Stars = Annotated[int, Field(ge=1, le=5)]
 NotNegative = Annotated[int, Field(ge=0)]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 Level = Literal["beginner", "intermediate", "advanced"]
@@ -223,3 +224,42 @@ class ProviderEvent(BaseModel):
 
 class RefundRequest(RequestBody):
     reason: Text = Field(min_length=1, max_length=500)
+
+
+class Progress(ResponseBody):
+    completed_lessons: int
+    total_lessons: int
+
+
+class LibraryItem(ResponseBody):
+    course_id: UUID
+    slug: str
+    title: str
+    progress: Progress
+    granted_at: datetime
+
+
+class ReviewRequest(RequestBody):
+    rating: Stars
+    body: Text = Field(min_length=1, max_length=2000)
+
+
+class Review(ResponseBody):
+    id: UUID
+    author_name: str
+    rating: Stars
+    body: str
+    created_at: datetime
+
+
+class OwnedLesson(LessonOutline):
+    body: str = Field(description="Markdown without HTML")
+    completed: bool
+
+
+class OwnedCourse(ResponseBody):
+    course_id: UUID
+    title: str
+    lessons: list[OwnedLesson]
+    progress: Progress
+    own_review: Review | None

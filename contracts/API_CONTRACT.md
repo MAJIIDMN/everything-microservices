@@ -112,6 +112,8 @@ The limit is 5 seconds in normal operation. The e2e suite checks it.
 | Cart, orders, library, reviews | no | yes | yes |
 | `/v1/instructor/*` | no | no | own courses only |
 
+In the library, a course the learner does not own answers 404, not 403. Only `createReview` answers 403, because the course itself is public. A withdrawn course answers 404 for `listReviews`, but its owners can still review it. A review stays when its author gets a refund.
+
 ## Changing the contract
 
 - Adding an optional response field or a new endpoint is allowed. Removing, renaming or tightening is not.
