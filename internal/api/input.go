@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -147,3 +149,20 @@ func (in *input) oneOf(name string, allowed ...string) string {
 	}
 	return text
 }
+
+// parseInteger returns the number, or the code of the mistake. A number that does not fit into
+// 64 bits becomes the nearest one that does, because the contract sets no limit for some fields.
+func parseInteger(text string, smallest, largest int64) (int64, string) {
+	number, err := strconv.ParseInt(text, 10, 64)
+	switch {
+	case err != nil && !errors.Is(err, strconv.ErrRange):
+		return 0, "invalid_format"
+	case number < smallest:
+		return 0, "too_small"
+	case number > largest:
+		return 0, "too_large"
+	}
+	return number, ""
+}
+
+const noLimit = math.MaxInt64

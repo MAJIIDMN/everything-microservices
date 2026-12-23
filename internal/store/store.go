@@ -22,6 +22,9 @@ func Open(url string, size int32) (*pgxpool.Pool, error) {
 	}
 	config.MaxConns = size
 	config.ConnConfig.ConnectTimeout = 5 * time.Second
+	// Plan each query for its actual values. A plan for any value could not use the indexes of the
+	// course list, because its filters are optional.
+	config.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"
 	config.AfterConnect = func(_ context.Context, conn *pgx.Conn) error {
 		// All times are UTC. Without this they come back in the time zone of the machine.
 		conn.TypeMap().RegisterType(&pgtype.Type{

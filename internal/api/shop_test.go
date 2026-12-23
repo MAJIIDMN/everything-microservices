@@ -234,6 +234,16 @@ func dig(t *testing.T, value any, path string) any {
 	return value
 }
 
+// each collects one value from every item of a list: each("items", "title").
+func (r response) each(list, path string) []any {
+	r.t.Helper()
+	values := []any{}
+	for _, item := range r.at(list).([]any) {
+		values = append(values, dig(r.t, item, path))
+	}
+	return values
+}
+
 func equal(t *testing.T, got, want any) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {

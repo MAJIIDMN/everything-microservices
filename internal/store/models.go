@@ -10,6 +10,60 @@ import (
 	"github.com/google/uuid"
 )
 
+type Category struct {
+	ID   int32
+	Slug string
+	Name string
+}
+
+type Course struct {
+	ID           uuid.UUID
+	Slug         string
+	InstructorID uuid.UUID
+	CategoryID   int32
+	Title        string
+	Summary      string
+	Description  string
+	Level        string
+	PriceMinor   int32
+	Currency     string
+	Status       string
+	RatingAvg    *float64
+	RatingCount  int32
+	Sales        int32
+	PublishedAt  *time.Time
+	UpdatedAt    time.Time
+	Version      int32
+	Search       interface{}
+}
+
+type CourseCard struct {
+	ID             uuid.UUID
+	Slug           string
+	Title          string
+	Summary        string
+	Category       string
+	Level          string
+	PriceMinor     int32
+	Currency       string
+	RatingAvg      *float64
+	RatingCount    int32
+	InstructorName string
+	Status         string
+	PublishedAt    *time.Time
+	Sales          int32
+	CategoryID     int32
+}
+
+type Lesson struct {
+	ID        uuid.UUID
+	CourseID  uuid.UUID
+	Position  int32
+	Title     string
+	Body      string
+	DurationS int32
+}
+
 type RateLimitHit struct {
 	ID  uuid.UUID
 	Key []byte

@@ -39,6 +39,10 @@ func (a *API) routes() []route {
 		{"POST /v1/auth/logout", a.logout},
 		{"GET /v1/me", a.signedIn(a.me)},
 
+		{"GET /v1/categories", a.categories},
+		{"GET /v1/courses", a.courses},
+		{"GET /v1/courses/{slug}", a.course},
+
 		{"GET /healthz", a.health},
 		{"GET /readyz", a.ready},
 		{"GET /openapi.yaml", a.contract},
