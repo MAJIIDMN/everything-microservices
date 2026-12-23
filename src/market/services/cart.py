@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from market.errors import Problem
 from market.models import CURRENCY, Course
-from market.repositories import orders
+from market.repositories import learning, orders
 from market.schemas import Cart, CartItem, Money
 from market.services.catalog import card
 
@@ -28,6 +28,8 @@ def add(db: Session, user_id: UUID, course_id: UUID) -> Cart:
             raise Problem("not_found")
         if course.status == "withdrawn":
             raise Problem("course_unavailable")
+        if learning.any_owned(db, user_id, [course_id]):
+            raise Problem("already_enrolled")
         orders.add_to_cart(db, user_id, course_id)
         return _show(db, user_id)
 

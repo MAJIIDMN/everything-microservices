@@ -19,6 +19,7 @@ SERVER_URL = os.environ.get(
     "postgresql+psycopg://market:throwaway@127.0.0.1:18432/market",
 )
 TOKEN_SECRET = "only for tests, 32 bytes or more"
+WEBHOOK_SECRET = "only for tests, webhooks, 32 bytes"
 KEPT_TABLES = {"alembic_version", "categories"}
 
 
@@ -36,7 +37,13 @@ class Clock:
 
 
 def make_settings(database_url: str) -> Settings:
-    return Settings(_env_file=None, database_url=database_url, token_secret=TOKEN_SECRET)
+    return Settings(
+        _env_file=None,
+        database_url=database_url,
+        token_secret=TOKEN_SECRET,
+        webhook_secret=WEBHOOK_SECRET,
+        provider_url="http://127.0.0.1:1",
+    )
 
 
 def new_client(app: FastAPI) -> TestClient:

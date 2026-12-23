@@ -9,12 +9,14 @@ from market.db import make_engine
 from market.errors import install_error_handlers
 from market.observability import RequestIdMiddleware, configure_logging
 from market.openapi import install_openapi
-from market.routes import catalog, identity, instructor, operations, ordering
+from market.provider import ProviderClient
+from market.routes import catalog, identity, instructor, operations, ordering, webhooks
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
+    app.state.provider.close()
     app.state.engine.dispose()
 
 
@@ -31,9 +33,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = make_engine(settings)
     app.state.sessions = sessionmaker(app.state.engine, expire_on_commit=False)
+    app.state.provider = ProviderClient.for_url(settings.provider_url)
     install_error_handlers(app)
     install_openapi(app)
     app.add_middleware(RequestIdMiddleware)
-    for module in (identity, catalog, instructor, ordering, operations):
+    for module in (identity, catalog, instructor, ordering, webhooks, operations):
         app.include_router(module.router)
     return app

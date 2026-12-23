@@ -9,14 +9,18 @@ from market.errors import Problem
 from market.ids import uuid7
 from market.models import CURRENCY
 from market.pagination import cut_page, decode_id_cursor, encode_id_cursor
-from market.repositories import accounts, orders
-from market.schemas import CreateOrderRequest, Money, Order, OrderLine, Page
+from market.repositories import accounts, learning, orders
+from market.schemas import CreateOrderRequest, Money, Order, OrderLine, Page, Payment
+
+REFUND_PERIOD = timedelta(days=14)
 
 
-def _show(order: models.Order) -> Order:
+def show(order: models.Order) -> Order:
     def money(amount: int) -> Money:
         return Money(amount_minor=amount, currency=order.currency)
 
+    payment = order.payments[-1] if order.payments else None
+    refundable = order.status == "completed" and order.completed_at
     return Order(
         id=order.id,
         status=order.status,
@@ -25,10 +29,10 @@ def _show(order: models.Order) -> Order:
             for x in order.lines
         ],
         total=money(order.total_minor),
-        payment=None,
+        payment=Payment.model_validate(payment) if payment else None,
         created_at=order.created_at,
         expires_at=order.expires_at if order.status == "pending_payment" else None,
-        refundable_until=None,
+        refundable_until=refundable + REFUND_PERIOD if refundable else None,
     )
 
 
@@ -43,13 +47,15 @@ def create(
         if first is not None:
             if first.request_hash != request_hash:
                 raise Problem("idempotency_key_reused")
-            return _show(first)
+            return show(first)
 
         courses = orders.cart_courses(db, user_id)
         if not courses:
             raise Problem("cart_empty")
         if any(course.status != "published" for course in courses):
             raise Problem("course_unavailable")
+        if learning.any_owned(db, user_id, [course.id for course in courses]):
+            raise Problem("already_enrolled")
         total = Money(amount_minor=sum(x.price_minor for x in courses), currency=CURRENCY)
         if total != request.expected_total:
             raise Problem("price_changed")
@@ -65,6 +71,7 @@ def create(
             request_hash=request_hash,
             created_at=now,
             expires_at=now + time_to_pay,
+            payments=[],
             lines=[
                 models.OrderLine(course_id=x.id, title=x.title, price_minor=x.price_minor)
                 for x in sorted(courses, key=lambda course: course.id)
@@ -72,7 +79,7 @@ def create(
         )
         db.add(order)
         orders.remove_from_cart(db, user_id, [course.id for course in courses])
-        return _show(order)
+        return show(order)
 
 
 def get_own(db: Session, user_id: UUID, order_id: UUID) -> Order:
@@ -80,7 +87,7 @@ def get_own(db: Session, user_id: UUID, order_id: UUID) -> Order:
         order = orders.own_order(db, user_id, order_id)
         if order is None:
             raise Problem("not_found")
-        return _show(order)
+        return show(order)
 
 
 def list_own(db: Session, user_id: UUID, cursor: str | None, limit: int) -> Page[Order]:
@@ -88,4 +95,4 @@ def list_own(db: Session, user_id: UUID, cursor: str | None, limit: int) -> Page
     with db.begin():
         rows = orders.own_orders(db, user_id, before, limit)
         page, next_cursor = cut_page(rows, limit, encode_id_cursor)
-        return Page(items=[_show(order) for order in page], next_cursor=next_cursor)
+        return Page(items=[show(order) for order in page], next_cursor=next_cursor)

@@ -21,9 +21,13 @@ CATALOGUE: dict[str, tuple[int, str]] = {
     "not_found": (404, "Not found"),
     "method_not_allowed": (405, "Method not allowed"),
     "email_taken": (409, "This email has an account"),
+    "already_enrolled": (409, "This course is in your library"),
     "course_unavailable": (409, "This course is no longer for sale"),
     "cart_empty": (409, "The cart is empty"),
     "price_changed": (409, "The price has changed"),
+    "order_already_paid": (409, "This order is paid"),
+    "payment_in_progress": (409, "A payment is in progress"),
+    "order_not_payable": (409, "This order can no longer be paid"),
     "course_not_publishable": (409, "This course cannot be on sale"),
     "course_not_published": (409, "This course was never on sale"),
     "version_conflict": (409, "Somebody else saved this course"),
@@ -31,6 +35,7 @@ CATALOGUE: dict[str, tuple[int, str]] = {
     "idempotency_key_reused": (422, "This key belongs to another request"),
     "rate_limited": (429, "Too many attempts"),
     "internal_error": (500, "Something went wrong"),
+    "payments_unavailable": (503, "Payment is not available right now"),
     "service_unavailable": (503, "Service unavailable"),
 }
 

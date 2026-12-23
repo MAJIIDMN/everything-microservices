@@ -26,12 +26,26 @@ def remove_from_cart(db: Session, user_id: UUID, course_ids: Iterable[UUID]) -> 
     db.execute(delete(CartItem).where(mine, CartItem.course_id.in_(course_ids)))
 
 
+def _orders() -> Select[Order]:
+    query = select(Order).options(selectinload(Order.lines), selectinload(Order.payments))
+    # A request may read an order twice, and a webhook may change it in between.
+    return query.execution_options(populate_existing=True)
+
+
 def _own_orders(user_id: UUID) -> Select[Order]:
-    return select(Order).options(selectinload(Order.lines)).where(Order.user_id == user_id)
+    return _orders().where(Order.user_id == user_id)
 
 
-def own_order(db: Session, user_id: UUID, order_id: UUID) -> Order | None:
-    return db.scalar(_own_orders(user_id).where(Order.id == order_id))
+def own_order(db: Session, user_id: UUID, order_id: UUID, *, lock: bool = False) -> Order | None:
+    query = _own_orders(user_id).where(Order.id == order_id)
+    if lock:
+        query = query.with_for_update(of=Order, key_share=True)
+    return db.scalar(query)
+
+
+def lock_order(db: Session, order_id: UUID) -> Order:
+    query = _orders().where(Order.id == order_id)
+    return db.scalars(query.with_for_update(of=Order, key_share=True)).one()
 
 
 def order_by_key(db: Session, user_id: UUID, key: UUID) -> Order | None:

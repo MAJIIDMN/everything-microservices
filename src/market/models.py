@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -18,13 +19,14 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, deferred, mapped_column, relationship
 
 from market.ids import uuid7
 
 # The only currency on sale. Amounts carry it, so that a second one needs no migration.
 CURRENCY = "USD"
+UNSETTLED = "status = 'processing' OR (refund_requested_at IS NOT NULL AND status <> 'refunded')"
 PUBLISHED = "status = 'published'"
 
 
@@ -163,6 +165,51 @@ class Course(Base):
     )
 
 
+class Payment(Base):
+    """One attempt to pay an order.
+
+    `next_check_at` is when the worker asks the provider about it, as long as the attempt is
+    open or a refund is on its way.
+    """
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('processing', 'captured', 'failed', 'refunded')", name="status"
+        ),
+        CheckConstraint("amount_minor > 0", name="amount"),
+        Index(
+            "uq_payments_active",
+            "order_id",
+            unique=True,
+            postgresql_where=text("status IN ('processing', 'captured')"),
+        ),
+        Index("ix_payments_unsettled", "next_check_at", postgresql_where=text(UNSETTLED)),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid7)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str]
+    status: Mapped[str]
+    provider_ref: Mapped[str | None] = mapped_column(unique=True)
+    failure_code: Mapped[str | None]
+    refund_requested_at: Mapped[datetime | None]
+    next_check_at: Mapped[datetime]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+
+
+class ProviderEvent(Base):
+    __tablename__ = "provider_events"
+
+    provider_event_id: Mapped[str] = mapped_column(primary_key=True)
+    type: Mapped[str]
+    charge_id: Mapped[str] = mapped_column(index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    received_at: Mapped[datetime]
+
+
 class CartItem(Base):
     __tablename__ = "cart_items"
 
@@ -207,5 +254,23 @@ class Order(Base):
     request_hash: Mapped[bytes]
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
+    completed_at: Mapped[datetime | None]
 
     lines: Mapped[list[OrderLine]] = relationship(lazy="raise", order_by=OrderLine.course_id)
+    payments: Mapped[list[Payment]] = relationship(lazy="raise", order_by=Payment.id)
+
+
+class Enrolment(Base):
+    """The right to study a course. A refund revokes it, buying again brings it back."""
+
+    __tablename__ = "enrolments"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'revoked')", name="status"),
+        Index("ix_enrolments_library", "user_id", "status", "granted_at", "course_id"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id"), primary_key=True)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
+    status: Mapped[str]
+    granted_at: Mapped[datetime]

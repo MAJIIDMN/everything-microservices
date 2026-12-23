@@ -14,3 +14,5 @@ class Settings(BaseSettings):
     token_secret: SecretStr = Field(min_length=32)
     registrations_per_address: int = Field(default=20, ge=1, description="In 15 minutes")
     time_to_pay: timedelta = Field(default=timedelta(minutes=30), gt=timedelta())
+    provider_url: str
+    webhook_secret: SecretStr = Field(min_length=32)

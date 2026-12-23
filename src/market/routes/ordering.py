@@ -6,9 +6,9 @@ from fastapi import APIRouter, Header
 from market.db import Db
 from market.openapi import responses
 from market.routes.auth import SignedInUser
-from market.routes.parameters import Cursor, Limit, SettingsOf
-from market.schemas import Cart, CreateOrderRequest, Order, Page
-from market.services import cart, orders
+from market.routes.parameters import Cursor, Limit, Provider, SettingsOf
+from market.schemas import Cart, CreateOrderRequest, Order, Page, PayRequest
+from market.services import cart, orders, payments
 
 router = APIRouter(prefix="/v1", tags=["ordering"])
 
@@ -88,3 +88,16 @@ def create_order(
 )
 def get_order(order_id: UUID, caller: SignedInUser, db: Db) -> Order:
     return orders.get_own(db, caller.user_id, order_id)
+
+
+@router.post(
+    "/orders/{order_id}/payment",
+    operation_id="payOrder",
+    summary="Start paying. The result arrives on the order",
+    status_code=202,
+    responses=responses(202, 401, 404, 409, 422, 503),
+)
+def pay_order(
+    order_id: UUID, body: PayRequest, caller: SignedInUser, db: Db, provider: Provider
+) -> Order:
+    return payments.start(db, provider, caller.user_id, order_id, body.payment_token)

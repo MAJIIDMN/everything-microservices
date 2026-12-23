@@ -1,6 +1,7 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Float, Select, cast, func, select, tuple_
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -30,6 +31,11 @@ def for_card() -> Select[Course]:
 def published_course(db: Session, slug: str) -> Course | None:
     query = for_card().options(selectinload(Course.lessons))
     return db.scalar(query.where(Course.slug == slug, Course.status == "published"))
+
+
+def all_published(db: Session, course_ids: Collection[UUID]) -> bool:
+    published = Course.id.in_(course_ids) & (Course.status == "published")
+    return db.scalar(select(func.count()).where(published)) == len(course_ids)
 
 
 def published_courses(

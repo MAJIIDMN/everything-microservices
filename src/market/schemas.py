@@ -206,3 +206,16 @@ class Order(ResponseBody):
     created_at: datetime
     expires_at: datetime | None
     refundable_until: datetime | None
+
+
+class PayRequest(RequestBody):
+    payment_token: str = Field(description="tok_ok, tok_declined, tok_slow or tok_lost_webhook")
+
+
+# Unknown fields are ignored: the provider may add some at any time.
+class ProviderEvent(BaseModel):
+    id: Text
+    type: Literal["charge.captured", "charge.failed", "charge.refunded"]
+    charge_id: Text
+    failure_code: Text | None = None
+    created_at: datetime
