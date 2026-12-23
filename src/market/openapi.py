@@ -11,8 +11,16 @@ DESCRIPTION = (
     "Served unchanged by the monolith, the modular monolith and the microservices. "
     "Rules: API_CONTRACT.md."
 )
-TAGS = ("identity", "catalog", "ordering", "payments", "learning", "recommendations")
-TAGS += ("instructor", "operations")
+TAGS = [
+    "identity",
+    "catalog",
+    "ordering",
+    "payments",
+    "learning",
+    "recommendations",
+    "instructor",
+    "operations",
+]
 SECURITY_SCHEMES = {
     "bearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
     "refreshCookie": {"type": "apiKey", "in": "cookie", "name": "refresh_token"},
