@@ -56,9 +56,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	defer db.Close()
 
 	app := &api.API{
-		Service: service.New(db, service.Options{RegistrationsPerAddress: cfg.RegistrationsPerAddress}),
-		Tokens:  auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
-		Log:     log,
+		Service: service.New(db, service.Options{
+			RegistrationsPerAddress: cfg.RegistrationsPerAddress,
+			TimeToPay:               cfg.TimeToPay,
+		}),
+		Tokens: auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
+		Log:    log,
 	}
 	server := &http.Server{
 		Handler:           app.Handler(),

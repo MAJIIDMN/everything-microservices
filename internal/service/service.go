@@ -17,6 +17,7 @@ import (
 type Options struct {
 	Now                     func() time.Time // time.Now when it is nil
 	RegistrationsPerAddress int              // in 15 minutes
+	TimeToPay               time.Duration    // an order without a payment is cancelled after it
 }
 
 type Service struct {

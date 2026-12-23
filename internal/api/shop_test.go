@@ -63,7 +63,11 @@ func newShop(t *testing.T) *shop {
 		EXECUTE (SELECT 'TRUNCATE ' || string_agg(quote_ident(tablename), ', ') FROM pg_tables
 			WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'categories'));
 	END $$`)
-	s.service = service.New(s.db, service.Options{Now: s.clock.Now, RegistrationsPerAddress: 20})
+	s.service = service.New(s.db, service.Options{
+		Now:                     s.clock.Now,
+		RegistrationsPerAddress: 20,
+		TimeToPay:               30 * time.Minute,
+	})
 	s.start(io.Discard)
 	return s
 }

@@ -50,6 +50,13 @@ func (a *API) routes() []route {
 		{"POST /v1/instructor/courses/{course_id}/publish", a.instructor(a.publishCourse)},
 		{"POST /v1/instructor/courses/{course_id}/withdraw", a.instructor(a.withdrawCourse)},
 
+		{"GET /v1/cart", a.signedIn(a.cart)},
+		{"PUT /v1/cart/items/{course_id}", a.signedIn(a.addToCart)},
+		{"DELETE /v1/cart/items/{course_id}", a.signedIn(a.removeFromCart)},
+		{"GET /v1/orders", a.signedIn(a.orders)},
+		{"POST /v1/orders", a.signedIn(a.createOrder)},
+		{"GET /v1/orders/{order_id}", a.signedIn(a.order)},
+
 		{"GET /healthz", a.health},
 		{"GET /readyz", a.ready},
 		{"GET /openapi.yaml", a.contract},

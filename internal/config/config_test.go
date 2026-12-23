@@ -3,6 +3,7 @@ package config_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
 )
@@ -19,17 +20,17 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.DBPoolSize != 20 || loaded.Address != "127.0.0.1:18080" {
+	if loaded.TimeToPay != 30*time.Minute || loaded.DBPoolSize != 20 || loaded.Address != "127.0.0.1:18080" {
 		t.Errorf("unexpected defaults: %+v", loaded)
 	}
 }
 
 func TestEveryMistakeIsReportedAtOnce(t *testing.T) {
-	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0", "MARKET_TOKEN_SECRET": "short"}))
+	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0", "MARKET_TOKEN_SECRET": "short", "MARKET_TIME_TO_PAY": "30"}))
 	if err == nil {
 		t.Fatal("a broken configuration was accepted")
 	}
-	for _, name := range []string{"MARKET_DATABASE_URL", "MARKET_DB_POOL_SIZE", "MARKET_TOKEN_SECRET"} {
+	for _, name := range []string{"MARKET_DATABASE_URL", "MARKET_DB_POOL_SIZE", "MARKET_TOKEN_SECRET", "MARKET_TIME_TO_PAY"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is missing in %q", name, err)
 		}

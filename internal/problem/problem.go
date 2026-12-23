@@ -11,13 +11,17 @@ type Code string
 
 const (
 	Internal             Code = "internal_error"
+	CartEmpty            Code = "cart_empty"
 	CourseNotPublishable Code = "course_not_publishable"
 	CourseNotPublished   Code = "course_not_published"
+	CourseUnavailable    Code = "course_unavailable"
 	EmailTaken           Code = "email_taken"
 	Forbidden            Code = "forbidden"
+	IdempotencyKeyReused Code = "idempotency_key_reused"
 	InvalidCredentials   Code = "invalid_credentials"
 	MethodNotAllowed     Code = "method_not_allowed"
 	NotFound             Code = "not_found"
+	PriceChanged         Code = "price_changed"
 	RateLimited          Code = "rate_limited"
 	ServiceUnavailable   Code = "service_unavailable"
 	Unauthenticated      Code = "unauthenticated"

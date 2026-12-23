@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type CartItem struct {
+	UserID   uuid.UUID
+	CourseID uuid.UUID
+	AddedAt  time.Time
+}
+
 type Category struct {
 	ID   int32
 	Slug string
@@ -62,6 +68,27 @@ type Lesson struct {
 	Title     string
 	Body      string
 	DurationS int32
+}
+
+type Order struct {
+	ID             uuid.UUID
+	UserID         uuid.UUID
+	Status         string
+	TotalMinor     int64
+	Currency       string
+	IdempotencyKey uuid.UUID
+	RequestHash    []byte
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	CompletedAt    *time.Time
+	RefundReason   *string
+}
+
+type OrderLine struct {
+	OrderID    uuid.UUID
+	CourseID   uuid.UUID
+	Title      string
+	PriceMinor int32
 }
 
 type RateLimitHit struct {

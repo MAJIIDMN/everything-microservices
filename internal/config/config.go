@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 )
 
 type Config struct {
@@ -13,7 +14,8 @@ type Config struct {
 	DBPoolSize  int32
 	TokenSecret string // signs the access tokens
 
-	RegistrationsPerAddress int // in 15 minutes
+	RegistrationsPerAddress int           // in 15 minutes
+	TimeToPay               time.Duration // an order without a payment is cancelled after it
 }
 
 // Load reports everything that is wrong at once. getenv is os.Getenv outside of tests.
@@ -47,6 +49,14 @@ func Load(getenv func(string) string) (Config, error) {
 		return int32(number)
 	}
 
+	duration := func(name, fallback string, shortest time.Duration) time.Duration {
+		value, err := time.ParseDuration(optional(name, fallback))
+		if err != nil || value < shortest {
+			errs = append(errs, fmt.Errorf("%s has to be a duration such as 90s or 30m, and at least %s", name, shortest))
+		}
+		return value
+	}
+
 	config := Config{
 		Address:     optional("MARKET_ADDRESS", "127.0.0.1:18080"),
 		DatabaseURL: required("MARKET_DATABASE_URL"),
@@ -54,6 +64,7 @@ func Load(getenv func(string) string) (Config, error) {
 		TokenSecret: secret("MARKET_TOKEN_SECRET"),
 
 		RegistrationsPerAddress: int(positive("MARKET_REGISTRATIONS_PER_ADDRESS", "20")),
+		TimeToPay:               duration("MARKET_TIME_TO_PAY", "30m", time.Second),
 	}
 	return config, errors.Join(errs...)
 }
