@@ -11,6 +11,7 @@ type Code string
 
 const (
 	Internal             Code = "internal_error"
+	AlreadyEnrolled      Code = "already_enrolled"
 	CartEmpty            Code = "cart_empty"
 	CourseNotPublishable Code = "course_not_publishable"
 	CourseNotPublished   Code = "course_not_published"
@@ -21,6 +22,10 @@ const (
 	InvalidCredentials   Code = "invalid_credentials"
 	MethodNotAllowed     Code = "method_not_allowed"
 	NotFound             Code = "not_found"
+	OrderAlreadyPaid     Code = "order_already_paid"
+	OrderNotPayable      Code = "order_not_payable"
+	PaymentInProgress    Code = "payment_in_progress"
+	PaymentsUnavailable  Code = "payments_unavailable"
 	PriceChanged         Code = "price_changed"
 	RateLimited          Code = "rate_limited"
 	ServiceUnavailable   Code = "service_unavailable"

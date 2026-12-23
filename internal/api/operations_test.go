@@ -37,8 +37,7 @@ func TestReadyWithPostgreSQL(t *testing.T) {
 }
 
 func TestAFullPoolAnswers503(t *testing.T) {
-	needsPostgres(t)
-	pool := openPool(t, databaseURL, 1)
+	pool := openPool(t, takeDatabase(t), 1)
 	busy, err := pool.Acquire(context.Background())
 	if err != nil {
 		t.Fatal(err)

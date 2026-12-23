@@ -14,8 +14,8 @@ import (
 const Variable = "MARKET_TEST_DATABASE_URL"
 
 // Create returns the URL of a new, empty database and a function that drops it. The URL is empty
-// when no server is configured. The process id in the name lets packages run side by side.
-func Create(ctx context.Context) (databaseURL string, drop func(), err error) {
+// when no server is configured. The process id in the name lets packages run side by side, the number is for more databases in one.
+func Create(ctx context.Context, number int) (databaseURL string, drop func(), err error) {
 	server := os.Getenv(Variable)
 	if server == "" {
 		return "", func() {}, nil
@@ -24,7 +24,7 @@ func Create(ctx context.Context) (databaseURL string, drop func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	name := fmt.Sprintf("market_test_%d", os.Getpid())
+	name := fmt.Sprintf("market_test_%d_%d", os.Getpid(), number)
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		return "", nil, err
 	}

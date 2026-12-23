@@ -25,8 +25,12 @@ var answers = map[problem.Code]answer{
 	problem.MethodNotAllowed:     {405, "Method not allowed"},
 	problem.EmailTaken:           {409, "This email has an account"},
 	problem.CourseUnavailable:    {409, "This course is no longer for sale"},
+	problem.AlreadyEnrolled:      {409, "This course is in your library"},
 	problem.CartEmpty:            {409, "The cart is empty"},
 	problem.PriceChanged:         {409, "The price has changed"},
+	problem.OrderAlreadyPaid:     {409, "This order is paid"},
+	problem.PaymentInProgress:    {409, "A payment is in progress"},
+	problem.OrderNotPayable:      {409, "This order can no longer be paid"},
 	problem.CourseNotPublishable: {409, "This course cannot be on sale"},
 	problem.CourseNotPublished:   {409, "This course was never on sale"},
 	problem.VersionConflict:      {409, "Somebody else saved this course"},
@@ -34,6 +38,7 @@ var answers = map[problem.Code]answer{
 	problem.IdempotencyKeyReused: {422, "This key belongs to another request"},
 	problem.RateLimited:          {429, "Too many attempts"},
 	problem.Internal:             {500, "Something went wrong"},
+	problem.PaymentsUnavailable:  {503, "Payment is not available right now"},
 	problem.ServiceUnavailable:   {503, "Service unavailable"},
 }
 

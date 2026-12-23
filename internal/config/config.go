@@ -16,6 +16,10 @@ type Config struct {
 
 	RegistrationsPerAddress int           // in 15 minutes
 	TimeToPay               time.Duration // an order without a payment is cancelled after it
+
+	ProviderURL        string
+	WebhookSecret      string        // signs what the provider sends
+	CheckPaymentsAfter time.Duration // without a report the provider is asked after this time
 }
 
 // Load reports everything that is wrong at once. getenv is os.Getenv outside of tests.
@@ -65,6 +69,11 @@ func Load(getenv func(string) string) (Config, error) {
 
 		RegistrationsPerAddress: int(positive("MARKET_REGISTRATIONS_PER_ADDRESS", "20")),
 		TimeToPay:               duration("MARKET_TIME_TO_PAY", "30m", time.Second),
+
+		ProviderURL:   required("MARKET_PROVIDER_URL"),
+		WebhookSecret: secret("MARKET_WEBHOOK_SECRET"),
+		// Not shorter than a call to the provider may take.
+		CheckPaymentsAfter: duration("MARKET_CHECK_PAYMENTS_AFTER", "2m", 10*time.Second),
 	}
 	return config, errors.Join(errs...)
 }

@@ -1,4 +1,4 @@
-.PHONY: setup lint generate format vuln test test-pg db-up db-down migrate run
+.PHONY: setup lint generate format vuln test test-pg db-up db-down migrate run run-provider
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -48,3 +48,6 @@ migrate: ## Needs a .env file, see .env.example
 
 run: migrate
 	set -a && . ./.env && set +a && go run ./cmd/market
+
+run-provider: ## The fake payment provider, next to `make run`
+	set -a && . ./.env && set +a && go run ./cmd/fakepay

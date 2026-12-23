@@ -50,6 +50,9 @@ func (s *Service) AddToCart(ctx context.Context, userID, courseID uuid.UUID) (Ca
 	if status == "withdrawn" {
 		return Cart{}, problem.New(problem.CourseUnavailable)
 	}
+	if err := refuseOwned(ctx, s.queries, userID, []uuid.UUID{courseID}); err != nil {
+		return Cart{}, err
+	}
 	err = s.queries.AddToCart(ctx, store.AddToCartParams{UserID: userID, CourseID: courseID, AddedAt: s.now()})
 	if err != nil {
 		return Cart{}, err

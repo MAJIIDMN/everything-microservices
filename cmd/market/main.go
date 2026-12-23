@@ -20,6 +20,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
+	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
 )
@@ -59,6 +60,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		Service: service.New(db, service.Options{
 			RegistrationsPerAddress: cfg.RegistrationsPerAddress,
 			TimeToPay:               cfg.TimeToPay,
+			Provider:                provider.New(cfg.ProviderURL),
+			WebhookSecret:           cfg.WebhookSecret,
+			CheckPaymentsAfter:      cfg.CheckPaymentsAfter,
+			Log:                     log,
 		}),
 		Tokens: auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
 		Log:    log,

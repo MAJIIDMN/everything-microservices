@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/MAJIIDMN/everything-microservices/contracts"
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
+	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
 )
 
 // This file sends requests that it derives from the schemas of the contract: valid ones, and
@@ -157,6 +159,13 @@ func (r request) with(body any) request {
 
 func (r request) send(c *client) response {
 	target, query, headers := r.path, url.Values{}, []string{}
+	signed := map[string]string{}
+	if r.path == webhookPath { // it only looks at a body with a valid signature
+		body, _ := json.Marshal(r.body)
+		now := strconv.FormatInt(time.Now().Unix(), 10)
+		r.body = body
+		signed["X-Provider-Timestamp"], signed["X-Provider-Signature"] = now, fakepay.Sign(webhookSecret, now, body)
+	}
 	for _, p := range r.parameters {
 		value, ok := r.values[p.name]
 		if !ok || value == nil {
@@ -168,6 +177,9 @@ func (r request) send(c *client) response {
 		case "query":
 			query.Set(p.name, text)
 		case "header":
+			if value == example(p.schema) && signed[p.name] != "" {
+				text = signed[p.name]
+			}
 			headers = append(headers, p.name, text)
 		}
 	}

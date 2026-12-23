@@ -181,7 +181,6 @@ func (c *contract) validate(schemaURL string, body []byte) error {
 
 // notBuiltYet lists the operations of later features. A test fails when one of them exists.
 var notBuiltYet = []string{
-	"POST /v1/orders/{order_id}/payment", "POST /v1/payments/webhook",
 	"POST /v1/orders/{order_id}/cancel", "POST /v1/orders/{order_id}/refund",
 	"GET /v1/courses/{course_id}/reviews", "POST /v1/courses/{course_id}/reviews", "GET /v1/library",
 	"GET /v1/library/{course_id}", "PUT /v1/library/{course_id}/lessons/{lesson_id}/completion",
@@ -260,7 +259,7 @@ func TestOtherDifferencesAreReported(t *testing.T) {
 // uncheckedAnswers returns the operations whose success no test has seen. It only means
 // something after all tests ran.
 func uncheckedAnswers() error {
-	if databaseURL == "" || flag.Lookup("test.run").Value.String() != "" {
+	if !hasDatabase || flag.Lookup("test.run").Value.String() != "" {
 		return nil
 	}
 	var errs []error

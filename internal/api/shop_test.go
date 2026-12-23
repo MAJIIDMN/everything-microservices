@@ -19,13 +19,16 @@ import (
 
 	"github.com/MAJIIDMN/everything-microservices/internal/api"
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
+	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
+	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 )
 
 const (
-	password    = "correct horse battery"
-	tokenSecret = "only for tests, 32 bytes or more"
+	password      = "correct horse battery"
+	tokenSecret   = "only for tests, 32 bytes or more"
+	webhookSecret = "also only for tests, 32 bytes or more"
 )
 
 // clock is the real time plus what the test added.
@@ -53,23 +56,80 @@ type shop struct {
 	clock   *clock
 	service *service.Service
 	handler http.Handler
+
+	fakepay  *fakepay.Provider
+	provider *provider.Client // how the application reaches fakepay
 }
 
 func newShop(t *testing.T) *shop {
 	t.Helper()
-	needsPostgres(t)
-	s := &shop{t: t, db: openPool(t, databaseURL, 20), clock: &clock{}}
+	s := &shop{t: t, db: openPool(t, takeDatabase(t), 20), clock: &clock{}}
 	s.exec(`DO $$ BEGIN
 		EXECUTE (SELECT 'TRUNCATE ' || string_agg(quote_ident(tablename), ', ') FROM pg_tables
 			WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'categories'));
 	END $$`)
+	// Both sides talk over real connections. The provider only works while the test waits.
+	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }))
+	t.Cleanup(webhooks.Close)
+	s.fakepay = fakepay.New(webhooks.URL+webhookPath, webhookSecret, s.clock.Now)
+	s.provider = provider.New("")
+	s.providerAnswers(s.fakepay.Handler().ServeHTTP)
 	s.service = service.New(s.db, service.Options{
 		Now:                     s.clock.Now,
 		RegistrationsPerAddress: 20,
 		TimeToPay:               30 * time.Minute,
+		Provider:                s.provider,
+		WebhookSecret:           webhookSecret,
+		CheckPaymentsAfter:      2 * time.Minute,
 	})
 	s.start(io.Discard)
 	return s
+}
+
+// providerAnswers replaces the provider by one that answers like this.
+func (s *shop) providerAnswers(answer http.HandlerFunc) {
+	server := httptest.NewServer(answer)
+	s.t.Cleanup(server.Close)
+	s.provider.URL = server.URL
+}
+
+// wait lets time pass. The webhooks that become due arrive before it returns.
+func (s *shop) wait(d time.Duration) {
+	s.clock.advance(d)
+	s.fakepay.RunDue(context.Background())
+}
+
+// charge returns what the provider knows about the latest payment of an order.
+func (s *shop) charge(order response) fakepay.Charge {
+	s.t.Helper()
+	var paymentID string
+	err := s.db.QueryRow(context.Background(), "SELECT id FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1",
+		order.at("id")).Scan(&paymentID)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	answer := httptest.NewRecorder()
+	s.fakepay.Handler().ServeHTTP(answer, httptest.NewRequest("GET", "/charges?reference="+paymentID, nil))
+	var charge fakepay.Charge
+	if err := json.Unmarshal(answer.Body.Bytes(), &charge); err != nil || charge.ID == "" {
+		s.t.Fatalf("no charge: %d %s", answer.Code, answer.Body)
+	}
+	return charge
+}
+
+// count returns the number that a query selects.
+func (s *shop) count(sql string, args ...any) int {
+	s.t.Helper()
+	var number int
+	if err := s.db.QueryRow(context.Background(), sql, args...).Scan(&number); err != nil {
+		s.t.Fatal(err)
+	}
+	return number
+}
+
+func (s *shop) sales(course course) int {
+	s.t.Helper()
+	return s.count("SELECT sales FROM courses WHERE id = $1", course.ID)
 }
 
 // start builds the application. Its log goes to the writer.

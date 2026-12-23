@@ -15,6 +15,8 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
 )
 
+const refundPeriod = 14 * 24 * time.Hour
+
 type OrderLine struct {
 	CourseID uuid.UUID `json:"course_id"`
 	Title    string    `json:"title"`
@@ -48,6 +50,10 @@ func showOrders(ctx context.Context, q *store.Queries, orders ...store.Order) ([
 	if err != nil {
 		return nil, err
 	}
+	payments, err := q.LatestPayments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]Order, len(orders))
 	for i, order := range orders {
 		views[i] = Order{
@@ -59,6 +65,15 @@ func showOrders(ctx context.Context, q *store.Queries, orders ...store.Order) ([
 		}
 		if order.Status == "pending_payment" {
 			views[i].ExpiresAt = &order.ExpiresAt
+		}
+		if order.Status == "completed" && order.CompletedAt != nil {
+			until := order.CompletedAt.Add(refundPeriod)
+			views[i].RefundableUntil = &until
+		}
+		for _, payment := range payments {
+			if payment.OrderID == order.ID {
+				views[i].Payment = &Payment{payment.ID, payment.Status, payment.FailureCode}
+			}
 		}
 		for _, line := range lines {
 			if line.OrderID == order.ID {
@@ -132,6 +147,9 @@ func (s *Service) orderCart(ctx context.Context, q *store.Queries, userID, key u
 		lines.Prices = append(lines.Prices, course.PriceMinor)
 		total.AmountMinor += int64(course.PriceMinor)
 	}
+	if err := refuseOwned(ctx, q, userID, lines.CourseIds); err != nil {
+		return err
+	}
 	if total != expected {
 		return problem.New(problem.PriceChanged)
 	}
@@ -157,14 +175,19 @@ func (s *Service) orderCart(ctx context.Context, q *store.Queries, userID, key u
 }
 
 func (s *Service) Order(ctx context.Context, userID, orderID uuid.UUID) (Order, error) {
-	order, err := s.queries.OwnOrder(ctx, store.OwnOrderParams{ID: orderID, UserID: userID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, problem.New(problem.NotFound)
-	}
-	if err != nil {
-		return Order{}, err
-	}
-	return showOrder(ctx, s.queries, order)
+	var found Order
+	err := s.inSnapshot(ctx, func(q *store.Queries) error {
+		order, err := q.OwnOrder(ctx, store.OwnOrderParams{ID: orderID, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return problem.New(problem.NotFound)
+		}
+		if err != nil {
+			return err
+		}
+		found, err = showOrder(ctx, q, order)
+		return err
+	})
+	return found, err
 }
 
 func (s *Service) Orders(ctx context.Context, userID uuid.UUID, page PageQuery) (Page[Order], error) {
@@ -172,11 +195,15 @@ func (s *Service) Orders(ctx context.Context, userID uuid.UUID, page PageQuery) 
 	if err != nil {
 		return Page[Order]{}, err
 	}
-	rows, err := s.queries.OwnOrders(ctx, store.OwnOrdersParams{UserID: userID, Before: before, RowLimit: page.rows()})
-	if err != nil {
-		return Page[Order]{}, err
-	}
-	orders, err := showOrders(ctx, s.queries, rows...)
+	var orders []Order
+	err = s.inSnapshot(ctx, func(q *store.Queries) error {
+		rows, err := q.OwnOrders(ctx, store.OwnOrdersParams{UserID: userID, Before: before, RowLimit: page.rows()})
+		if err != nil {
+			return err
+		}
+		orders, err = showOrders(ctx, q, rows...)
+		return err
+	})
 	if err != nil {
 		return Page[Order]{}, err
 	}

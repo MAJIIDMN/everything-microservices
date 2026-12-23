@@ -1,6 +1,10 @@
 package api_test
 
-import "github.com/google/uuid"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 func usd(amount int) map[string]any {
 	return map[string]any{"amount_minor": amount, "currency": "USD"}
@@ -30,3 +34,29 @@ func buy(c *client, courses ...course) response {
 }
 
 func orderURL(order response) string { return "/v1/orders/" + order.at("id").(string) }
+
+func pay(c *client, order response, token string) response {
+	c.t.Helper()
+	return c.do("POST", orderURL(order)+"/payment", map[string]any{"payment_token": token})
+}
+
+// wantState compares the status of an order and of its latest payment, "" without one.
+func wantState(c *client, order response, status, payment string) {
+	c.t.Helper()
+	found := c.get(orderURL(order)).want(200)
+	got := ""
+	if latest, ok := found.at("payment").(map[string]any); ok {
+		got = latest["status"].(string)
+	}
+	equal(c.t, []string{found.at("status").(string), got}, []string{status, payment})
+}
+
+// own buys and pays, and returns the completed order.
+func (s *shop) own(c *client, courses ...course) response {
+	s.t.Helper()
+	order := buy(c, courses...)
+	pay(c, order, "tok_ok").want(202)
+	s.wait(time.Second)
+	wantState(c, order, "completed", "captured")
+	return order
+}

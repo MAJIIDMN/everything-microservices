@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
+	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
 )
 
@@ -18,6 +20,12 @@ type Options struct {
 	Now                     func() time.Time // time.Now when it is nil
 	RegistrationsPerAddress int              // in 15 minutes
 	TimeToPay               time.Duration    // an order without a payment is cancelled after it
+
+	Provider           *provider.Client
+	WebhookSecret      string        // shared with the provider
+	CheckPaymentsAfter time.Duration // without a report the provider is asked after this time
+
+	Log *slog.Logger // for what goes wrong without an error for the caller
 }
 
 type Service struct {
@@ -31,6 +39,9 @@ func New(db *pgxpool.Pool, options Options) *Service {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
+	if options.Log == nil {
+		options.Log = slog.New(slog.DiscardHandler)
+	}
 	return &Service{db: db, queries: store.New(db), passwords: auth.NewPasswords(), options: options}
 }
 
@@ -43,6 +54,14 @@ func (s *Service) Ready(ctx context.Context) error {
 func (s *Service) inTx(ctx context.Context, work func(q *store.Queries) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return work(s.queries.WithTx(tx))
+	})
+}
+
+// inSnapshot runs queries that belong together. A change between two of them stays invisible.
+func (s *Service) inSnapshot(ctx context.Context, read func(q *store.Queries) error) error {
+	snapshot := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return pgx.BeginTxFunc(ctx, s.db, snapshot, func(tx pgx.Tx) error {
+		return read(s.queries.WithTx(tx))
 	})
 }
 

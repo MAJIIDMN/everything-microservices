@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -36,12 +37,27 @@ type input struct {
 
 // readBody reads the JSON object in the body of a request.
 func readBody(w http.ResponseWriter, r *http.Request, limit int64) (*input, error) {
+	content, err := readContent(w, r, limit)
+	if err != nil {
+		return nil, err
+	}
+	return parseBody(content)
+}
+
+func readContent(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		return nil, invalid("", "too_large")
 	}
-	if err != nil || !utf8.Valid(content) || !json.Valid(content) {
+	if err != nil {
+		return nil, invalid("", "invalid_json") // the client stopped in the middle of the body
+	}
+	return content, nil
+}
+
+func parseBody(content []byte) (*input, error) {
+	if !utf8.Valid(content) || !json.Valid(content) {
 		return nil, invalid("", "invalid_json")
 	}
 	in := &input{mistakes: &[]problem.Field{}}
@@ -67,6 +83,10 @@ func (in *input) check() error {
 	}
 	return nil
 }
+
+// ignoreOthers accepts the fields that are left. The contract refuses unknown fields almost
+// everywhere, so that a typing error does not stay unnoticed.
+func (in *input) ignoreOthers() { clear(in.values) }
 
 func (in *input) reportUnknown() {
 	for _, name := range slices.Sorted(maps.Keys(in.values)) {
@@ -117,6 +137,25 @@ func (in *input) text(name string, shortest, longest int) string {
 		in.mistake(name, "invalid_format")
 	}
 	return text
+}
+
+// optionalText takes a string that may be missing or null.
+func (in *input) optionalText(name string) *string {
+	if value, ok := in.values[name]; !ok || string(value) == "null" {
+		delete(in.values, name)
+		return nil
+	}
+	text := in.text(name, 0, noLimit)
+	return &text
+}
+
+func (in *input) time(name string) time.Time {
+	text, ok := in.string(name, 0, noLimit)
+	at, err := time.Parse(time.RFC3339, text)
+	if ok && err != nil {
+		in.mistake(name, "invalid_format")
+	}
+	return at
 }
 
 // secret takes a string that is never stored as it is, so every character is fine.
@@ -219,6 +258,14 @@ func (in *input) object(name string, value json.RawMessage) (*input, bool) {
 	}
 	in.inner = append(in.inner, object)
 	return object, true
+}
+
+func requiredHeader(r *http.Request, name string) (string, error) {
+	value := r.Header.Get(name)
+	if value == "" {
+		return "", invalid(name, "required")
+	}
+	return value, nil
 }
 
 // pathID reads an id from the path of a request.

@@ -18,30 +18,53 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
 )
 
-// databaseURL is the database of this test run, or "" when there is no PostgreSQL.
-var databaseURL string
+// databases holds the URLs of the databases that no test uses right now. That is how many tests
+// run at the same time. Without a PostgreSQL there are none.
+var databases = make(chan string, 4)
 
 func TestMain(m *testing.M) {
-	url, drop, err := testdb.Create(context.Background())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "test database:", err)
-		os.Exit(1)
-	}
-	if url != "" {
-		if err := store.Migrate(context.Background(), url); err != nil {
-			drop()
-			fmt.Fprintln(os.Stderr, "migrations:", err)
-			os.Exit(1)
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	ctx := context.Background()
+	for number := range cap(databases) {
+		url, drop, err := testdb.Create(ctx, number)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "test database:", err)
+			return 1
 		}
+		defer drop()
+		if url == "" {
+			break
+		}
+		if err := store.Migrate(ctx, url); err != nil {
+			fmt.Fprintln(os.Stderr, "migrations:", err)
+			return 1
+		}
+		databases <- url
 	}
-	databaseURL = url
+	hasDatabase = len(databases) > 0
 	code := m.Run()
-	drop()
 	if err := uncheckedAnswers(); code == 0 && err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}
-	os.Exit(code)
+	return code
+}
+
+var hasDatabase bool
+
+// takeDatabase lets a test run next to others, with a database of its own.
+func takeDatabase(t *testing.T) string {
+	t.Helper()
+	if !hasDatabase {
+		t.Skip("needs PostgreSQL, see `make test-pg`")
+	}
+	t.Parallel()
+	url := <-databases
+	t.Cleanup(func() { databases <- url })
+	return url
 }
 
 func openPool(t *testing.T, url string, size int32) *pgxpool.Pool {
@@ -54,13 +77,6 @@ func openPool(t *testing.T, url string, size int32) *pgxpool.Pool {
 	return pool
 }
 
-func needsPostgres(t *testing.T) {
-	t.Helper()
-	if databaseURL == "" {
-		t.Skip("needs PostgreSQL, see `make test-pg`")
-	}
-}
-
 // offline is an application whose database does not answer.
 func offline(t *testing.T) http.Handler {
 	t.Helper()
@@ -70,7 +86,7 @@ func offline(t *testing.T) http.Handler {
 
 func newAPI(pool *pgxpool.Pool) *api.API {
 	return &api.API{
-		Service: service.New(pool, service.Options{}),
+		Service: service.New(pool, service.Options{WebhookSecret: webhookSecret}),
 		Tokens:  auth.Tokens{Secret: []byte(tokenSecret), Now: time.Now},
 		Log:     slog.New(slog.DiscardHandler),
 	}

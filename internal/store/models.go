@@ -61,6 +61,14 @@ type CourseCard struct {
 	CategoryID     int32
 }
 
+type Enrolment struct {
+	UserID    uuid.UUID
+	CourseID  uuid.UUID
+	OrderID   uuid.UUID
+	Status    string
+	GrantedAt time.Time
+}
+
 type Lesson struct {
 	ID        uuid.UUID
 	CourseID  uuid.UUID
@@ -89,6 +97,28 @@ type OrderLine struct {
 	CourseID   uuid.UUID
 	Title      string
 	PriceMinor int32
+}
+
+type Payment struct {
+	ID                uuid.UUID
+	OrderID           uuid.UUID
+	AmountMinor       int64
+	Currency          string
+	Status            string
+	ProviderRef       *string
+	FailureCode       *string
+	RefundRequestedAt *time.Time
+	NextCheckAt       time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type ProviderEvent struct {
+	ProviderEventID string
+	Type            string
+	ChargeID        string
+	Payload         []byte
+	ReceivedAt      time.Time
 }
 
 type RateLimitHit struct {

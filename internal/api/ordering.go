@@ -90,11 +90,31 @@ func (a *API) order(w http.ResponseWriter, r *http.Request, caller auth.Identity
 	return reply(w, http.StatusOK, order)
 }
 
+func (a *API) pay(w http.ResponseWriter, r *http.Request, caller auth.Identity) error {
+	id, err := pathID(r, "order_id")
+	if err != nil {
+		return err
+	}
+	in, err := readBody(w, r, smallBody)
+	if err != nil {
+		return err
+	}
+	token := in.secret("payment_token", 0, noLimit)
+	if err := in.check(); err != nil {
+		return err
+	}
+	order, err := a.Service.Pay(r.Context(), caller.UserID, id, token)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusAccepted, order)
+}
+
 func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 	const name = "Idempotency-Key"
-	text := r.Header.Get(name)
-	if text == "" {
-		return uuid.UUID{}, invalid(name, "required")
+	text, err := requiredHeader(r, name)
+	if err != nil {
+		return uuid.UUID{}, err
 	}
 	key, err := uuid.Parse(text)
 	if err != nil {
@@ -105,7 +125,7 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// money takes an amount. The contract allows other fields inside of it, unlike everywhere else.
+// money takes an amount.
 func (in *input) money(name string) service.Money {
 	value, ok := in.take(name)
 	if !ok {
@@ -122,6 +142,6 @@ func (in *input) money(name string) service.Money {
 		}
 		money.Currency = text
 	}
-	clear(object.values)
+	object.ignoreOthers()
 	return money
 }
