@@ -181,9 +181,6 @@ func (c *contract) validate(schemaURL string, body []byte) error {
 
 // notBuiltYet lists the operations of later features. A test fails when one of them exists.
 var notBuiltYet = []string{
-	"GET /v1/courses/{course_id}/reviews", "POST /v1/courses/{course_id}/reviews", "GET /v1/library",
-	"GET /v1/library/{course_id}", "PUT /v1/library/{course_id}/lessons/{lesson_id}/completion",
-	"DELETE /v1/library/{course_id}/lessons/{lesson_id}/completion",
 	"GET /v1/recommendations",
 }
 

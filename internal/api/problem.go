@@ -26,6 +26,7 @@ var answers = map[problem.Code]answer{
 	problem.EmailTaken:           {409, "This email has an account"},
 	problem.CourseUnavailable:    {409, "This course is no longer for sale"},
 	problem.AlreadyEnrolled:      {409, "This course is in your library"},
+	problem.AlreadyReviewed:      {409, "You reviewed this course"},
 	problem.CartEmpty:            {409, "The cart is empty"},
 	problem.PriceChanged:         {409, "The price has changed"},
 	problem.OrderAlreadyPaid:     {409, "This order is paid"},

@@ -113,6 +113,12 @@ type Payment struct {
 	UpdatedAt         time.Time
 }
 
+type Progress struct {
+	UserID      uuid.UUID
+	LessonID    uuid.UUID
+	CompletedAt time.Time
+}
+
 type ProviderEvent struct {
 	ProviderEventID string
 	Type            string
@@ -134,6 +140,15 @@ type RefreshToken struct {
 	TokenHash []byte
 	ExpiresAt time.Time
 	UsedAt    *time.Time
+}
+
+type Review struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	CourseID  uuid.UUID
+	Rating    int16
+	Body      string
+	CreatedAt time.Time
 }
 
 type User struct {
