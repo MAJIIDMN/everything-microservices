@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +32,10 @@ func TestMain(m *testing.M) {
 	databaseURL = url
 	code := m.Run()
 	drop()
+	if err := uncheckedAnswers(); code == 0 && err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
 	os.Exit(code)
 }
 
@@ -65,10 +70,14 @@ type response struct {
 	JSON map[string]any
 }
 
+// call sends a request and checks the answer against the contract.
 func call(t *testing.T, app http.Handler, method, target string) response {
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	app.ServeHTTP(recorder, httptest.NewRequest(method, target, nil))
+	if err := served.check(method, strings.Split(target, "?")[0], recorder); err != nil {
+		t.Errorf("contract: %v", err)
+	}
 	answer := response{ResponseRecorder: recorder}
 	if recorder.Body.Len() > 0 {
 		if err := json.NewDecoder(bytes.NewReader(recorder.Body.Bytes())).Decode(&answer.JSON); err != nil {

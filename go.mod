@@ -3,8 +3,10 @@ module github.com/MAJIIDMN/everything-microservices
 go 1.26.5
 
 require (
+	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 
 require (

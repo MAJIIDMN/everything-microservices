@@ -33,7 +33,17 @@ func (a *API) routes() []route {
 	return []route{
 		{"GET /healthz", a.health},
 		{"GET /readyz", a.ready},
+		{"GET /openapi.yaml", a.contract},
 	}
+}
+
+// Patterns lists the routes, for the comparison with the contract.
+func (a *API) Patterns() []string {
+	var patterns []string
+	for _, route := range a.routes() {
+		patterns = append(patterns, route.pattern)
+	}
+	return patterns
 }
 
 // Handler returns the whole application as one http.Handler.
