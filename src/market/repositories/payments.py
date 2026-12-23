@@ -1,11 +1,12 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from market import clock
-from market.models import Payment, ProviderEvent
+from market.models import UNSETTLED, Payment, ProviderEvent
 
 
 def record_event(db: Session, event: ProviderEvent) -> bool:
@@ -31,3 +32,11 @@ def payment_of_charge(db: Session, charge_id: str) -> tuple[UUID, UUID] | None:
     query = select(Payment.id, Payment.order_id).where(Payment.provider_ref == charge_id)
     row = db.execute(query).one_or_none()
     return row and (row[0], row[1])
+
+
+def claim_unsettled(db: Session, now: datetime, next_check: datetime, limit: int) -> list[Payment]:
+    """Payments to ask the provider about. No other worker gets them until `next_check`."""
+    due = select(Payment.id).where(text(f"({UNSETTLED})"), Payment.next_check_at <= now)
+    ids = due.order_by(Payment.next_check_at).limit(limit).with_for_update(skip_locked=True)
+    statement = update(Payment).where(Payment.id.in_(ids)).values(next_check_at=next_check)
+    return list(db.scalars(statement.returning(Payment)))

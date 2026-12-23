@@ -43,3 +43,11 @@ def rate_limit_hits(db: Session, key: bytes, since: datetime) -> list[datetime]:
 
 def clear_rate_limit(db: Session, key: bytes) -> None:
     db.execute(delete(RateLimitHit).where(RateLimitHit.key == key))
+
+
+def delete_expired_tokens(db: Session, now: datetime) -> None:
+    db.execute(delete(RefreshToken).where(RefreshToken.expires_at <= now))
+
+
+def delete_rate_limit_hits(db: Session, before: datetime) -> None:
+    db.execute(delete(RateLimitHit).where(RateLimitHit.at <= before))

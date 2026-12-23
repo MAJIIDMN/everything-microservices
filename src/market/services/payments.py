@@ -21,19 +21,23 @@ from market.provider import NoAnswer, NotReached, ProviderClient, UnknownToken
 from market.repositories import catalog, orders, payments
 from market.repositories import learning as enrolments
 from market.services import learning
-from market.services.orders import get_own
+from market.services.orders import REFUND_PERIOD, get_own, show
 
 log = logging.getLogger(__name__)
 
 SIGNATURE_LIFE_S = 300
-CHECK_AFTER = timedelta(minutes=2)
 RETRY_AFTER_S = 30
 
 
 def start(
-    db: Session, provider: ProviderClient, user_id: UUID, order_id: UUID, token: str
+    db: Session,
+    provider: ProviderClient,
+    user_id: UUID,
+    order_id: UUID,
+    token: str,
+    check_after: timedelta,
 ) -> schemas.Order:
-    payment = _open_payment(db, user_id, order_id)
+    payment = _open_payment(db, user_id, order_id, check_after)
     problem = None
     try:
         charge = provider.create_charge(
@@ -55,7 +59,7 @@ def start(
     return get_own(db, user_id, order_id)
 
 
-def _open_payment(db: Session, user_id: UUID, order_id: UUID) -> Payment:
+def _open_payment(db: Session, user_id: UUID, order_id: UUID, check_after: timedelta) -> Payment:
     with db.begin():
         order = orders.own_order(db, user_id, order_id, lock=True)
         if order is None:
@@ -80,7 +84,7 @@ def _open_payment(db: Session, user_id: UUID, order_id: UUID) -> Payment:
             amount_minor=order.total_minor,
             currency=order.currency,
             status="processing",
-            next_check_at=now + CHECK_AFTER,
+            next_check_at=now + check_after,
             created_at=now,
             updated_at=now,
         )
@@ -172,3 +176,54 @@ def _apply(
 def _request_refund(payment: Payment) -> None:
     """The worker sends it to the provider."""
     payment.refund_requested_at = payment.next_check_at = clock.now()
+
+
+def refund(db: Session, user_id: UUID, order_id: UUID, reason: str) -> schemas.Order:
+    with db.begin():
+        order = orders.own_order(db, user_id, order_id, lock=True)
+        if order is None:
+            raise Problem("not_found")
+        if order.status == "refund_pending":
+            return show(order)
+        if order.status != "completed" or order.completed_at is None:
+            raise Problem("refund_not_allowed", f"The order is {order.status}.")
+        if clock.now() > order.completed_at + REFUND_PERIOD:
+            raise Problem("refund_not_allowed", f"The {REFUND_PERIOD.days} days are over.")
+        order.status, order.refund_reason = "refund_pending", reason
+        _request_refund(next(x for x in order.payments if x.status == "captured"))
+        return show(order)
+
+
+def settle_due(db: Session, provider: ProviderClient, check_after: timedelta) -> None:
+    """Send refunds, and ask about payments the provider did not report in time."""
+    now = clock.now()
+    with db.begin():
+        due = payments.claim_unsettled(db, now, now + check_after, limit=20)
+    for payment in due:
+        fields = {"order_id": str(payment.order_id), "payment_id": str(payment.id)}
+        try:
+            _settle(db, provider, payment)
+        except NoAnswer as error:
+            log.warning("provider gave no answer: %s", error, extra={"fields": fields})
+        except NotReached:
+            log.warning("provider not reached", extra={"fields": fields})
+            return
+
+
+def _settle(db: Session, provider: ProviderClient, payment: Payment) -> None:
+    if payment.refund_requested_at and payment.provider_ref:
+        charge = provider.refund(payment.provider_ref)
+        if charge.status == "refunded":
+            with db.begin():
+                _apply(db, payment.order_id, payment.id, "refunded", None)
+        return
+    found = provider.find_charge(str(payment.id))
+    if found is None:
+        with db.begin():
+            _apply(db, payment.order_id, payment.id, "failed", "not_received")
+        return
+    with db.begin():
+        order = orders.lock_order(db, payment.order_id)
+        _find(order, payment.id).provider_ref = found.id
+        db.flush()
+        _apply(db, payment.order_id, payment.id, found.status, found.failure_code)

@@ -3,7 +3,7 @@
 from typing import Literal
 
 import httpx2
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 
 class Charge(BaseModel):
@@ -75,4 +75,7 @@ class ProviderClient:
     def _charge(response: httpx2.Response) -> Charge:
         if not response.is_success:
             raise NoAnswer(f"status {response.status_code}")
-        return Charge.model_validate_json(response.content)
+        try:
+            return Charge.model_validate_json(response.content)
+        except ValidationError as error:
+            raise NoAnswer("unreadable answer") from error

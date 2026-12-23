@@ -37,7 +37,7 @@ migrate: ## Needs a .env file, see .env.example
 	uv run --locked python -m market.migrations
 
 run: migrate
-	uv run --locked uvicorn --factory market.main:create_app --host 127.0.0.1 --port 18080
+	uv run --locked uvicorn --factory market.main:create_app --host 127.0.0.1 --port 18080 --no-access-log
 
 run-provider: ## The fake payment provider, next to `make run`
-	uv run --locked uvicorn --factory fakepay.app:create_app --host 127.0.0.1 --port 18081
+	uv run --locked uvicorn --factory fakepay.app:create_app --host 127.0.0.1 --port 18081 --no-access-log

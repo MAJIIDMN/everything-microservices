@@ -28,6 +28,7 @@ CATALOGUE: dict[str, tuple[int, str]] = {
     "order_already_paid": (409, "This order is paid"),
     "payment_in_progress": (409, "A payment is in progress"),
     "order_not_payable": (409, "This order can no longer be paid"),
+    "refund_not_allowed": (409, "This order cannot be refunded"),
     "course_not_publishable": (409, "This course cannot be on sale"),
     "course_not_published": (409, "This course was never on sale"),
     "version_conflict": (409, "Somebody else saved this course"),

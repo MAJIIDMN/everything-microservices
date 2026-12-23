@@ -14,6 +14,7 @@ from fakepay.provider import FakeProvider, sign
 from market import clock as market_clock
 from market.models import Course
 from market.provider import ProviderClient
+from market.worker import JOBS
 from tests.api.helpers import bearer, register
 from tests.api.seed import add_course
 from tests.conftest import WEBHOOK_SECRET, Clock, new_client
@@ -47,6 +48,11 @@ class Shop:
         """Let the time pass at the provider. Its webhooks arrive before this returns."""
         self.clock.advance(seconds=seconds)
         self.provider.run_due()
+
+    def work(self) -> None:
+        """One round of the background worker."""
+        for job, _ in JOBS:
+            job(self.app)
 
     def days_later(self, days: float, *clients: TestClient) -> None:
         """Access tokens last 15 minutes, so the clients sign in again."""

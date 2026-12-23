@@ -16,3 +16,5 @@ class Settings(BaseSettings):
     time_to_pay: timedelta = Field(default=timedelta(minutes=30), gt=timedelta())
     provider_url: str
     webhook_secret: SecretStr = Field(min_length=32)
+    # Longer than a call to the provider may take, or an attempt could be closed while it starts.
+    check_payments_after: timedelta = Field(default=timedelta(minutes=2), ge=timedelta(seconds=10))

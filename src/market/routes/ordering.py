@@ -7,7 +7,7 @@ from market.db import Db
 from market.openapi import responses
 from market.routes.auth import SignedInUser
 from market.routes.parameters import Cursor, Limit, Provider, SettingsOf
-from market.schemas import Cart, CreateOrderRequest, Order, Page, PayRequest
+from market.schemas import Cart, CreateOrderRequest, Order, Page, PayRequest, RefundRequest
 from market.services import cart, orders, payments
 
 router = APIRouter(prefix="/v1", tags=["ordering"])
@@ -98,6 +98,33 @@ def get_order(order_id: UUID, caller: SignedInUser, db: Db) -> Order:
     responses=responses(202, 401, 404, 409, 422, 503),
 )
 def pay_order(
-    order_id: UUID, body: PayRequest, caller: SignedInUser, db: Db, provider: Provider
+    order_id: UUID,
+    body: PayRequest,
+    caller: SignedInUser,
+    db: Db,
+    provider: Provider,
+    settings: SettingsOf,
 ) -> Order:
-    return payments.start(db, provider, caller.user_id, order_id, body.payment_token)
+    token, check_after = body.payment_token, settings.check_payments_after
+    return payments.start(db, provider, caller.user_id, order_id, token, check_after)
+
+
+@router.post(
+    "/orders/{order_id}/cancel",
+    operation_id="cancelOrder",
+    summary="Cancel an unpaid order",
+    responses=responses(200, 401, 404, 409, 422),
+)
+def cancel_order(order_id: UUID, caller: SignedInUser, db: Db) -> Order:
+    return orders.cancel(db, caller.user_id, order_id)
+
+
+@router.post(
+    "/orders/{order_id}/refund",
+    operation_id="refundOrder",
+    summary="Ask for a refund within 14 days",
+    status_code=202,
+    responses=responses(202, 401, 404, 409, 422),
+)
+def refund_order(order_id: UUID, body: RefundRequest, caller: SignedInUser, db: Db) -> Order:
+    return payments.refund(db, caller.user_id, order_id, body.reason)

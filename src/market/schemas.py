@@ -219,3 +219,7 @@ class ProviderEvent(BaseModel):
     charge_id: Text
     failure_code: Text | None = None
     created_at: datetime
+
+
+class RefundRequest(RequestBody):
+    reason: Text = Field(min_length=1, max_length=500)

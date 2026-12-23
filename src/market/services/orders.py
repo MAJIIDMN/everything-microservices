@@ -96,3 +96,23 @@ def list_own(db: Session, user_id: UUID, cursor: str | None, limit: int) -> Page
         rows = orders.own_orders(db, user_id, before, limit)
         page, next_cursor = cut_page(rows, limit, encode_id_cursor)
         return Page(items=[show(order) for order in page], next_cursor=next_cursor)
+
+
+def cancel(db: Session, user_id: UUID, order_id: UUID) -> Order:
+    with db.begin():
+        order = orders.own_order(db, user_id, order_id, lock=True)
+        if order is None:
+            raise Problem("not_found")
+        if order.status not in ("pending_payment", "cancelled"):
+            raise Problem("order_already_paid")
+        if order.status == "pending_payment":
+            if any(payment.status == "processing" for payment in order.payments):
+                raise Problem("payment_in_progress")
+            order.status = "cancelled"
+        return show(order)
+
+
+def expire_unpaid(db: Session) -> None:
+    """Also while a payment is processing: a capture that comes later is refunded."""
+    with db.begin():
+        orders.cancel_expired(db, clock.now(), limit=500)

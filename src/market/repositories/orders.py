@@ -1,7 +1,8 @@
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -57,3 +58,11 @@ def own_orders(db: Session, user_id: UUID, before: UUID | None, limit: int) -> S
     if before is not None:
         query = query.where(Order.id < before)
     return db.scalars(query).all()
+
+
+def cancel_expired(db: Session, now: datetime, limit: int) -> None:
+    """Skips orders that a payment or a webhook holds. The next round finds them."""
+    expired = (Order.status == "pending_payment") & (Order.expires_at <= now)
+    free = select(Order.id).where(expired).order_by(Order.expires_at).limit(limit)
+    ids = free.with_for_update(skip_locked=True, key_share=True)
+    db.execute(update(Order).where(Order.id.in_(ids)).values(status="cancelled"))

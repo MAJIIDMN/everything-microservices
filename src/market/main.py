@@ -11,11 +11,15 @@ from market.observability import RequestIdMiddleware, configure_logging
 from market.openapi import install_openapi
 from market.provider import ProviderClient
 from market.routes import catalog, identity, instructor, operations, ordering, webhooks
+from market.worker import Worker
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    worker = Worker(app)
+    worker.start()
     yield
+    worker.stop()
     app.state.provider.close()
     app.state.engine.dispose()
 

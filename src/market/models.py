@@ -255,6 +255,7 @@ class Order(Base):
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
     completed_at: Mapped[datetime | None]
+    refund_reason: Mapped[str | None]
 
     lines: Mapped[list[OrderLine]] = relationship(lazy="raise", order_by=OrderLine.course_id)
     payments: Mapped[list[Payment]] = relationship(lazy="raise", order_by=Payment.id)

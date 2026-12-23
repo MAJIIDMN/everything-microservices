@@ -83,6 +83,15 @@ The frontend decides on `code`, never on `title` or `detail`. For `validation_fa
 3. `POST /v1/orders/{id}/payment` answers 202. Payment is asynchronous in every stage, also in the monolith.
 4. Poll `GET /v1/orders/{id}` after 0.5, 1, 2, 3, then every 5 seconds. Stop on `completed`, `cancelled`, `refunded`, or when `payment.status` is `failed`. After 60 seconds show "Still processing" with a link to the order.
 
+More rules:
+
+- `payment` on an order is the latest attempt. `expires_at` is set only while the order waits for a payment, `refundable_until` only while it is `completed`.
+- Paying answers `course_unavailable` or `already_enrolled` when the order could not be delivered. An unknown token answers 422 on `payment_token`.
+- When the provider cannot be reached, `payOrder` answers `payments_unavailable` and the attempt counts as failed. When it does not answer in time, `payOrder` answers 202 and the payment stays `processing` until the provider was asked.
+- An order expires after 30 minutes, also while a payment is `processing`. A capture that comes later is refunded: the order stays `cancelled`, its payment becomes `refunded`.
+- `cancelOrder` answers `payment_in_progress` while a payment is `processing`, and 200 for an order that is cancelled already.
+- `refundOrder` covers the whole order, within 14 days after it was `completed`. The learner keeps the courses until the order is `refunded`. Asking again while it is `refund_pending` answers 202.
+
 Test cards of the fake provider: `tok_ok`, `tok_declined`, `tok_slow` (captured after 8 seconds), `tok_lost_webhook` (captured, but the webhook never comes).
 
 ## Eventual consistency the frontend must accept

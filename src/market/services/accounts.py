@@ -109,3 +109,10 @@ def get_user(db: Session, user_id: UUID) -> User:
     if user is None:
         raise Problem("unauthenticated")
     return user
+
+
+def delete_expired(db: Session) -> None:
+    now = clock.now()
+    with db.begin():
+        accounts.delete_expired_tokens(db, now)
+        accounts.delete_rate_limit_hits(db, before=now - rate_limit.WINDOW)
