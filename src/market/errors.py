@@ -1,0 +1,97 @@
+"""Every error leaves the app as application/problem+json, see contracts/API_CONTRACT.md."""
+
+import logging
+from collections.abc import Sequence
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+from starlette.exceptions import HTTPException
+
+from market.request_id import current_request_id
+
+log = logging.getLogger(__name__)
+
+CATALOGUE: dict[str, tuple[int, str]] = {
+    "not_found": (404, "Not found"),
+    "method_not_allowed": (405, "Method not allowed"),
+    "validation_failed": (422, "Invalid input"),
+    "internal_error": (500, "Something went wrong"),
+    "service_unavailable": (503, "Service unavailable"),
+}
+
+FIELD_CODES = {
+    "missing": "required",
+    "extra_forbidden": "unknown_field",
+    "string_too_short": "too_short",
+    "string_too_long": "too_long",
+    "too_long": "too_long",
+    "greater_than_equal": "too_small",
+    "less_than_equal": "too_large",
+    "literal_error": "not_allowed",
+    "json_invalid": "invalid_json",
+}
+
+
+class Problem(Exception):
+    def __init__(
+        self,
+        code: str,
+        detail: str | None = None,
+        *,
+        errors: Sequence[tuple[str, str]] = (),
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
+        self.errors = errors
+        self.retry_after = retry_after
+
+
+def problem_response(problem: Problem) -> JSONResponse:
+    status, title = CATALOGUE[problem.code]
+    body: dict[str, Any] = {
+        "type": "about:blank",
+        "title": title,
+        "status": status,
+        "code": problem.code,
+        "request_id": current_request_id(),
+        "errors": [{"field": field, "code": code} for field, code in problem.errors],
+    }
+    if problem.detail:
+        body["detail"] = problem.detail
+    headers = {"Retry-After": str(problem.retry_after)} if problem.retry_after else None
+    return JSONResponse(body, status, headers, media_type="application/problem+json")
+
+
+def _field_error(error: dict[str, Any]) -> tuple[str, str]:
+    # The first part of the location is "body", "query", "path" or "header".
+    location = [str(part) for part in error["loc"][1:]]
+    code = FIELD_CODES.get(error["type"], "invalid_format")
+    return ("" if code == "invalid_json" else ".".join(location)), code
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(Problem)
+    def on_problem(_: Request, error: Problem) -> JSONResponse:
+        return problem_response(error)
+
+    @app.exception_handler(RequestValidationError)
+    def on_invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
+        fields = [_field_error(item) for item in error.errors()]
+        return problem_response(Problem("validation_failed", errors=fields))
+
+    @app.exception_handler(HTTPException)
+    def on_http_error(_: Request, error: HTTPException) -> JSONResponse:
+        code = {404: "not_found", 405: "method_not_allowed"}.get(error.status_code)
+        response = problem_response(Problem(code or "validation_failed"))
+        response.headers.update(error.headers or {})
+        return response
+
+    @app.exception_handler(OperationalError)
+    def on_database_down(_: Request, error: OperationalError) -> JSONResponse:
+        log.error("database unavailable: %s", type(error.orig).__name__)
+        return problem_response(Problem("service_unavailable", retry_after=5))

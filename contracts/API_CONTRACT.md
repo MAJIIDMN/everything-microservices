@@ -1,0 +1,97 @@
+# Backend-frontend contract: course marketplace
+
+[openapi.yaml](openapi.yaml) is the source of truth. This file holds the rules a schema cannot express. The frontend generates its types from the YAML and never writes them by hand.
+
+## Rules
+
+| Topic | Rule |
+|---|---|
+| Base path | `/v1`, same origin as the frontend |
+| Format | JSON, `snake_case`, UTC times in RFC 3339 |
+| Money | `{ "amount_minor": 4900, "currency": "USD" }`. Never a float |
+| Unknown fields | The frontend ignores them. The backend rejects them in requests with 422 |
+| Unknown enum values | The frontend shows a neutral label and does not crash |
+| Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
+| Tracing | The backend returns `X-Request-Id`. The frontend shows it on error screens |
+
+## Authentication
+
+1. `POST /v1/auth/login` returns `access_token` (15 minutes) and sets the `refresh_token` cookie (30 days, path `/v1/auth`).
+2. The frontend keeps the access token in memory only and sends `Authorization: Bearer <token>`.
+3. On a 401 it calls `POST /v1/auth/refresh` once, then repeats the request. Parallel 401s share one refresh.
+4. If the refresh fails, it clears its cache and opens the login page with a return path.
+5. The page calls refresh on load to restore a session.
+
+## Errors
+
+Every error is `application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Order already paid",
+  "status": 409,
+  "code": "order_already_paid",
+  "detail": "This order was paid and cannot be paid again.",
+  "request_id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+  "errors": []
+}
+```
+
+The frontend decides on `code`, never on `title` or `detail`. For `validation_failed`, `errors` lists `{ "field": "email", "code": "invalid_format" }`.
+
+| Status | `code` | Frontend reaction |
+|---|---|---|
+| 401 | `unauthenticated` | Refresh once, then log in |
+| 401 | `invalid_credentials` | Message on the form |
+| 403 | `forbidden` | "You have no access" page |
+| 404 | `not_found` | Not-found page |
+| 409 | `email_taken` | Message on the field |
+| 409 | `already_enrolled` | Link to the course in the library |
+| 409 | `course_unavailable` | Remove it from the cart and say so |
+| 409 | `cart_empty` | Back to the cart |
+| 409 | `price_changed` | Show the new total and ask again |
+| 409 | `order_already_paid` | Reload the order |
+| 409 | `payment_in_progress` | Keep polling |
+| 409 | `order_not_payable` | Reload the order |
+| 409 | `refund_not_allowed` | Show the reason |
+| 409 | `already_reviewed` | Open the existing review |
+| 409 | `course_not_publishable` | List what is missing |
+| 409 | `version_conflict` | Reload the draft, keep the user's text |
+| 422 | `validation_failed` | Messages on the fields |
+| 422 | `idempotency_key_reused` | Bug. Report it, create a new key |
+| 429 | `rate_limited` | Wait for `Retry-After` |
+| 503 | `payments_unavailable` | "Payment is not available right now. Your order is saved." |
+
+## Checkout
+
+1. `GET /v1/cart` shows current prices.
+2. `POST /v1/orders` with a new UUID as `Idempotency-Key` and `expected_total`. A different total answers `price_changed`. The frontend keeps the key until it gets an answer, so a retry cannot create a second order.
+3. `POST /v1/orders/{id}/payment` answers 202. Payment is asynchronous in every stage, also in the monolith.
+4. Poll `GET /v1/orders/{id}` after 0.5, 1, 2, 3, then every 5 seconds. Stop on `completed`, `cancelled`, `refunded`, or when `payment.status` is `failed`. After 60 seconds show "Still processing" with a link to the order.
+
+Test cards of the fake provider: `tok_ok`, `tok_declined`, `tok_slow` (captured after 8 seconds), `tok_lost_webhook` (captured, but the webhook never comes).
+
+## Eventual consistency the frontend must accept
+
+| After | This may lag | Frontend behaviour |
+|---|---|---|
+| Order `completed` | Recommendations | Nothing |
+| Review posted | `rating` on the course page | Show the learner's own review at once |
+| Course published | Search and recommendations | Link to the course page directly |
+
+The limit is 5 seconds in normal operation. The e2e suite checks it.
+
+## Who may call what
+
+| Area | Guest | Learner | Instructor |
+|---|---|---|---|
+| Catalogue, recommendations | yes | yes | yes |
+| Cart, orders, library, reviews | no | yes | yes |
+| `/v1/instructor/*` | no | no | own courses only |
+
+## Changing the contract
+
+- Adding an optional response field or a new endpoint is allowed. Removing, renaming or tightening is not.
+- A change edits `contracts/openapi.yaml` first, then the backend and the generated frontend types in the same commit.
+- CI compares the OpenAPI document each stage serves with the file. A difference fails the build.

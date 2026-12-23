@@ -1,0 +1,266 @@
+# Design: everything-microservices
+
+Status: stage 1, the monolith backend, is being built. Stages 2 and 3 below are plans.
+Decisions made while building are in [adr/](adr/). The HTTP rules are in
+[API_CONTRACT.md](../contracts/API_CONTRACT.md).
+
+## 1. Stack
+
+| Part | Choice | Reason |
+|---|---|---|
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic | Same tooling as the other projects |
+| Database | PostgreSQL only | Outbox polling needs `FOR UPDATE SKIP LOCKED`. A second dialect would test something we do not ship |
+| Broker | NATS JetStream | One small binary, durable consumers, redelivery |
+| Gateway | Traefik | File-based weighted routing is enough for the strangler cut-over |
+| Boundaries | `import-linter` plus a database permission test | Imports and tables are both checked |
+| Frontend | React, TypeScript, Vite, TanStack Query, `openapi-typescript` | Static build, types come from the contract |
+| Tests | pytest, Schemathesis, Vitest, Playwright, k6 | |
+| Traces | OpenTelemetry to Jaeger | |
+
+Versions are pinned by the worker after checking the current releases.
+
+## 2. Modules
+
+| Module | Owns | Public interface | Publishes | Listens to |
+|---|---|---|---|---|
+| identity | users, refresh tokens | `verify(token)`, `get_user(id)` | | |
+| catalog | courses, lessons, categories, rating summary | `get_prices(ids)`, `get_course(id)` | `CoursePublished`, `CourseUpdated` | `ReviewPosted` |
+| ordering | carts, orders, order lines | `get_order(id)` | `OrderPlaced`, `OrderPaid`, `OrderCancelled`, `RefundRequested` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded`, `EnrolmentGranted`, `EnrolmentRejected` |
+| payments | payments, provider events | `start(order_id, amount)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested`, `OrderCancelled` |
+| learning | enrolments, progress, reviews | `is_enrolled(user, course)` | `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked`, `ReviewPosted` | `OrderPaid`, `PaymentRefunded` |
+| recommendations | co-purchase counts, popularity | `for_user(id)`, `for_course(id)` | | `OrderPaid`, `CoursePublished`, `CourseUpdated` |
+
+Allowed synchronous dependencies: ordering → catalog, ordering → payments, learning → catalog. Everything else goes through events. Reviews live in learning because only enrolled learners may write one. That keeps catalog free of a cycle.
+
+## 3. Stages
+
+### Stage 1: monolith
+
+```mermaid
+flowchart LR
+  B[Browser] --> A[FastAPI app] --> D[(PostgreSQL, one schema)]
+  F[Fake provider] -->|webhook| A
+```
+
+Layers (routes, services, repositories), one schema, foreign keys across features, joins where they help, one transaction for "order paid and enrolment granted". A background task in the app expires unpaid orders.
+
+### Stage 2: modular monolith
+
+```mermaid
+flowchart LR
+  B[Browser] --> A
+  subgraph A[one process]
+    ID[identity]
+    CA[catalog]
+    OR[ordering]
+    PA[payments]
+    LE[learning]
+    RE[recommendations]
+    BUS([in-process relay])
+  end
+  OR --> CA
+  OR --> PA
+  LE --> CA
+  A --> D[(PostgreSQL, one schema per module)]
+```
+
+- One package per module: `api`, `public`, `domain`, `store`. Other modules may import `public` only.
+- One PostgreSQL schema and role per module. No foreign keys across schemas.
+- Events are written to the module's outbox in the same transaction. A relay in the process delivers them.
+- Migration steps from stage 1: copy tables into schemas, drop cross-module foreign keys, replace joins with calls or local copies. Each step is one Alembic revision that can run while the app serves traffic.
+
+### Stage 3: microservices
+
+```mermaid
+flowchart LR
+  B[Browser] --> G[Traefik]
+  G --> C[core: identity, catalog, ordering, learning]
+  G -->|/v1/payments, provider webhook| P[payments service]
+  G -->|/v1/recommendations| R[recommendations service]
+  C -->|start payment, HTTP| P
+  C --> CD[(core db)]
+  P --> PD[(payments db)]
+  R --> RD[(recommendations db)]
+  C <-->|events| N([NATS JetStream])
+  P <-->|events| N
+  R <-->|events| N
+```
+
+Payments goes first: it has the clearest boundary and the strictest failure rules. Recommendations goes second: it only reads events and may fail without hurting a sale.
+
+## 4. Checkout as a saga
+
+```mermaid
+sequenceDiagram
+  participant U as Browser
+  participant O as ordering
+  participant P as payments
+  participant X as provider
+  participant L as learning
+  U->>O: POST /v1/orders (Idempotency-Key)
+  O-->>U: 201 pending_payment
+  U->>O: POST /v1/orders/{id}/payment
+  O->>P: start(order_id, amount)
+  P->>X: create charge
+  O-->>U: 202 payment processing
+  X-->>P: webhook captured
+  P-)O: PaymentCaptured
+  O-)L: OrderPaid
+  L-)O: EnrolmentGranted
+  U->>O: GET /v1/orders/{id}
+  O-->>U: completed
+```
+
+| Failure | Result |
+|---|---|
+| Provider declines | `PaymentFailed`. The order stays `pending_payment` and the learner may try again |
+| No payment for 30 minutes | Order `cancelled`. A capture that arrives later is refunded |
+| Enrolment is impossible (course withdrawn) | `EnrolmentRejected`, then `RefundRequested`, then order `refunded` |
+| Webhook is lost | Reconciliation asks the provider about payments `processing` for more than 2 minutes |
+| Event is delivered twice | The inbox table drops the second one |
+
+### Order states
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending_payment
+  pending_payment --> paid: PaymentCaptured
+  pending_payment --> cancelled: learner cancels or 30 min pass
+  paid --> completed: EnrolmentGranted
+  paid --> refund_pending: EnrolmentRejected
+  completed --> refund_pending: learner asks within 14 days
+  refund_pending --> refunded: PaymentRefunded
+```
+
+## 5. Data model
+
+Money is an integer in minor units with a currency column. Ids are UUIDv7. All times are UTC.
+
+| Table | Main columns | Rules |
+|---|---|---|
+| `identity.users` | id, email, password_hash, display_name, role, created_at | email unique, lower case |
+| `identity.refresh_tokens` | id, user_id, family_id, token_hash, expires_at, used_at | using a used token revokes its family |
+| `catalog.categories` | id, slug, name | slug unique |
+| `catalog.courses` | id, slug, instructor_id, category_id, title, summary, description, level, price_minor, currency, status, rating_avg, rating_count, published_at, version | status `draft`, `published`, `withdrawn`. Full-text index on title and summary |
+| `catalog.lessons` | id, course_id, position, title, body, duration_s | (course_id, position) unique |
+| `ordering.cart_items` | user_id, course_id, added_at | primary key on both ids |
+| `ordering.orders` | id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at | (user_id, idempotency_key) unique |
+| `ordering.order_lines` | order_id, course_id, title, price_minor | title and price are copied at checkout |
+| `payments.payments` | id, order_id, amount_minor, currency, status, provider_ref, failure_code, updated_at | at most one open or captured payment per order (partial unique index) |
+| `payments.provider_events` | provider_event_id, type, payload, received_at | primary key stops duplicates |
+| `learning.enrolments` | user_id, course_id, order_id, status, granted_at | (user_id, course_id) unique |
+| `learning.progress` | user_id, lesson_id, completed_at | primary key on both ids |
+| `learning.reviews` | id, user_id, course_id, rating, body, created_at | one per learner and course, rating 1 to 5 |
+| `recommendations.pairs` | course_a, course_b, count | |
+| `recommendations.courses` | course_id, slug, title, price_minor, status, sales | local copy, filled by events |
+| `<module>.outbox` | id, type, payload, occurred_at, trace_context, published_at | written with the state change |
+| `<module>.inbox` | event_id, consumer, processed_at | written with the handler's changes |
+
+## 6. Events
+
+Subject: `market.<module>.<EventName>.v1`. Envelope:
+
+```json
+{
+  "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+  "type": "PaymentCaptured",
+  "version": 1,
+  "occurred_at": "2027-01-05T10:15:30Z",
+  "source": "payments",
+  "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "data": {}
+}
+```
+
+| Event | `data` |
+|---|---|
+| `CoursePublished`, `CourseUpdated` | course_id, slug, title, category, price_minor, currency, status, course_version |
+| `OrderPlaced` | order_id, user_id, lines [{course_id, price_minor}], total_minor, currency |
+| `OrderPaid` | order_id, user_id, course_ids |
+| `OrderCancelled` | order_id, reason (`learner`, `expired`) |
+| `RefundRequested` | order_id, payment_id, reason (`learner`, `enrolment_rejected`) |
+| `PaymentCaptured` | payment_id, order_id, amount_minor, currency |
+| `PaymentFailed` | payment_id, order_id, failure_code |
+| `PaymentRefunded` | payment_id, order_id, user_id, course_ids, amount_minor, currency |
+| `EnrolmentGranted`, `EnrolmentRevoked` | user_id, order_id, course_ids |
+| `EnrolmentRejected` | user_id, order_id, reason |
+| `ReviewPosted` | course_id, rating_avg, rating_count |
+
+Rules:
+
+- Delivery is at least once. Every handler is idempotent through the inbox.
+- Order is guaranteed per subject only as far as the outbox id. Handlers that copy state ignore an older `course_version`.
+- Adding an optional field is allowed. Anything else needs `.v2`, published next to `.v1` until no consumer is left.
+- JSON Schemas live in `contracts/events/`. Producer and consumer tests both validate against them.
+- After 5 failed attempts with backoff an event goes to the dead-letter stream. `market events replay` sends it again.
+
+`payments` stores `user_id` and `course_ids` when a payment starts, so `PaymentRefunded` can carry them without a call back to ordering.
+
+## 7. Strangler cut-over
+
+1. Deploy the service next to the core. It gets events only.
+2. Backfill its database from the module's schema, then compare row counts and checksums.
+3. Freeze ownership: the core module stops writing and the relay queue drains. New payment starts wait in the core for at most 5 seconds.
+4. Traefik moves the routes: 10%, 50%, 100%. Payments moves in one step, because two writers would break its unique index across databases.
+5. Watch errors and saga age for 10 minutes. Rollback is the route change in reverse plus a replay of events since the cut-over.
+6. Delete the old module code in a later commit.
+
+## 8. Failure rules
+
+| Broken part | Expected behaviour |
+|---|---|
+| Recommendations | Course pages load. The block is hidden after a 300 ms timeout |
+| Payments | Browsing and carts work. Starting a payment answers 503 with `Retry-After` |
+| NATS | Requests still commit. Outboxes grow and drain later |
+| Core | Payments still accepts provider webhooks |
+| One database | Only the owner's routes answer 503 |
+
+## 9. Security
+
+| Threat | Control |
+|---|---|
+| Stolen refresh token | HttpOnly, Secure, SameSite=Strict cookie, rotation, reuse detection |
+| Password guessing | Argon2id, 5 attempts per account and address in 15 minutes, same answer for unknown emails |
+| Reading other people's orders | Ownership check in the query. A foreign id answers 404 |
+| Price tampering | The client never sends a price |
+| Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
+| Service called directly | Services are not published outside the Compose network. Core calls payments with a signed service token |
+| Script injection in course text | Markdown is rendered without raw HTML, and a content security policy is set |
+| Secrets in git | `.env.example` only, gitleaks in CI |
+
+## 10. Repository layout
+
+```text
+contracts/          openapi.yaml, events/*.json
+src/market/         stage 1 layers, later modules/<name>/{api,public,domain,store}
+services/           stage 3: payments/, recommendations/
+libs/messaging/     envelope, outbox, inbox, relay
+web/                React app
+tests/              unit/, modules/, contract/, e2e/
+load/               k6 scripts and result files
+deploy/             compose.stage1.yaml, compose.stage2.yaml, compose.stage3.yaml, traefik/
+docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
+```
+
+## 11. Decision records to write
+
+| No. | Decision | Default |
+|---|---|---|
+| 0001 | Backend stack | FastAPI |
+| 0002 | Stages as tags on one branch | Tags. The guideline suggests branches, which drift apart |
+| 0003 | Where PostgreSQL tests run | A local container and a CI service container |
+| 0004 | Payment is asynchronous in every stage | Yes |
+| 0005 | Module list and who owns reviews | Section 2 |
+| 0006 | Outbox and inbox instead of broker transactions | Yes |
+| 0007 | Which service leaves first | Payments |
+| 0008 | HTTP or events per interaction | Section 2 |
+| 0009 | Choreography or an orchestrator for checkout | Choreography, with saga age as a metric |
+| 0010 | NATS JetStream or Redpanda | NATS |
+
+## 12. Operations
+
+- `GET /healthz`: the process runs. `GET /readyz`: database and broker answer.
+- Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
+- Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
+- `docs/RUNBOOK.md` covers: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
