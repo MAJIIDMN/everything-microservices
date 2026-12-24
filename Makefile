@@ -1,4 +1,4 @@
-.PHONY: setup lint generate format vuln test test-pg db-up db-down migrate run run-provider
+.PHONY: setup lint generate format vuln test test-pg fuzz db-up db-down migrate run run-provider
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -31,6 +31,9 @@ test: ## Everything that needs no PostgreSQL
 
 test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
 	go test -race -count=1 ./...
+
+fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
+	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/api
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433

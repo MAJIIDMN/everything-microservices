@@ -47,4 +47,8 @@ jobs:
           go-version: 1.26.x # the newest patch, for its security fixes
           check-latest: true
           cache: false # the other job writes the cache, with the tools that this one does not need
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # it only runs Schemathesis
       - run: make test-pg
+      - run: make fuzz
