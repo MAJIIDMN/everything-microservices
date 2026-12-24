@@ -39,9 +39,9 @@ type Data interface {
 
 // Bus knows who listens to what in this process, and how events travel to others.
 type Bus struct {
-	// ListensOnly is for a program that sends no events. It may not make the streams or change them, so
-	// it waits until another program has made them.
-	ListensOnly bool
+	// StreamsOfOthers is for a service. It may not make the streams or change them, so it waits until the
+	// core has made them.
+	StreamsOfOthers bool
 
 	Retry   time.Duration // the pause after the first failure of a listener. It doubles each time
 	AckWait time.Duration // a listener that says nothing for this long is dead, and another one gets the event

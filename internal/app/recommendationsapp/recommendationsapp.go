@@ -65,7 +65,7 @@ func New(options Options) (*App, error) {
 		return nil, err
 	}
 	bus := messaging.NewBus(broker, options.Now, options.Log)
-	bus.ListensOnly = true
+	bus.StreamsOfOthers = true
 	module := bus.Module("recommendations", pool)
 	module.Consumer = Consumer
 	a := &App{Bus: bus, Module: module, options: options, pool: pool, broker: broker}

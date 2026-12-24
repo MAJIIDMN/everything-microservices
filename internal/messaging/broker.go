@@ -147,7 +147,7 @@ func (b *Bus) consumers(ctx context.Context) (map[string]jetstream.Consumer, err
 // streams makes both streams and returns the one of the events.
 func (b *Bus) streams(ctx context.Context) (jetstream.Stream, error) {
 	name := b.broker.name
-	if b.ListensOnly {
+	if b.StreamsOfOthers {
 		stream, err := b.broker.js.Stream(ctx, name)
 		if errors.Is(err, jetstream.ErrStreamNotFound) {
 			return nil, ErrNoBroker // nobody has made it yet, look again later

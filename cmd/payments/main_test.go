@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/client"
 	payments "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
@@ -72,6 +74,15 @@ func TestAPaymentNeedsNoCore(t *testing.T) {
 	}
 	defer db.Close()
 	if _, err := db.Exec(ctx, "UPDATE payments.ownership SET state = 'here'"); err != nil { // what a cut-over does
+		t.Fatal(err)
+	}
+	coreBroker, err := messaging.Connect(testnats.URL(t), stream, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer coreBroker.Close()
+	bus := messaging.NewBus(coreBroker, time.Now, slog.New(slog.DiscardHandler))
+	if err := bus.Subscribed(ctx); err != nil { // the core has made the streams once
 		t.Fatal(err)
 	}
 	running, end := context.WithCancel(ctx)

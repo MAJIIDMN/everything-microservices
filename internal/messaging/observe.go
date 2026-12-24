@@ -57,7 +57,7 @@ func (b *Bus) Observe(meter metric.Meter, senders []*Module) error {
 				to.ObserveInt64(lag, int64(info.NumPending)+int64(info.NumAckPending), metric.WithAttributes(attribute.String("consumer", name)))
 			}
 		}
-		if !b.ListensOnly {
+		if !b.StreamsOfOthers {
 			stream, err := b.broker.js.Stream(ctx, b.broker.deadName())
 			errs = append(errs, err)
 			if err == nil {

@@ -65,6 +65,7 @@ func New(options Options) (*App, error) {
 		return nil, err
 	}
 	bus := messaging.NewBus(broker, options.Now, options.Log)
+	bus.StreamsOfOthers = true
 	module := bus.Module("payments", pool)
 	service := domain.New(module, domain.Options{
 		Provider:      options.Provider,

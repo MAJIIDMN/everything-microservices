@@ -147,11 +147,12 @@ func TestAServiceSendsOnlyItsOwnEvents(t *testing.T) {
 	gateway(t)
 	others := []string{"market.ordering.OrderPaid.v1", "market.learning.EnrolmentGranted.v1", "market-dead.learning",
 		"$JS.API.CONSUMER.MSG.NEXT.market.learning", "$JS.API.CONSUMER.DELETE.market.learning",
+		"$JS.API.STREAM.CREATE.market", "$JS.API.STREAM.UPDATE.market", "$JS.API.STREAM.UPDATE.market-dead",
 		"$JS.API.STREAM.DELETE.market-dead", "$JS.API.STREAM.PURGE.market-dead", "$JS.API.STREAM.MSG.DELETE.market-dead"}
 	t.Run("payments", func(t *testing.T) { refusesToSend(t, "payments", others) })
 	t.Run("recommendations", func(t *testing.T) {
 		refusesToSend(t, "recommendations", append(others, "market.payments.PaymentCaptured.v1", "market.catalog.CourseUpdated.v1",
-			"market-dead.payments", "$JS.API.CONSUMER.MSG.NEXT.market.recommendations", "$JS.API.STREAM.UPDATE.market",
+			"market-dead.payments", "$JS.API.CONSUMER.MSG.NEXT.market.recommendations",
 			"$JS.API.STREAM.CREATE.other", "$JS.API.STREAM.DELETE.market", "$JS.API.STREAM.MSG.GET.market"))
 	})
 }
