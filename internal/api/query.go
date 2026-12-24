@@ -82,7 +82,7 @@ func (q *query) id(name string) *uuid.UUID {
 	if !q.values.Has(name) {
 		return nil
 	}
-	id, err := uuid.Parse(q.values.Get(name))
+	id, err := parseID(q.values.Get(name))
 	if err != nil {
 		q.mistake(name, "invalid_format")
 	}

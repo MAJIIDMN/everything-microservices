@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
@@ -39,14 +40,14 @@ func (s *Service) Pay(ctx context.Context, userID, orderID uuid.UUID, token stri
 		}
 		return Order{}, problem.Invalid(problem.Field{Field: "payment_token", Code: "unknown"})
 	case errors.Is(err, provider.ErrNotReached):
-		s.options.Log.WarnContext(ctx, "payment not started", "payment", payment.ID, "error", err)
+		s.options.Log.WarnContext(ctx, "payment not started", "payment", payment.ID, logging.Error(err))
 		if err := s.closeUnsent(ctx, payment, "provider_unavailable"); err != nil {
 			return Order{}, err
 		}
 		return Order{}, &problem.Error{Code: problem.PaymentsUnavailable, RetryAfter: 30 * time.Second}
 	case err != nil:
 		// There may be a charge. The payment stays open until the worker has asked.
-		s.options.Log.WarnContext(ctx, "payment without an answer", "payment", payment.ID, "error", err)
+		s.options.Log.WarnContext(ctx, "payment without an answer", "payment", payment.ID, logging.Error(err))
 	default:
 		if err := s.storeCharge(ctx, payment, charge.ID); err != nil {
 			return Order{}, err
@@ -195,6 +196,10 @@ func (s *Service) HandleEvent(ctx context.Context, event ProviderEvent) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The answer that names the charge is still on its way, see storeCharge. If both
 			// commit at the same moment, neither sees the other, and the worker asks later.
+			//
+			// shortcut: a charge that starts after the worker asked for it and got "none" stays
+			// unknown, and its money is not paid back. Refund unknown charges once a provider
+			// can deliver a request minutes late.
 			s.options.Log.WarnContext(ctx, "event for an unknown charge", "event", event.ID)
 			return nil
 		}
@@ -223,23 +228,26 @@ func (s *Service) apply(ctx context.Context, q *store.Queries, payment store.Pay
 	if err != nil {
 		return err
 	}
-	change := payment.Status + " to " + report.status
-	switch change {
-	case "processing to failed", "processing to captured", "captured to refunded", "failed to refunded", "processing to refunded":
-		err := q.SetPaymentStatus(ctx, store.SetPaymentStatusParams{
+	setStatus := func() error {
+		return q.SetPaymentStatus(ctx, store.SetPaymentStatusParams{
 			ID: payment.ID, Status: report.status, FailureCode: report.failureCode, Now: s.now()})
-		if err != nil {
+	}
+	switch payment.Status + " to " + report.status {
+	case "processing to failed", "processing to refunded", "failed to refunded":
+		return setStatus()
+	case "processing to captured":
+		if err := setStatus(); err != nil {
 			return err
 		}
-	}
-	switch change {
-	case "processing to captured":
 		return s.deliver(ctx, q, order, payment)
 	case "failed to captured":
 		// The money was taken for an attempt that counts as failed. It stays failed until the
 		// money is back, because a later attempt may have paid the order.
 		return q.RequestRefund(ctx, store.RequestRefundParams{ID: payment.ID, Now: s.now()})
 	case "captured to refunded":
+		if err := setStatus(); err != nil {
+			return err
+		}
 		if order.Status != "completed" && order.Status != "refund_pending" {
 			return nil // it was cancelled before the money came
 		}

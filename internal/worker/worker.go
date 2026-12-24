@@ -6,8 +6,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 )
 
 type Job struct {
@@ -31,7 +34,7 @@ func Start(log *slog.Logger, jobs ...Job) *Worker {
 			for {
 				// The next round tries again. A dead worker would leave money unsettled.
 				if err := round(ctx, job); err != nil {
-					log.Error("job failed", "job", job.Name, "error", err)
+					log.Error("job failed", "job", job.Name, logging.Error(err))
 				}
 				select {
 				case <-w.stop:
@@ -47,7 +50,7 @@ func Start(log *slog.Logger, jobs ...Job) *Worker {
 func round(ctx context.Context, job Job) (err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
-			err = fmt.Errorf("panic: %v", cause)
+			err = fmt.Errorf("panic: %v\n%s", cause, debug.Stack())
 		}
 	}()
 	return job.Run(ctx)

@@ -16,14 +16,10 @@ import (
 // middleware gives every request an id, a time limit and a log line. It also answers for a
 // handler that panicked and for a path that has no handler.
 func (a *API) middleware(mux *http.ServeMux) http.Handler {
-	timeout := a.Timeout
-	if timeout == 0 {
-		timeout = defaultTimeout
-	}
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		id := uuid.Must(uuid.NewV7()).String()
-		ctx, cancel := context.WithTimeout(logging.WithRequestID(r.Context(), id), timeout)
+		ctx, cancel := context.WithTimeout(logging.WithRequestID(r.Context(), id), a.timeout())
 		defer cancel()
 		r = r.WithContext(ctx)
 		w := &statusWriter{ResponseWriter: rw}
@@ -49,6 +45,19 @@ func (a *API) middleware(mux *http.ServeMux) http.Handler {
 	})
 }
 
+func (a *API) timeout() time.Duration {
+	if a.Timeout == 0 {
+		return defaultTimeout
+	}
+	return a.Timeout
+}
+
+// afterUpload starts the time limit again. A large body may take longer than the first one, up to
+// the ReadTimeout of the server.
+func (a *API) afterUpload(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), a.timeout())
+}
+
 // writeUnrouted turns the plain text answers of the mux, 404 and 405, into problem documents.
 func writeUnrouted(w http.ResponseWriter, r *http.Request, handler http.Handler) {
 	muxAnswer := &discardWriter{header: http.Header{}}
@@ -72,6 +81,13 @@ func (w *statusWriter) WriteHeader(status int) {
 		w.status = status
 	}
 	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusWriter) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(body)
 }
 
 // Unwrap lets the standard library reach the original writer.

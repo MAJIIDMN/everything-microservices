@@ -287,6 +287,9 @@ func invalidValues(schema map[string]any) map[string]any {
 		wrong["number"] = 5
 		if format := schema["format"]; format != nil || schema["pattern"] != nil {
 			wrong["format"] = "x"
+			if format == "uuid" {
+				wrong["uuid in brackets"] = "{0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11}"
+			}
 		}
 		if shortest, ok := number(schema, "minLength"); ok {
 			wrong["too short"] = strings.Repeat("a", shortest-1)

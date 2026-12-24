@@ -36,7 +36,9 @@ func (a *API) createCourse(w http.ResponseWriter, r *http.Request, caller auth.I
 	if err := in.check(); err != nil {
 		return err
 	}
-	course, err := a.Service.CreateCourse(r.Context(), caller.UserID, content)
+	ctx, cancel := a.afterUpload(r)
+	defer cancel()
+	course, err := a.Service.CreateCourse(ctx, caller.UserID, content)
 	if err != nil {
 		return err
 	}
@@ -69,7 +71,9 @@ func (a *API) updateCourse(w http.ResponseWriter, r *http.Request, caller auth.I
 	if err := in.check(); err != nil {
 		return err
 	}
-	course, err := a.Service.UpdateCourse(r.Context(), caller.UserID, id, version, content)
+	ctx, cancel := a.afterUpload(r)
+	defer cancel()
+	course, err := a.Service.UpdateCourse(ctx, caller.UserID, id, version, content)
 	if err != nil {
 		return err
 	}

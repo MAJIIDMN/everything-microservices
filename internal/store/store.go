@@ -49,9 +49,10 @@ func Unavailable(err error) bool {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
 		return true
 	case errors.As(err, &pg):
-		// Classes of SQLSTATE: connection, insufficient resources, operator intervention.
+		// Classes of SQLSTATE: connection, rollback such as a deadlock, insufficient resources,
+		// operator intervention.
 		class := pg.Code[:2]
-		return class == "08" || class == "53" || class == "57"
+		return class == "08" || class == "40" || class == "53" || class == "57"
 	}
 	return false
 }

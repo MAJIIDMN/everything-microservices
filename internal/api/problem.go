@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -49,6 +51,8 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *problem.Error
 	switch {
 	case errors.As(err, &p):
+	case errors.Is(r.Context().Err(), context.Canceled):
+		p = problem.New(problem.ServiceUnavailable) // the client is gone, nobody reads this
 	case store.Unavailable(err):
 		a.Log.ErrorContext(r.Context(), "database unavailable", logging.Error(err))
 		p = &problem.Error{Code: problem.ServiceUnavailable, RetryAfter: 5 * time.Second}
@@ -77,7 +81,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, p *problem.Error) {
 
 	w.Header().Set("Content-Type", "application/problem+json")
 	if p.RetryAfter > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(p.RetryAfter.Seconds()))))
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(p.RetryAfter.Seconds()))))
 	}
 	w.WriteHeader(answer.status)
 	_, _ = w.Write(body) // it fails only when the client is gone

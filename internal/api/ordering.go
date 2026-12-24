@@ -148,7 +148,7 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.UUID{}, err
 	}
-	key, err := uuid.Parse(text)
+	key, err := parseID(text)
 	if err != nil {
 		return uuid.UUID{}, invalid(name, "invalid_format")
 	}
@@ -157,7 +157,6 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// money takes an amount.
 func (in *input) money(name string) service.Money {
 	value, ok := in.take(name)
 	if !ok {

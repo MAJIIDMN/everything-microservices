@@ -219,14 +219,13 @@ func (in *input) optionalID(name string) *uuid.UUID {
 		return nil
 	}
 	text, ok := in.string(name, 0, noLimit)
-	id, err := uuid.Parse(text)
+	id, err := parseID(text)
 	if ok && err != nil {
 		in.mistake(name, "invalid_format")
 	}
 	return &id
 }
 
-// list takes a list of objects.
 func (in *input) list(name string, longest int) []*input {
 	value, ok := in.take(name)
 	if !ok {
@@ -260,6 +259,15 @@ func (in *input) object(name string, value json.RawMessage) (*input, bool) {
 	return object, true
 }
 
+// parseID reads the usual form of a UUID. uuid.Parse alone also accepts others, and it ignores
+// the first and the last character of a text with 38.
+func parseID(text string) (uuid.UUID, error) {
+	if len(text) != 36 {
+		return uuid.UUID{}, errors.New("not a UUID")
+	}
+	return uuid.Parse(text)
+}
+
 func requiredHeader(r *http.Request, name string) (string, error) {
 	value := r.Header.Get(name)
 	if value == "" {
@@ -270,7 +278,7 @@ func requiredHeader(r *http.Request, name string) (string, error) {
 
 // pathID reads an id from the path of a request.
 func pathID(r *http.Request, name string) (uuid.UUID, error) {
-	id, err := uuid.Parse(r.PathValue(name))
+	id, err := parseID(r.PathValue(name))
 	if err != nil {
 		return id, invalid(name, "invalid_format")
 	}

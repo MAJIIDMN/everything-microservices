@@ -238,14 +238,16 @@ func TestMoneyTakenForAFailedAttemptGoesBack(t *testing.T) {
 	ada := s.signedIn("ada", "learner")
 	order := buy(ada, s.addCourse(course{}))
 	pay(ada, order, "tok_slow").want(202)
-	charge := s.charge(order)
-	s.webhook(event(charge.ID, "charge.failed", 1)).want(204)
+	failed := event(s.charge(order).ID, "charge.failed", 1)
+	failed["failure_code"] = "timeout"
+	s.webhook(failed).want(204)
 	wantState(ada, order, "pending_payment", "failed")
 	s.wait(8 * time.Second) // the provider takes the money after all
 	s.work()
 	s.wait(time.Second)
 	equal(t, s.charge(order).Status, "refunded")
 	wantState(ada, order, "pending_payment", "refunded")
+	equal(t, ada.get(orderURL(order)).at("payment.failure_code"), any("timeout"))
 	pay(ada, order, "tok_ok").want(202)
 }
 
@@ -310,4 +312,22 @@ func TestOldTokensAndAttemptsAreDeleted(t *testing.T) {
 	s.work()
 	equal(t, s.count("SELECT count(*) FROM refresh_tokens"), 0)
 	equal(t, s.count("SELECT count(*) FROM rate_limit_hits"), 0)
+}
+
+func TestAPaymentThatCannotBeSettledDoesNotHoldUpOthers(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	broken, fine := buy(ada, s.addCourse(course{})), buy(ada, s.addCourse(course{}))
+	pay(ada, broken, "tok_lost_webhook").want(202)
+	s.clock.advance(time.Second)
+	pay(ada, fine, "tok_lost_webhook").want(202)
+	s.wait(2 * time.Minute)
+	s.exec("UPDATE payments SET provider_ref = NULL")
+	// The charge of the first payment seems to belong to another one.
+	s.exec("UPDATE payments SET provider_ref = $1 WHERE order_id = $2", s.charge(broken).ID, fine.at("id"))
+	if err := s.service.SettlePayments(context.Background()); err == nil {
+		t.Error("nobody hears about the broken payment")
+	}
+	s.work()
+	wantState(ada, fine, "completed", "captured")
 }

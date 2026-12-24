@@ -49,13 +49,13 @@ func (q *Queries) CapturedPayment(ctx context.Context, orderID uuid.UUID) (Payme
 	return i, err
 }
 
-const claimUnsettled = `-- name: ClaimUnsettled :many
+const claimUnsettled = `-- name: ClaimUnsettled :one
 WITH due AS MATERIALIZED (
     SELECT p.id FROM payments AS p
     WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
       AND p.next_check_at <= $2
     ORDER BY p.next_check_at
-    LIMIT $3
+    LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
 UPDATE payments SET next_check_at = $1 FROM due WHERE payments.id = due.id
@@ -65,41 +65,27 @@ RETURNING payments.id, payments.order_id, payments.amount_minor, payments.curren
 type ClaimUnsettledParams struct {
 	NextCheck time.Time
 	Now       time.Time
-	RowLimit  int32
 }
 
-// Payments to ask the provider about. No other worker gets them before their next check. The
+// A payment to ask the provider about. No other worker gets it before its next check. The
 // parentheses around OR matter: without them every open payment is due at once.
-func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) ([]Payment, error) {
-	rows, err := q.db.Query(ctx, claimUnsettled, arg.NextCheck, arg.Now, arg.RowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Payment{}
-	for rows.Next() {
-		var i Payment
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrderID,
-			&i.AmountMinor,
-			&i.Currency,
-			&i.Status,
-			&i.ProviderRef,
-			&i.FailureCode,
-			&i.RefundRequestedAt,
-			&i.NextCheckAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, claimUnsettled, arg.NextCheck, arg.Now)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.ProviderRef,
+		&i.FailureCode,
+		&i.RefundRequestedAt,
+		&i.NextCheckAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const completeOrder = `-- name: CompleteOrder :exec
@@ -431,7 +417,9 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 }
 
 const setPaymentStatus = `-- name: SetPaymentStatus :exec
-UPDATE payments SET status = $2, failure_code = $3, updated_at = $4 WHERE id = $1
+UPDATE payments
+SET status = $2, failure_code = COALESCE($3, failure_code), updated_at = $4
+WHERE id = $1
 `
 
 type SetPaymentStatusParams struct {
@@ -441,6 +429,7 @@ type SetPaymentStatusParams struct {
 	Now         time.Time
 }
 
+// A refund keeps the reason why the attempt failed.
 func (q *Queries) SetPaymentStatus(ctx context.Context, arg SetPaymentStatusParams) error {
 	_, err := q.db.Exec(ctx, setPaymentStatus,
 		arg.ID,

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
@@ -86,22 +89,30 @@ func (s *Service) ExpireOrders(ctx context.Context) error {
 	return s.queries.ExpireOrders(ctx, s.now())
 }
 
-// SettlePayments sends the refunds, and asks about payments that the provider did not report.
+// SettlePayments sends the refunds, and asks about payments that the provider did not report. It
+// takes one payment after the other and stops after a while, so that a stop of the process does
+// not have to wait for a long round.
+//
+// shortcut: with a provider that needs seconds for an answer, one process settles only a few
+// payments per round. Ask in parallel once the queue grows.
 func (s *Service) SettlePayments(ctx context.Context) error {
-	now := s.now()
-	due, err := s.queries.ClaimUnsettled(ctx, store.ClaimUnsettledParams{
-		Now: now, NextCheck: now.Add(s.options.CheckPaymentsAfter), RowLimit: 20})
-	if err != nil {
-		return err
-	}
-	for _, payment := range due {
-		err := s.settle(ctx, payment)
+	for started := time.Now(); time.Since(started) < 10*time.Second; {
+		now := s.now()
+		payment, err := s.queries.ClaimUnsettled(ctx, store.ClaimUnsettledParams{
+			Now: now, NextCheck: now.Add(s.options.CheckPaymentsAfter)})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		err = s.settle(ctx, payment)
 		if errors.Is(err, provider.ErrNoAnswer) {
-			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, "error", err)
+			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
 			continue
 		}
 		if err != nil {
-			return err // the next one would fail as well
+			return fmt.Errorf("payment %s: %w", payment.ID, err) // the next round goes on with the others
 		}
 	}
 	return nil

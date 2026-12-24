@@ -2,13 +2,16 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
+	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 )
 
 func TestAnUnexpectedErrorHidesItsCause(t *testing.T) {
@@ -21,6 +24,8 @@ func TestAnUnexpectedErrorHidesItsCause(t *testing.T) {
 	mux.HandleFunc("GET /panics", func(http.ResponseWriter, *http.Request) {
 		panic("secret detail")
 	})
+	mux.HandleFunc("GET /writes", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /waits", func(w http.ResponseWriter, r *http.Request) { app.writeError(w, r, r.Context().Err()) })
 	for _, path := range []string{"/fails", "/panics"} {
 		logs.Reset()
 		answer := httptest.NewRecorder()
@@ -36,5 +41,51 @@ func TestAnUnexpectedErrorHidesItsCause(t *testing.T) {
 		if !strings.Contains(logs.String(), "secret detail") || !strings.Contains(logs.String(), id) {
 			t.Errorf("%s: the log lacks the cause or the request id: %s", path, logs.String())
 		}
+	}
+
+	logs.Reset()
+	app.middleware(mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/writes", nil))
+	if !strings.Contains(logs.String(), `"status":200`) {
+		t.Errorf("a wrong status in the log: %s", &logs)
+	}
+
+	logs.Reset()
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	app.middleware(mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", "/waits", nil))
+	if strings.Contains(logs.String(), "ERROR") {
+		t.Errorf("a client that leaves is no fault: %s", &logs)
+	}
+}
+
+// slowBody takes longer than the time limit of a request.
+type slowBody struct{ text *strings.Reader }
+
+func (b slowBody) Read(p []byte) (int, error) {
+	time.Sleep(20 * time.Millisecond)
+	return b.text.Read(p)
+}
+
+func TestASlowUploadStillHasTimeForTheDatabase(t *testing.T) {
+	app := &API{Log: logging.New(&bytes.Buffer{}), Timeout: 10 * time.Millisecond}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /upload", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := readBody(w, r, smallBody); err != nil {
+			t.Error(err)
+		}
+		ctx, cancel := app.afterUpload(r)
+		defer cancel()
+		if r.Context().Err() == nil || ctx.Err() != nil {
+			t.Errorf("got %v before and %v after", r.Context().Err(), ctx.Err())
+		}
+	})
+	app.middleware(mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/upload", slowBody{strings.NewReader("{}")}))
+}
+
+func TestRetryAfterIsNeverTooEarly(t *testing.T) {
+	answer := httptest.NewRecorder()
+	writeProblem(answer, httptest.NewRequest("GET", "/", nil), &problem.Error{Code: problem.RateLimited, RetryAfter: 59100 * time.Millisecond})
+	if got := answer.Header().Get("Retry-After"); got != "60" {
+		t.Errorf("got %s", got)
 	}
 }

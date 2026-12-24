@@ -31,7 +31,10 @@ ORDER BY order_id, id DESC;
 UPDATE payments SET provider_ref = $2 WHERE id = $1;
 
 -- name: SetPaymentStatus :exec
-UPDATE payments SET status = $2, failure_code = $3, updated_at = sqlc.arg(now) WHERE id = $1;
+-- A refund keeps the reason why the attempt failed.
+UPDATE payments
+SET status = $2, failure_code = COALESCE(sqlc.narg(failure_code), failure_code), updated_at = sqlc.arg(now)
+WHERE id = $1;
 
 -- name: RequestRefund :exec
 -- The worker sends it to the provider.
@@ -60,15 +63,15 @@ SELECT * FROM payments WHERE order_id = $1 AND status = 'captured';
 -- name: AskRefund :exec
 UPDATE orders SET status = 'refund_pending', refund_reason = sqlc.arg(reason)::text WHERE id = sqlc.arg(id);
 
--- name: ClaimUnsettled :many
--- Payments to ask the provider about. No other worker gets them before their next check. The
+-- name: ClaimUnsettled :one
+-- A payment to ask the provider about. No other worker gets it before its next check. The
 -- parentheses around OR matter: without them every open payment is due at once.
 WITH due AS MATERIALIZED (
     SELECT p.id FROM payments AS p
     WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
       AND p.next_check_at <= sqlc.arg(now)
     ORDER BY p.next_check_at
-    LIMIT sqlc.arg(row_limit)
+    LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
 UPDATE payments SET next_check_at = sqlc.arg(next_check) FROM due WHERE payments.id = due.id
