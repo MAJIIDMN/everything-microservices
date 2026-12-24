@@ -38,7 +38,7 @@ func TestWhoAnswersAPath(t *testing.T) {
 		{"GET", "/assets/app-1a2.js", 200, "app()"},
 		{"GET", "/assets/app-old.js", 404, ""}, // not the page: a browser would run it as a script
 		{"GET", "/assets", 404, ""},
-		{"GET", "/assets/", 404, ""}, // no list of the files
+		{"GET", "/assets/", 404, ""},    // no list of the files
 		{"GET", "/index.html", 301, ""}, // to "/"
 		{"POST", "/", 405, ""},
 		{"GET", "/v1/courses", 200, "api"},
