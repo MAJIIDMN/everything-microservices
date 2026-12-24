@@ -116,10 +116,22 @@ func (s *Service) reserve(ctx context.Context, userID, orderID uuid.UUID) (payme
 // It waits for lostAfter first, because a call may still be on its way. A call that arrives even
 // later finds a service token that is too old, so it cannot start what is given up here.
 func (s *Service) EndLostAttempts(ctx context.Context) error {
-	attempts, err := s.queries.OldAttempts(ctx, s.module.Now().Add(-lostAfter))
-	if err != nil || len(attempts) == 0 {
-		return err
+	page := store.OldAttemptsParams{Before: s.module.Now().Add(-lostAfter)}
+	for {
+		attempts, err := s.queries.OldAttempts(ctx, page)
+		if err != nil || len(attempts) == 0 {
+			return err
+		}
+		if err := s.endUnknown(ctx, attempts); err != nil {
+			return err
+		}
+		last := attempts[len(attempts)-1]
+		page.AfterStartedAt, page.AfterID = last.StartedAt, last.ID
 	}
+}
+
+// endUnknown ends those of the attempts that payments does not know.
+func (s *Service) endUnknown(ctx context.Context, attempts []store.OldAttemptsRow) error {
 	ids := make([]uuid.UUID, len(attempts))
 	for i, attempt := range attempts {
 		ids[i] = attempt.PaymentID

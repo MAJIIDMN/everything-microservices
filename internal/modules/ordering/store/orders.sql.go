@@ -290,19 +290,28 @@ func (q *Queries) MarkPaid(ctx context.Context, arg MarkPaidParams) error {
 }
 
 const oldAttempts = `-- name: OldAttempts :many
-SELECT id, payment_id::uuid AS payment_id FROM ordering.orders
+SELECT id, payment_id::uuid AS payment_id, payment_started_at::timestamptz AS started_at FROM ordering.orders
 WHERE payment_status = 'processing' AND payment_started_at <= $1::timestamptz
-ORDER BY payment_started_at
+  AND (payment_started_at, id) > ($2::timestamptz, $3::uuid)
+ORDER BY payment_started_at, id
 LIMIT 100
 `
+
+type OldAttemptsParams struct {
+	Before         time.Time
+	AfterStartedAt time.Time
+	AfterID        uuid.UUID
+}
 
 type OldAttemptsRow struct {
 	ID        uuid.UUID
 	PaymentID uuid.UUID
+	StartedAt time.Time
 }
 
-func (q *Queries) OldAttempts(ctx context.Context, before time.Time) ([]OldAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, oldAttempts, before)
+// One page. The next one starts after the last row of this one.
+func (q *Queries) OldAttempts(ctx context.Context, arg OldAttemptsParams) ([]OldAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, oldAttempts, arg.Before, arg.AfterStartedAt, arg.AfterID)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +319,7 @@ func (q *Queries) OldAttempts(ctx context.Context, before time.Time) ([]OldAttem
 	items := []OldAttemptsRow{}
 	for rows.Next() {
 		var i OldAttemptsRow
-		if err := rows.Scan(&i.ID, &i.PaymentID); err != nil {
+		if err := rows.Scan(&i.ID, &i.PaymentID, &i.StartedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

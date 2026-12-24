@@ -208,6 +208,36 @@ func TestAQuestionThatGotLostCanBeAskedAgain(t *testing.T) {
 	equal(t, len(s.fakepay.Charges()), 1)
 }
 
+// Payments that take long are asked about again and again. They must not stand in front of a lost one.
+func TestALostAttemptIsFoundBehindManyOthers(t *testing.T) {
+	s := newServiceShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	s.service.answers(lost)
+	pay(ada, order, "tok_ok").want(202)
+	s.exec(`INSERT INTO ordering.orders (id, user_id, status, total_minor, currency, idempotency_key, request_hash,
+			created_at, expires_at, payment_id, payment_status, payment_started_at)
+		SELECT gen_random_uuid(), user_id, status, total_minor, currency, gen_random_uuid(), request_hash,
+			created_at, expires_at, gen_random_uuid(), payment_status, payment_started_at - interval '1 minute'
+		FROM ordering.orders, generate_series(1, 250)`)
+	s.service.answers(func(w http.ResponseWriter, r *http.Request) { // knows all but the one of the order
+		var ids struct {
+			List []string `json:"payment_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&ids)
+		ids.List = slices.DeleteFunc(ids.List, func(id string) bool {
+			return s.count("SELECT count(*) FROM ordering.orders WHERE id = $1 AND payment_id = $2", order.JSON["id"], id) == 1
+		})
+		_ = json.NewEncoder(w).Encode(ids)
+	})
+	s.wait(61 * time.Second)
+	if err := s.app.Ordering.EndLostAttempts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(ada, order, "pending_payment", "failed")
+	equal(t, s.count("SELECT count(*) FROM ordering.orders WHERE payment_status = 'processing'"), 250)
+}
+
 func TestALostAnswerDoesNotLoseThePayment(t *testing.T) {
 	s := newServiceShop(t)
 	ada := s.signedIn("ada", "learner")

@@ -62,9 +62,11 @@ UPDATE ordering.orders SET payment_id = sqlc.arg(payment_id)::uuid, payment_stat
 WHERE id = sqlc.arg(id);
 
 -- name: OldAttempts :many
-SELECT id, payment_id::uuid AS payment_id FROM ordering.orders
+-- One page. The next one starts after the last row of this one.
+SELECT id, payment_id::uuid AS payment_id, payment_started_at::timestamptz AS started_at FROM ordering.orders
 WHERE payment_status = 'processing' AND payment_started_at <= sqlc.arg(before)::timestamptz
-ORDER BY payment_started_at
+  AND (payment_started_at, id) > (sqlc.arg(after_started_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY payment_started_at, id
 LIMIT 100;
 
 -- name: MarkPaid :exec
