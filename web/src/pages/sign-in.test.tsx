@@ -131,3 +131,18 @@ test('when nobody can tell whether there is a session, a private page offers ano
   await user.click(retry)
   expect(await screen.findByRole('heading', { name: 'Orders' })).toBeVisible()
 })
+
+test.each([
+  ['just before', 'opens', 'shares'],
+  ['just after', 'shares', 'opens'],
+])('what the learner opens %s the session arrives stays open', async (_, ...steps) => {
+  const { at, goTo } = open('/register')
+  await screen.findByRole('button', { name: 'Create account' })
+  for (const step of steps) {
+    if (step === 'opens') goTo('/courses?q=knots')
+    else shareSession(session())
+  }
+  await screen.findByRole('button', { name: 'Account' })
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('knots'))
+  expect(at()).toBe('/courses?q=knots')
+})

@@ -1,11 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { ApiError, read } from '../api/errors'
 import { shareSession, useSession } from '../api/session'
 import { ActionButton, Problem } from '../ui/action-button'
 import { explain } from '../ui/explain'
+import { Redirect } from '../ui/redirect'
 import { useTitle } from '../ui/title'
 
 type Values = Record<string, string>
@@ -116,7 +117,7 @@ function SignIn(props: {
   }, [errors])
 
   // This also runs right after signing in.
-  if (session) return <Navigate to={returnPath(params.get('next'))} replace />
+  if (session) return <Redirect to={returnPath(params.get('next'))} />
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

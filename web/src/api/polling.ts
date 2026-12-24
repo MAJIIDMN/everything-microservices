@@ -38,8 +38,10 @@ export function useWatchedOrder(id: string) {
   const client = useQueryClient()
   const query = useQuery({
     ...orderQuery(id),
-    refetchInterval: ({ state: { data } }) =>
-      data && isMoving(data) ? pollDelay(Date.now() - stateSince(data)) : false,
+    // Measured at the last answer. With the present time a render could change the delay, and that
+    // starts the timer again just before it is due.
+    refetchInterval: ({ state: { data, dataUpdatedAt } }) =>
+      data && isMoving(data) ? pollDelay(dataUpdatedAt - stateSince(data)) : false,
   })
   const status = query.data?.status
   const before = useRef(status)
