@@ -27,6 +27,12 @@ SELECT id FROM catalog.courses WHERE id = $1 AND instructor_id = $2 FOR NO KEY U
 -- name: LessonsOfCourses :many
 SELECT * FROM catalog.lessons WHERE course_id = ANY(sqlc.arg(course_ids)::uuid[]) ORDER BY course_id, position;
 
+-- name: LessonBytes :many
+-- How much text the lessons of these courses hold. It does not load any of it.
+SELECT course_id, sum(octet_length(body))::bigint AS bytes FROM catalog.lessons
+WHERE course_id = ANY(sqlc.arg(course_ids)::uuid[])
+GROUP BY course_id;
+
 -- name: CreateCourse :exec
 INSERT INTO catalog.courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level,
                      price_minor, currency, status, updated_at)

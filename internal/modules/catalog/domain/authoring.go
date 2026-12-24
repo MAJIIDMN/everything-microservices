@@ -100,13 +100,39 @@ func (s *Service) OwnCourses(ctx context.Context, instructorID uuid.UUID, query 
 	for i, course := range courses {
 		ids[i] = course.ID
 	}
-	lessons, err := s.queries.LessonsOfCourses(ctx, ids)
+	sizes, err := s.queries.LessonBytes(ctx, ids)
+	if err != nil {
+		return page.Page[InstructorCourse]{}, err
+	}
+	if fitting := fitting(ids, sizes); fitting < len(courses) {
+		query.Limit = min(query.Limit, fitting)
+		courses = courses[:query.Limit+1] // the extra one tells that there is a next page
+	}
+	lessons, err := s.queries.LessonsOfCourses(ctx, ids[:min(len(ids), query.Limit)])
 	if err != nil {
 		return page.Page[InstructorCourse]{}, err
 	}
 	return page.New(query, courses,
 		func(row store.OwnCoursesRow) InstructorCourse { return showOwnCourse(store.OwnCourseRow(row), lessons) },
 		func(row store.OwnCoursesRow) string { return page.IDCursor(row.ID) }), nil
+}
+
+// pageBytes is how much lesson text one page of own courses holds, unless a single course has more.
+const pageBytes = 8 << 20
+
+// fitting returns how many of the courses fit into a page, and at least one.
+func fitting(ids []uuid.UUID, sizes []store.LessonBytesRow) int {
+	bytes := map[uuid.UUID]int64{}
+	for _, size := range sizes {
+		bytes[size.CourseID] = size.Bytes
+	}
+	total := int64(0)
+	for i, id := range ids {
+		if total += bytes[id]; total > pageBytes && i > 0 {
+			return i
+		}
+	}
+	return len(ids)
 }
 
 func (s *Service) OwnCourse(ctx context.Context, instructorID, courseID uuid.UUID) (InstructorCourse, error) {

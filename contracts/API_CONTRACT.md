@@ -11,10 +11,10 @@
 | Money | `{ "amount_minor": 4900, "currency": "USD" }`. Never a float |
 | Unknown fields | The frontend ignores them. The backend rejects them in requests with 422, except inside a `Money` and in provider events |
 | Unknown enum values | The frontend shows a neutral label and does not crash |
-| Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
+| Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count. A page can hold fewer items than `limit`: own courses stop at 8 MiB of lesson text. Only `next_cursor: null` is the end |
 | Integers | Written without a fraction. `1.0` answers 422 |
 | Text | A NUL character answers 422, PostgreSQL cannot store it |
-| Size | A request body has up to 64 KiB, a course up to 32 MiB. A larger one answers 422 with the code `too_large` |
+| Size | A request body has up to 64 KiB, a course up to 8 MiB. A larger one answers 422 with the code `too_large` |
 | Ids | The usual form of a UUID, 36 characters |
 | Emails | ASCII letters, and a domain with a dot. The answer shows them in lower case |
 | `duration_s` | Up to 2147483647. A higher value answers 422 |
@@ -29,7 +29,7 @@
 5. The page calls refresh on load to restore a session.
 6. A refresh token works once. A second use ends the session on that device, so two tabs must not refresh at the same time.
 7. `logout` answers 204 also without a cookie. An access token that was handed out stays valid until it expires.
-8. Login allows 5 wrong passwords per account and address in 15 minutes, registration 20 accounts per address.
+8. Login allows 5 wrong passwords per account and address in 15 minutes and 100 wrong passwords per address, registration 20 accounts per address. An IPv6 address counts with its whole /64 network.
 
 ## Errors
 
@@ -59,6 +59,7 @@ The frontend decides on `code`, never on `title` or `detail`. For `validation_fa
 | 409 | `already_enrolled` | Link to the course in the library |
 | 409 | `course_unavailable` | Remove it from the cart and say so |
 | 409 | `cart_empty` | Back to the cart |
+| 409 | `cart_full` | A cart holds up to 100 courses |
 | 409 | `price_changed` | Show the new total and ask again |
 | 409 | `order_already_paid` | Reload the order |
 | 409 | `payment_in_progress` | Keep polling |

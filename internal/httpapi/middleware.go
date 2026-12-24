@@ -30,6 +30,8 @@ func (s *Server) middleware(mux *http.ServeMux) http.Handler {
 		s.findClient(r)
 		w := &statusWriter{ResponseWriter: rw}
 		w.Header().Set("X-Request-Id", id)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store") // tokens, names and orders
 
 		defer func() {
 			if cause := recover(); cause != nil {

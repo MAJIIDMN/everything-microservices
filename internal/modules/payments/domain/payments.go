@@ -81,6 +81,9 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 	return payment, moved(err)
 }
 
+// LongestID is how long the ids of the provider may be.
+const LongestID = provider.LongestID
+
 // trace returns the present trace for the row of a payment, nil when nobody records one.
 func trace(ctx context.Context) *string {
 	if traceparent := telemetry.Traceparent(ctx); traceparent != "" {

@@ -76,6 +76,38 @@ func (q *Queries) DeleteOtherLessons(ctx context.Context, arg DeleteOtherLessons
 	return err
 }
 
+const lessonBytes = `-- name: LessonBytes :many
+SELECT course_id, sum(octet_length(body))::bigint AS bytes FROM catalog.lessons
+WHERE course_id = ANY($1::uuid[])
+GROUP BY course_id
+`
+
+type LessonBytesRow struct {
+	CourseID uuid.UUID
+	Bytes    int64
+}
+
+// How much text the lessons of these courses hold. It does not load any of it.
+func (q *Queries) LessonBytes(ctx context.Context, courseIds []uuid.UUID) ([]LessonBytesRow, error) {
+	rows, err := q.db.Query(ctx, lessonBytes, courseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LessonBytesRow{}
+	for rows.Next() {
+		var i LessonBytesRow
+		if err := rows.Scan(&i.CourseID, &i.Bytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lessonsOfCourses = `-- name: LessonsOfCourses :many
 SELECT id, course_id, position, title, body, duration_s FROM catalog.lessons WHERE course_id = ANY($1::uuid[]) ORDER BY course_id, position
 `

@@ -17,11 +17,12 @@ type api struct {
 // Routes lists what this module answers.
 func Routes(service *domain.Service, callers httpapi.Callers) httpapi.Routes {
 	a := &api{service: service}
+	reading := httpapi.NewGate(6) // a course may have 8 MiB of text
 	return httpapi.Routes{
 		"GET /v1/courses/{course_id}/reviews":                           a.reviews,
 		"POST /v1/courses/{course_id}/reviews":                          callers.SignedIn(a.createReview),
 		"GET /v1/library":                                               callers.SignedIn(a.library),
-		"GET /v1/library/{course_id}":                                   callers.SignedIn(a.ownedCourse),
+		"GET /v1/library/{course_id}":                                   callers.SignedIn(reading.Let(a.ownedCourse)),
 		"PUT /v1/library/{course_id}/lessons/{lesson_id}/completion":    callers.SignedIn(a.completeLesson),
 		"DELETE /v1/library/{course_id}/lessons/{lesson_id}/completion": callers.SignedIn(a.reopenLesson),
 	}

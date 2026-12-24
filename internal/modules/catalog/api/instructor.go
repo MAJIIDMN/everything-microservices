@@ -10,8 +10,9 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/catalog/domain"
 )
 
-// A course may have 100 lessons of 50,000 characters, with up to 4 bytes each.
-const courseBody = 32 << 20
+// Enough for 100 lessons of 50,000 letters. With 4 bytes for each character they would be 20 MiB, and
+// a few of those at once are more memory than the process has, see docs/adr/0026-limits-per-client.md.
+const courseBody = 8 << 20
 
 func (a *api) ownCourses(w http.ResponseWriter, r *http.Request, caller auth.Identity) error {
 	q, err := httpapi.ReadQuery(r)

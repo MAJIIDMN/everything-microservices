@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -27,15 +28,37 @@ func (s *Service) takeAttempt(ctx context.Context, key []byte, limit int) error 
 		if err := q.LockRateLimit(ctx, int64(binary.BigEndian.Uint64(key))); err != nil {
 			return err
 		}
-		now := s.module.Now()
-		hits, err := q.RateLimitHits(ctx, store.RateLimitHitsParams{Key: key, Since: now.Add(-rateLimitWindow)})
-		if err != nil {
+		if err := s.checkLimit(ctx, q, key, limit); err != nil {
 			return err
 		}
-		if len(hits) >= limit {
-			free := hits[len(hits)-limit].Add(rateLimitWindow)
-			return &problem.Error{Code: problem.RateLimited, RetryAfter: free.Sub(now)}
-		}
-		return q.AddRateLimitHit(ctx, store.AddRateLimitHitParams{ID: messaging.NewID(), Key: key, At: now})
+		return s.addHit(ctx, q, key)
 	})
+}
+
+// checkLimit refuses when the key has used up its attempts. It counts nothing.
+func (s *Service) checkLimit(ctx context.Context, q *store.Queries, key []byte, limit int) error {
+	now := s.module.Now()
+	hits, err := q.RateLimitHits(ctx, store.RateLimitHitsParams{Key: key, Since: now.Add(-rateLimitWindow)})
+	if err != nil {
+		return err
+	}
+	if len(hits) >= limit {
+		free := hits[len(hits)-limit].Add(rateLimitWindow)
+		return &problem.Error{Code: problem.RateLimited, RetryAfter: free.Sub(now)}
+	}
+	return nil
+}
+
+func (s *Service) addHit(ctx context.Context, q *store.Queries, key []byte) error {
+	return q.AddRateLimitHit(ctx, store.AddRateLimitHitParams{ID: messaging.NewID(), Key: key, At: s.module.Now()})
+}
+
+// network is what the limits count as one client. A home or a server gets a /64 of IPv6, and could
+// use a new address of it for every attempt.
+func network(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Unmap().Is4() {
+		return address
+	}
+	return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
 }

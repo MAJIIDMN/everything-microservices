@@ -49,9 +49,9 @@ func (a *api) webhook(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	event := domain.ProviderEvent{
-		ID:          in.Text("id", 0, httpapi.NoLimit),
+		ID:          in.Text("id", 0, domain.LongestID),
 		Type:        in.OneOf("type", "charge.captured", "charge.failed", "charge.refunded"),
-		ChargeID:    in.Text("charge_id", 0, httpapi.NoLimit),
+		ChargeID:    in.Text("charge_id", 0, domain.LongestID),
 		FailureCode: in.OptionalText("failure_code"),
 		CreatedAt:   in.Time("created_at"),
 	}

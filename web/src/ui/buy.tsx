@@ -60,6 +60,7 @@ export function Buy({ courseId }: { courseId: string }) {
         {add.error
           ? explain(add.error, {
               already_enrolled: 'This course is in your library already.',
+              cart_full: 'Your cart is full. Check out first, or remove a course.',
               course_unavailable: 'This course is no longer for sale.',
               not_found: 'This course is no longer for sale.',
             })

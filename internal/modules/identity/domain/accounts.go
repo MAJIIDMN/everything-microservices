@@ -13,7 +13,10 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 )
 
-const loginAttempts = 5
+const (
+	loginAttempts     = 5   // for an account from one address
+	guessesPerAddress = 100 // wrong passwords, for all accounts together
+)
 
 type User struct {
 	ID          uuid.UUID `json:"id"`
@@ -38,7 +41,7 @@ type Registration struct {
 }
 
 func (s *Service) Register(ctx context.Context, r Registration) (SignedIn, error) {
-	err := s.takeAttempt(ctx, limitKey("register", r.Address), s.options.RegistrationsPerAddress)
+	err := s.takeAttempt(ctx, limitKey("register", network(r.Address)), s.options.RegistrationsPerAddress)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -65,7 +68,13 @@ func (s *Service) Register(ctx context.Context, r Registration) (SignedIn, error
 }
 
 func (s *Service) Login(ctx context.Context, email, password, address string) (SignedIn, error) {
-	attempts := limitKey("login", email, address)
+	// Only wrong passwords count for the address: many people can share one. Guesses at the same moment
+	// can pass this limit by a few.
+	guesses := limitKey("guesses", network(address))
+	if err := s.checkLimit(ctx, s.queries, guesses, guessesPerAddress); err != nil {
+		return SignedIn{}, err
+	}
+	attempts := limitKey("login", email, network(address))
 	if err := s.takeAttempt(ctx, attempts, loginAttempts); err != nil {
 		return SignedIn{}, err
 	}
@@ -79,6 +88,9 @@ func (s *Service) Login(ctx context.Context, email, password, address string) (S
 		return SignedIn{}, err
 	}
 	if !valid {
+		if err := s.addHit(ctx, s.queries, guesses); err != nil {
+			return SignedIn{}, err
+		}
 		return SignedIn{}, problem.New(problem.InvalidCredentials)
 	}
 	var session SignedIn

@@ -16,17 +16,19 @@ type api struct {
 // Routes lists what this module answers.
 func Routes(service *domain.Service, callers httpapi.Callers) httpapi.Routes {
 	a := &api{service: service}
+	// A course has up to 8 MiB, and reading or writing one takes several times as much memory.
+	writing, reading := httpapi.NewGate(2), httpapi.NewGate(3)
 	return httpapi.Routes{
 		"GET /v1/categories":     a.categories,
 		"GET /v1/courses":        a.courses,
 		"GET /v1/courses/{slug}": a.course,
 
-		"GET /v1/instructor/courses":                       callers.Instructor(a.ownCourses),
-		"POST /v1/instructor/courses":                      callers.Instructor(a.createCourse),
-		"GET /v1/instructor/courses/{course_id}":           callers.Instructor(a.ownCourse),
-		"PUT /v1/instructor/courses/{course_id}":           callers.Instructor(a.updateCourse),
-		"POST /v1/instructor/courses/{course_id}/publish":  callers.Instructor(a.publishCourse),
-		"POST /v1/instructor/courses/{course_id}/withdraw": callers.Instructor(a.withdrawCourse),
+		"GET /v1/instructor/courses":                       callers.Instructor(reading.Let(a.ownCourses)),
+		"POST /v1/instructor/courses":                      callers.Instructor(writing.Let(a.createCourse)),
+		"GET /v1/instructor/courses/{course_id}":           callers.Instructor(reading.Let(a.ownCourse)),
+		"PUT /v1/instructor/courses/{course_id}":           callers.Instructor(writing.Let(a.updateCourse)),
+		"POST /v1/instructor/courses/{course_id}/publish":  callers.Instructor(reading.Let(a.publishCourse)),
+		"POST /v1/instructor/courses/{course_id}/withdraw": callers.Instructor(reading.Let(a.withdrawCourse)),
 	}
 }
 

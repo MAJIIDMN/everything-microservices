@@ -4,7 +4,11 @@
 SELECT course_id FROM ordering.cart_items WHERE user_id = $1 ORDER BY added_at, course_id;
 
 -- name: AddToCart :exec
-INSERT INTO ordering.cart_items (user_id, course_id, added_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;
+-- Changes nothing in a cart that is full. Calls at the same moment can put a few more into it.
+INSERT INTO ordering.cart_items (user_id, course_id, added_at)
+SELECT sqlc.arg(user_id), sqlc.arg(course_id), sqlc.arg(added_at)
+WHERE (SELECT count(*) FROM ordering.cart_items WHERE user_id = sqlc.arg(user_id)) < sqlc.arg(most)::bigint
+ON CONFLICT DO NOTHING;
 
 -- name: RemoveFromCart :exec
 DELETE FROM ordering.cart_items WHERE user_id = $1 AND course_id = ANY(sqlc.arg(course_ids)::uuid[]);

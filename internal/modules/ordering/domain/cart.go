@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -10,6 +11,10 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/money"
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 )
+
+// cartSize is how many courses a cart holds. The events of an order list all of them, and the broker
+// takes no event over 1 MB.
+const cartSize = 100
 
 // CartItem is a course in a cart. One that was withdrawn stays visible, but does not count.
 type CartItem struct {
@@ -69,11 +74,18 @@ func (s *Service) AddToCart(ctx context.Context, userID, courseID uuid.UUID) (Ca
 	if err := refuseOwned(ctx, s.queries, userID, []uuid.UUID{courseID}); err != nil {
 		return Cart{}, err
 	}
-	err = s.queries.AddToCart(ctx, store.AddToCartParams{UserID: userID, CourseID: courseID, AddedAt: s.module.Now()})
+	err = s.queries.AddToCart(ctx, store.AddToCartParams{UserID: userID, CourseID: courseID, AddedAt: s.module.Now(), Most: cartSize})
 	if err != nil {
 		return Cart{}, err
 	}
-	return s.Cart(ctx, userID)
+	cart, err := s.Cart(ctx, userID)
+	if err != nil {
+		return Cart{}, err
+	}
+	if !slices.ContainsFunc(cart.Items, func(item CartItem) bool { return item.Course.ID == courseID }) {
+		return Cart{}, problem.New(problem.CartFull)
+	}
+	return cart, nil
 }
 
 func (s *Service) RemoveFromCart(ctx context.Context, userID, courseID uuid.UUID) (Cart, error) {

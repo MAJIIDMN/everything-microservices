@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,13 +45,15 @@ func (s *Server) Handler() http.Handler {
 
 // Reply writes an answer in JSON.
 func Reply(w http.ResponseWriter, status int, body any) error {
-	content, err := json.Marshal(body)
-	if err != nil {
+	var content bytes.Buffer
+	encoder := json.NewEncoder(&content)
+	encoder.SetEscapeHTML(false) // no answer is a page, and "\u003c" is six times as long as "<"
+	if err := encoder.Encode(body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(content) // it fails only when the client is gone
+	_, _ = w.Write(content.Bytes()) // it fails only when the client is gone
 	return nil
 }
 

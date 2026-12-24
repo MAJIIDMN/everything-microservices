@@ -14,6 +14,7 @@ const (
 	AlreadyEnrolled      Code = "already_enrolled"
 	AlreadyReviewed      Code = "already_reviewed"
 	CartEmpty            Code = "cart_empty"
+	CartFull             Code = "cart_full"
 	CourseNotPublishable Code = "course_not_publishable"
 	CourseNotPublished   Code = "course_not_published"
 	CourseUnavailable    Code = "course_unavailable"

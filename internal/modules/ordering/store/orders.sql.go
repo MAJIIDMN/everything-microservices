@@ -13,17 +13,27 @@ import (
 )
 
 const addToCart = `-- name: AddToCart :exec
-INSERT INTO ordering.cart_items (user_id, course_id, added_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+INSERT INTO ordering.cart_items (user_id, course_id, added_at)
+SELECT $1, $2, $3
+WHERE (SELECT count(*) FROM ordering.cart_items WHERE user_id = $1) < $4::bigint
+ON CONFLICT DO NOTHING
 `
 
 type AddToCartParams struct {
 	UserID   uuid.UUID
 	CourseID uuid.UUID
 	AddedAt  time.Time
+	Most     int64
 }
 
+// Changes nothing in a cart that is full. Calls at the same moment can put a few more into it.
 func (q *Queries) AddToCart(ctx context.Context, arg AddToCartParams) error {
-	_, err := q.db.Exec(ctx, addToCart, arg.UserID, arg.CourseID, arg.AddedAt)
+	_, err := q.db.Exec(ctx, addToCart,
+		arg.UserID,
+		arg.CourseID,
+		arg.AddedAt,
+		arg.Most,
+	)
 	return err
 }
 

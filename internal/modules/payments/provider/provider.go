@@ -36,6 +36,10 @@ var (
 	ErrNoCharge = errors.New("the provider has no such charge")
 )
 
+// LongestID is how many characters the id of a charge or an event has at most. Both are in an index,
+// and PostgreSQL refuses to index much longer texts.
+const LongestID = 255
+
 // Charge is processing, captured, failed or refunded.
 type Charge struct {
 	ID          string  `json:"id"`
@@ -140,8 +144,8 @@ func readCharge(status int, answer []byte) (Charge, error) {
 		return Charge{}, fmt.Errorf("%w: %w", ErrNoAnswer, err)
 	}
 	known := []string{"processing", "captured", "failed", "refunded"}
-	if charge.ID == "" || !slices.Contains(known, charge.Status) {
-		return Charge{}, fmt.Errorf("%w: a charge without an id or with an unknown status", ErrNoAnswer)
+	if charge.ID == "" || len(charge.ID) > LongestID || !slices.Contains(known, charge.Status) {
+		return Charge{}, fmt.Errorf("%w: a charge with a missing or too long id, or with an unknown status", ErrNoAnswer)
 	}
 	return charge, nil
 }

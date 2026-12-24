@@ -30,6 +30,7 @@ var answers = map[problem.Code]answer{
 	problem.AlreadyEnrolled:      {409, "This course is in your library"},
 	problem.AlreadyReviewed:      {409, "You reviewed this course"},
 	problem.CartEmpty:            {409, "The cart is empty"},
+	problem.CartFull:             {409, "The cart is full"},
 	problem.PriceChanged:         {409, "The price has changed"},
 	problem.OrderAlreadyPaid:     {409, "This order is paid"},
 	problem.PaymentInProgress:    {409, "A payment is in progress"},
