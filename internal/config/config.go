@@ -13,6 +13,7 @@ type Config struct {
 	DatabaseURL string
 	DBPoolSize  int32
 	TokenSecret string // signs the access tokens
+	WebDir      string // the build of the frontend, "" serves the API alone
 
 	RegistrationsPerAddress int           // in 15 minutes
 	TimeToPay               time.Duration // an order without a payment is cancelled after it
@@ -66,6 +67,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DatabaseURL: required("MARKET_DATABASE_URL"),
 		DBPoolSize:  positive("MARKET_DB_POOL_SIZE", "20"),
 		TokenSecret: secret("MARKET_TOKEN_SECRET"),
+		WebDir:      getenv("MARKET_WEB_DIR"),
 
 		RegistrationsPerAddress: int(positive("MARKET_REGISTRATIONS_PER_ADDRESS", "20")),
 		TimeToPay:               duration("MARKET_TIME_TO_PAY", "30m", time.Second),

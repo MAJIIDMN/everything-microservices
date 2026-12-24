@@ -1,0 +1,278 @@
+/* Paper and a highlighter by day, a blackboard and chalk by night. Yellow marks one thing only: what
+   the learner has done. Every color pair here is checked by axe in both themes. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #14211f);
+  --wash: light-dark(#edf3f1, #1c2e2b);
+  --ink: light-dark(#142e2a, #e7eeea);
+  --soft: light-dark(#49605b, #aabdb7);
+  --line: light-dark(#cbd6d2, #354945);
+  --edge: light-dark(#6d837d, #82978f);
+  --action: light-dark(#12564f, #a5dccd);
+  --on-action: light-dark(#ffffff, #10211e);
+  --mark: #ffd84a;
+  --on-mark: #142e2a;
+  --danger: light-dark(#a12a1c, #ffb3a5);
+  --ui: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --reading: "Literata Variable", Georgia, serif;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem / 1.5 var(--ui);
+}
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
+  font-weight: 720;
+  letter-spacing: -0.015em;
+}
+h2 {
+  font-size: 1.375rem;
+  font-weight: 680;
+}
+h3 {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+a {
+  color: var(--action);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.soft {
+  color: var(--soft);
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Controls */
+.button,
+button {
+  font: inherit;
+  cursor: pointer;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 1.5px solid var(--action);
+  border-radius: 6px;
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 650;
+  text-decoration: none;
+  text-align: center;
+}
+.button.quiet {
+  background: transparent;
+  color: var(--action);
+}
+.button:hover {
+  background: color-mix(in oklab, var(--action) 88%, var(--ink));
+}
+.button.quiet:hover {
+  background: var(--wash);
+}
+.button:disabled {
+  background: var(--wash);
+  border-color: var(--line);
+  color: var(--soft);
+  cursor: not-allowed;
+}
+.link {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--action);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.link:disabled {
+  color: var(--soft);
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
+/* Frame of every page */
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -6rem;
+  z-index: 2;
+}
+.skip:focus {
+  top: 0.5rem;
+}
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  padding: 0.5rem var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+.wordmark span {
+  background: linear-gradient(var(--mark), var(--mark)) 0 88% / 62% 0.3em no-repeat;
+}
+:root[data-theme="dark"] .wordmark span {
+  background-size: 62% 0.12em;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wordmark span {
+    background-size: 62% 0.12em; /* chalk would be unreadable on the marker */
+  }
+}
+.top nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  margin-left: auto;
+}
+.top nav > a,
+.top nav > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.offline {
+  padding: 0.625rem var(--gutter);
+  background: var(--ink);
+  color: var(--paper);
+}
+main {
+  outline: none; /* it only takes the focus after a change of page, for screen readers */
+  flex: 1;
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 4vw, 3rem) var(--gutter) 5rem;
+}
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+  align-items: center;
+  padding: 1rem var(--gutter);
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.bottom p {
+  max-width: 60ch;
+}
+
+/* Loading, empty and error */
+.skeleton {
+  animation: appear 0.2s 0.2s both;
+}
+.skeleton i {
+  display: block;
+  height: 1em;
+  margin-block: 0.4em;
+  border-radius: 3px;
+  background: var(--wash);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.notice {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding: 1.25rem;
+  border-radius: 10px;
+  background: var(--wash);
+}
+.notice p {
+  max-width: 65ch;
+}
+.message {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 40rem;
+}
+.trouble {
+  color: var(--danger);
+  font-weight: 600;
+}

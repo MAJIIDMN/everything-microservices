@@ -3,3 +3,7 @@
 .schemathesis/
 .hypothesis/
 /artifacts/
+node_modules/
+/web/dist/
+/tests/e2e/test-results/
+/tests/e2e/playwright-report/

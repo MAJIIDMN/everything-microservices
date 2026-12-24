@@ -1,4 +1,4 @@
-.PHONY: setup lint generate format vuln test test-pg fuzz db-up db-down migrate run run-provider
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web db-up db-down migrate run run-provider
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -6,34 +6,50 @@ PG_PORT := 18433
 export GOTOOLCHAIN := local
 export MARKET_TEST_DATABASE_URL ?= postgres://market:throwaway@127.0.0.1:$(PG_PORT)/market
 
-setup: ## Download the modules and build the pinned tools into bin/
+setup: ## Download the modules and packages, build the pinned tools into bin/
 	go mod download
 	go build -C tools -o ../bin/ tool
+	pnpm install --frozen-lockfile
 
-lint: ## Formatting, suspicious code, an untidy go.mod and stale generated code
+lint: lint-go lint-web ## Formatting, suspicious code, types, an untidy go.mod and stale generated code
+
+lint-go:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
 	go mod tidy -diff
 	go vet ./...
 	bin/staticcheck ./...
 	bin/sqlc diff
 
-generate: ## Go code from the SQL in internal/store/queries
+lint-web:
+	pnpm --filter web lint
+
+generate: ## Go code from the SQL in internal/store/queries, TypeScript types from the contract
 	bin/sqlc generate
+	pnpm --filter web types
 
 format:
 	gofmt -w .
+	pnpm --filter web format
 
 vuln: ## Known vulnerabilities in the code that is used. An old patch version of Go counts too
 	bin/govulncheck ./...
 
-test: ## Everything that needs no PostgreSQL
+test: test-go test-web ## Everything that needs no PostgreSQL
+
+test-go:
 	MARKET_TEST_DATABASE_URL= go test -race ./...
+
+test-web:
+	pnpm --filter web test
 
 test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
 	go test -race -count=1 ./...
 
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/api
+
+web: ## Build the frontend into web/dist, and check the size of its JavaScript
+	pnpm --filter web build
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
@@ -49,7 +65,7 @@ db-down:
 migrate: ## Needs a .env file, see .env.example
 	set -a && . ./.env && set +a && go run ./cmd/market migrate
 
-run: migrate
+run: migrate ## The application. Needs `make web` for the pages
 	set -a && . ./.env && set +a && go run ./cmd/market
 
 run-provider: ## The fake payment provider, next to `make run`

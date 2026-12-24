@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> The backend of stage 1, the monolith, works. There is no frontend yet, and stages 2 and 3 are plans in the [design](docs/DESIGN.md).
+> The backend of stage 1, the monolith, works. The frontend is being built, and stages 2 and 3 are plans in the [design](docs/DESIGN.md).
 
 This is a purchase over HTTP, with a payment provider that moves no money ([examples/buy.sh](examples/buy.sh)):
 
@@ -20,10 +20,11 @@ The learner wants the money back
 
 ## Quick start
 
-You need [Go](https://go.dev/dl/) 1.26.5 or newer, `make`, a C compiler (for the race detector) and Docker. The example also uses `curl`, `jq` and `uuidgen`.
+You need [Go](https://go.dev/dl/) 1.26.5 or newer, [Node.js](https://nodejs.org/) 24.15 or newer with [pnpm](https://pnpm.io/installation), `make`, a C compiler (for the race detector) and Docker. The example also uses `curl`, `jq` and `uuidgen`.
 
 ```bash
-make setup               # download the modules, build the pinned tools into bin/
+make setup               # download the modules and packages, build the pinned tools into bin/
+make web                 # build the frontend into web/dist
 make db-up               # throwaway PostgreSQL on 127.0.0.1:18433
 cp .env.example .env     # then replace the secrets
 ```
@@ -34,7 +35,7 @@ Start both processes, each in its own terminal, and buy a course in a third one:
 
 ```bash
 make run-provider  # the fake payment provider on 127.0.0.1:18081
-make run           # migrations, then the API on 127.0.0.1:18080
+make run           # migrations, then the application on http://127.0.0.1:18080
 examples/buy.sh    # prints the lines above
 ```
 

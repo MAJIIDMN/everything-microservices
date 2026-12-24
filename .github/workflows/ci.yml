@@ -22,8 +22,14 @@ jobs:
           go-version: 1.26.x # the newest patch, for its security fixes
           check-latest: true
           cache-dependency-path: "**/go.sum"
+      - run: corepack enable pnpm # the version is in package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: pnpm
       - run: make setup
-      - run: make lint test vuln
+      - run: make -j2 --output-sync lint-go lint-web
+      - run: make test vuln web
       - name: Search the history for secrets
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
   pg:

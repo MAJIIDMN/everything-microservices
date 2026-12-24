@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/service"
 	"github.com/MAJIIDMN/everything-microservices/internal/store"
+	"github.com/MAJIIDMN/everything-microservices/internal/web"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
 )
 
@@ -70,8 +72,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		Tokens:  auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
 		Log:     log,
 	}
+	handler := app.Handler()
+	if cfg.WebDir != "" {
+		if _, err := os.Stat(filepath.Join(cfg.WebDir, "index.html")); err != nil {
+			return fmt.Errorf("MARKET_WEB_DIR holds no build of the frontend: %w", err)
+		}
+		handler = web.Handler(os.DirFS(cfg.WebDir), handler)
+	}
 	server := &http.Server{
-		Handler:           app.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       time.Minute,
