@@ -14,7 +14,7 @@ With two programs behind one contract, something has to send each path to the ri
 
 **Each program reaches only what it needs.** There are four networks: the front with the gateway, one for each database, and one for the broker. The database of the core cannot be reached from the payments service, whatever the password. Three of the networks have no way out to the internet.
 
-**The broker knows two users.** Payments may send its own events and read those that are meant for it. It cannot send `OrderPaid`.
+**The broker knows two users.** Payments may send its own events and read those that are meant for it. It cannot send `OrderPaid`, and it cannot delete a stream. It may still change the limits of the streams, because each program creates them when it starts.
 
 **A health check asks `/healthz`, not `/readyz`.** Readiness fails without a broker, but requests go on without one. A check that takes the core away for that would turn a small fault into a large one.
 

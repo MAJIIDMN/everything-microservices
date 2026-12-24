@@ -164,7 +164,8 @@ func TestPaymentsSendsOnlyItsOwnEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	for _, subject := range []string{"market.ordering.OrderPaid.v1", "market.learning.EnrolmentGranted.v1", "market-dead.learning",
-		"$JS.API.CONSUMER.MSG.NEXT.market.learning", "$JS.API.CONSUMER.DELETE.market.learning"} {
+		"$JS.API.CONSUMER.MSG.NEXT.market.learning", "$JS.API.CONSUMER.DELETE.market.learning",
+		"$JS.API.STREAM.DELETE.market-dead", "$JS.API.STREAM.PURGE.market-dead", "$JS.API.STREAM.MSG.DELETE.market-dead"} {
 		if err := conn.Publish(subject, []byte("{}")); err != nil {
 			t.Fatal(err)
 		}
