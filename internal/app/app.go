@@ -116,6 +116,7 @@ func (a *App) Ready(ctx context.Context) error {
 func (a *App) Jobs() []worker.Job {
 	jobs := []worker.Job{
 		{Name: "expire orders", Pause: time.Second, Run: a.Ordering.ExpireOrders},
+		{Name: "end lost attempts", Pause: 10 * time.Second, Run: a.Ordering.EndLostAttempts},
 		{Name: "settle payments", Pause: time.Second, Run: a.Payments.Settle},
 		{Name: "delete expired rows", Pause: 10 * time.Minute, Run: a.Identity.DeleteExpired},
 	}
@@ -125,12 +126,21 @@ func (a *App) Jobs() []worker.Job {
 	return jobs
 }
 
-// Deliver sends events until no module has one that is due, for tests that do not want to wait
-// for the relay.
-func (a *App) Deliver(ctx context.Context) error {
+// Deliver sends events in place of the relay, for tests. With names it empties the outbox of
+// these modules once, in this order. Without names it goes on until no module has an event that
+// is due.
+func (a *App) Deliver(ctx context.Context, names ...string) error {
+	publishers := a.publishers
+	if names != nil {
+		publishers = nil
+		for _, name := range names {
+			i := slices.IndexFunc(a.publishers, func(m *messaging.Module) bool { return m.Name == name })
+			publishers = append(publishers, a.publishers[i])
+		}
+	}
 	for busy := true; busy; {
 		busy = false
-		for _, module := range a.publishers {
+		for _, module := range publishers {
 			for {
 				found, err := module.Deliver(ctx)
 				if err != nil {
@@ -139,7 +149,7 @@ func (a *App) Deliver(ctx context.Context) error {
 				if !found {
 					break
 				}
-				busy = true
+				busy = names == nil
 			}
 		}
 	}

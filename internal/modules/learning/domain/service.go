@@ -17,8 +17,8 @@ type Service struct {
 
 func New(module *messaging.Module, catalog catalog.Catalog) *Service {
 	s := &Service{module: module, queries: store.New(module.DB), catalog: catalog}
-	messaging.SubscribeInTx(module, "OrderPaid", s.orderPaid)
-	messaging.SubscribeInTx(module, "PaymentRefunded", s.paymentRefunded)
+	messaging.Subscribe(module, "OrderPaid", s.orderPaid)
+	messaging.Subscribe(module, "PaymentRefunded", s.paymentRefunded)
 	return s
 }
 

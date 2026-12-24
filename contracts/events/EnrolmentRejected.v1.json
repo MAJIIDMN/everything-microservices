@@ -30,7 +30,8 @@
         "reason": {
           "enum": [
             "course_unavailable",
-            "already_enrolled"
+            "already_enrolled",
+            "payment_refunded"
           ]
         }
       },

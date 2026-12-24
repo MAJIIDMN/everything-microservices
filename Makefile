@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade fuzz web e2e db-up db-down migrate run run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down migrate run run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -49,6 +49,9 @@ test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
 test-upgrade: ## Stage 1 from its tag becomes stage 2 while it serves. Needs PostgreSQL and the tag
 	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
 
+test-faults: ## 200 random runs with faults, and an audit after each. Needs PostgreSQL
+	MARKET_FAULT_RUNS=200 go test -race -count=1 -run TestRandomFaults ./internal/app
+
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/app
 
@@ -61,10 +64,10 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 1.
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
-	docker run --detach --rm --name $(PG_CONTAINER) --memory 512m \
-		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=300m \
+	docker run --detach --rm --name $(PG_CONTAINER) --memory 1g \
+		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=700m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
-		postgres:17-alpine -c fsync=off -c max_connections=200
+		postgres:17-alpine -c fsync=off -c max_connections=300 -c max_wal_size=128MB
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
 	docker exec $(PG_CONTAINER) createdb -U market e2e
 

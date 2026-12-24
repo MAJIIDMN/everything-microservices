@@ -1,0 +1,250 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+)
+
+// What happens between the steps of a purchase, and when their events arrive late, twice or in
+// another order. In these tests nothing is delivered unless they say so.
+
+func newSlowShop(t *testing.T) *shop {
+	s := newShop(t)
+	s.eventsWait.Store(true)
+	return s
+}
+
+// deliverFrom brings the events of these modules to their listeners, one module after the other.
+func (s *shop) deliverFrom(modules ...string) {
+	s.t.Helper()
+	if err := s.app.Deliver(context.Background(), modules...); err != nil {
+		s.t.Error(err)
+	}
+}
+
+// hold keeps the waiting events of one type back until release.
+func (s *shop) hold(eventType string) {
+	s.t.Helper()
+	for _, module := range []string{"ordering", "payments", "learning"} {
+		s.exec("UPDATE "+module+".outbox SET next_attempt_at = 'infinity' WHERE published_at IS NULL AND type = $1", eventType)
+	}
+}
+
+func (s *shop) release() {
+	s.t.Helper()
+	for _, module := range []string{"ordering", "payments", "learning"} {
+		s.exec("UPDATE " + module + ".outbox SET next_attempt_at = occurred_at WHERE published_at IS NULL")
+	}
+	s.deliver()
+}
+
+// paid returns an order whose payment was captured, before anybody else heard of it.
+func (s *shop) paid(c *client, courses ...course) (order response, chargeID string) {
+	s.t.Helper()
+	order = buy(c, courses...)
+	pay(c, order, "tok_ok").want(202)
+	s.wait(time.Second)
+	return order, s.charge(order).ID
+}
+
+func TestAPurchaseIsVisibleStepByStep(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, _ := s.paid(ada, python)
+	wantState(ada, order, "pending_payment", "processing")
+	s.deliverFrom("payments")
+	wantState(ada, order, "paid", "captured")
+	ada.get(inLibrary(python)).want(404)
+	// The course is as good as owned, and nothing can be undone in between.
+	ada.do("PUT", inCart(python.ID), nil).wantProblem(409, "already_enrolled")
+	cancel(ada, order).wantProblem(409, "order_already_paid")
+	askRefund(ada, order).wantProblem(409, "refund_not_allowed")
+	s.deliverFrom("ordering")
+	wantState(ada, order, "paid", "captured")
+	ada.get(inLibrary(python)).want(200)
+	s.deliverFrom("learning")
+	wantState(ada, order, "completed", "captured")
+}
+
+func TestAnImpossibleDeliveryIsUndoneStepByStep(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, _ := s.paid(ada, python)
+	s.setStatus(python, "withdrawn")
+	s.deliverFrom("payments", "ordering")
+	wantState(ada, order, "paid", "captured")
+	s.deliverFrom("learning")
+	wantState(ada, order, "refund_pending", "captured")
+	s.deliverFrom("ordering")
+	s.work()
+	s.wait(time.Second)
+	wantState(ada, order, "refund_pending", "captured")
+	s.deliverFrom("payments")
+	wantState(ada, order, "refunded", "refunded")
+	ada.get(inLibrary(python)).want(404)
+	equal(t, s.sales(python), 0)
+}
+
+func TestEveryEventMayArriveTwice(t *testing.T) {
+	s := newShop(t)
+	ada, bob := s.signedIn("ada", "learner"), s.signedIn("bob", "learner")
+	python := s.addCourse(course{})
+	kept, returned := s.own(ada, python), s.own(bob, python)
+	askRefund(bob, returned).want(202)
+	s.work()
+	s.wait(time.Second)
+	for range 2 {
+		wantState(ada, kept, "completed", "captured")
+		wantState(bob, returned, "refunded", "refunded")
+		equal(t, s.sales(python), 1)
+		equal(t, s.count("SELECT sales FROM recommendations.courses WHERE id = $1", python.ID), 1)
+		for _, module := range []string{"catalog", "ordering", "payments", "learning"} {
+			s.exec("UPDATE " + module + ".outbox SET published_at = NULL, next_attempt_at = occurred_at")
+		}
+		s.deliver()
+		s.work()
+	}
+}
+
+func TestARefundMayOvertakeTheDelivery(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, chargeID := s.paid(ada, python)
+	s.deliverFrom("payments")
+	// The provider takes the payment back by itself. Learning hears of it before it hears of the order.
+	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
+	s.deliverFrom("payments")
+	wantState(ada, order, "paid", "refunded")
+	s.deliver()
+	wantState(ada, order, "refunded", "refunded")
+	ada.get(inLibrary(python)).want(404)
+	equal(t, s.sales(python), 0)
+	fillCart(ada, python) // it can be bought again
+}
+
+func TestARefundMayOvertakeItsCapture(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, chargeID := s.paid(ada, python)
+	s.hold("PaymentCaptured")
+	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
+	s.deliver()
+	wantState(ada, order, "pending_payment", "refunded")
+	s.release()
+	wantState(ada, order, "pending_payment", "refunded")
+	ada.get(inLibrary(python)).want(404)
+
+	pay(ada, order, "tok_ok").want(202)
+	s.wait(time.Second)
+	s.deliver()
+	wantState(ada, order, "completed", "captured")
+}
+
+// The capture of a payment that is refunded already arrives while the learner pays again. The
+// random runs found this one: the order waited for ever for a refund that was long done.
+func TestALateCaptureOfARefundedPaymentStillEnds(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, chargeID := s.paid(ada, python)
+	s.hold("PaymentCaptured")
+	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
+	s.deliver()
+	pay(ada, order, "tok_ok").want(202)
+	s.release()
+	for range 3 { // the second payment comes in, and goes back
+		s.wait(time.Second)
+		s.work()
+	}
+	wantState(ada, order, "refunded", "refunded")
+	equal(t, s.charge(order).Status, "refunded")
+	fillCart(ada, python)
+}
+
+func TestARevocationMayOvertakeItsGrant(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, chargeID := s.paid(ada, python)
+	s.deliverFrom("payments", "ordering")
+	s.hold("EnrolmentGranted")
+	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
+	s.deliver()
+	wantState(ada, order, "refunded", "refunded")
+	s.release()
+	s.clock.advance(time.Minute) // a count below 0 was refused and is tried again
+	s.deliver()
+	wantState(ada, order, "refunded", "refunded")
+	equal(t, s.sales(python), 0)
+	equal(t, s.count("SELECT sales FROM recommendations.courses WHERE id = $1", python.ID), 0)
+}
+
+func TestARefundAndADeliveryAtTheSameMomentLeaveNoAccess(t *testing.T) {
+	s := newSlowShop(t)
+	python := s.addCourse(course{})
+	const learners = 10
+	var orders []response
+	var clients []*client
+	for number := range learners {
+		c := s.signedIn(string(rune('a'+number)), "learner")
+		order := buy(c, python)
+		pay(c, order, "tok_slow").want(202)
+		chargeID := s.charge(order).ID
+		s.webhook(event(chargeID, "charge.captured", 2*number)).want(204)
+		s.deliverFrom("payments")
+		s.webhook(event(chargeID, "charge.refunded", 2*number+1)).want(204)
+		clients, orders = append(clients, c), append(orders, order)
+	}
+	parallel(8, func(number int) int {
+		if number%2 == 0 {
+			s.deliverFrom("payments")
+		} else {
+			s.deliverFrom("ordering")
+		}
+		return 0
+	})
+	s.deliver()
+	s.clock.advance(time.Minute)
+	s.deliver()
+	for i, c := range clients {
+		wantState(c, orders[i], "refunded", "refunded")
+	}
+	equal(t, s.count("SELECT count(*) FROM enrolments WHERE status = 'active'"), 0)
+	equal(t, s.sales(python), 0)
+}
+
+// The process dies after the order was reserved and before payments heard of it.
+func TestAnAttemptThatNeverReachedPaymentsEnds(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	s.exec(`UPDATE orders SET payment_id = gen_random_uuid(), payment_status = 'processing', payment_started_at = $1`, s.clock.Now())
+	s.work()
+	wantState(ada, order, "pending_payment", "processing") // it may still be on its way
+	s.clock.advance(61 * time.Second)
+	s.work()
+	wantState(ada, order, "pending_payment", "failed")
+	pay(ada, order, "tok_ok").want(202)
+	s.wait(time.Second)
+	wantState(ada, order, "completed", "captured")
+}
+
+func TestALongPaymentIsNotTakenForLost(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	s.providerAnswers(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	pay(ada, order, "tok_ok").want(202)
+	s.clock.advance(90 * time.Second)
+	if err := errors.Join(s.app.Ordering.EndLostAttempts(context.Background())); err != nil {
+		t.Error(err)
+	}
+	wantState(ada, order, "pending_payment", "processing")
+}

@@ -7,6 +7,9 @@ RETURNING *;
 -- Every change of a payment takes this lock first, so changes of one payment take turns.
 SELECT * FROM payments.payments WHERE id = $1 FOR NO KEY UPDATE;
 
+-- name: Known :many
+SELECT id FROM payments.payments WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
 -- name: PaymentOfCharge :one
 SELECT * FROM payments.payments WHERE provider_ref = $1;
 

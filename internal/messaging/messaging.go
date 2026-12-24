@@ -36,7 +36,6 @@ type Bus struct {
 	now         func() time.Time
 	log         *slog.Logger
 	subscribers map[string][]subscriber // by the type of the event
-	inTx        map[string][]subscriber // of the checkout, which still shares one transaction
 }
 
 type subscriber struct {
@@ -46,7 +45,7 @@ type subscriber struct {
 }
 
 func NewBus(now func() time.Time, log *slog.Logger) *Bus {
-	return &Bus{now: now, log: log, subscribers: map[string][]subscriber{}, inTx: map[string][]subscriber{}}
+	return &Bus{now: now, log: log, subscribers: map[string][]subscriber{}}
 }
 
 // Subscription tells which module listens to a type of event, and which fields it reads.
@@ -59,11 +58,9 @@ type Subscription struct {
 // Subscriptions lists all listeners, for the comparison with the schemas.
 func (b *Bus) Subscriptions() []Subscription {
 	var all []Subscription
-	for _, subscribers := range []map[string][]subscriber{b.subscribers, b.inTx} {
-		for eventType, listeners := range subscribers {
-			for _, listener := range listeners {
-				all = append(all, Subscription{eventType, listener.module.Name, listener.data})
-			}
+	for eventType, listeners := range b.subscribers {
+		for _, listener := range listeners {
+			all = append(all, Subscription{eventType, listener.module.Name, listener.data})
 		}
 	}
 	return all
@@ -117,16 +114,7 @@ func (m *Module) InSnapshot(ctx context.Context, read func(tx pgx.Tx) error) err
 // Subscribe makes a module listen to one type of event. handle changes data with the
 // transaction it gets, so that the change and the note that the event was handled belong together.
 func Subscribe[D any](m *Module, eventType string, handle func(ctx context.Context, tx *Tx, data D) error) {
-	m.bus.subscribers[eventType] = append(m.bus.subscribers[eventType], newSubscriber(m, handle))
-}
-
-// SubscribeInTx makes a module part of the transaction that publishes the event.
-func SubscribeInTx[D any](m *Module, eventType string, handle func(ctx context.Context, tx *Tx, data D) error) {
-	m.bus.inTx[eventType] = append(m.bus.inTx[eventType], newSubscriber(m, handle))
-}
-
-func newSubscriber[D any](m *Module, handle func(ctx context.Context, tx *Tx, data D) error) subscriber {
-	return subscriber{
+	m.bus.subscribers[eventType] = append(m.bus.subscribers[eventType], subscriber{
 		module: m,
 		data:   reflect.TypeFor[D](),
 		handle: func(ctx context.Context, tx *Tx, event Event) error {
@@ -136,7 +124,7 @@ func newSubscriber[D any](m *Module, handle func(ctx context.Context, tx *Tx, da
 			}
 			return handle(ctx, tx, data)
 		},
-	}
+	})
 }
 
 // Publish writes an event into the outbox. It leaves when the transaction commits, and it never
@@ -166,21 +154,7 @@ func (tx *Tx) Publish(ctx context.Context, data Data) error {
 		return fmt.Errorf("outbox: %w", err)
 	}
 	tx.published = true
-	for _, subscriber := range tx.module.bus.inTx[eventType] {
-		if err := tx.become(ctx, subscriber.module); err != nil {
-			return err
-		}
-		if err := subscriber.handle(ctx, &Tx{Tx: tx.Tx, module: subscriber.module}, event); err != nil {
-			return fmt.Errorf("%s in %s: %w", eventType, subscriber.module.Name, err)
-		}
-	}
-	return tx.become(ctx, tx.module)
-}
-
-// become takes the role of a module until the transaction ends or somebody else takes it.
-func (tx *Tx) become(ctx context.Context, module *Module) error {
-	_, err := tx.Exec(ctx, "SET LOCAL ROLE market_"+module.Name)
-	return err
+	return nil
 }
 
 // NewID returns a UUIDv7. These ids sort by the time they were made.

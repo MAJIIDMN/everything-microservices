@@ -186,7 +186,8 @@ func TestAWebhookMayOvertakeTheAnswerOfTheProvider(t *testing.T) {
 		s.fakepay.Handler().ServeHTTP(w, r)
 		s.wait(time.Second) // the answer above is still in the buffer
 	})
-	equal(t, pay(ada, order, "tok_ok").want(202).at("status"), any("completed"))
+	pay(ada, order, "tok_ok").want(202)
+	wantState(ada, order, "completed", "captured")
 }
 
 func TestALearnerWhoLeavesDoesNotBreakThePayment(t *testing.T) {

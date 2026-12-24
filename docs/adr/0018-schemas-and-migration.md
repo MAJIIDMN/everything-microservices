@@ -35,7 +35,7 @@ The import rule stops Go code from using another module. SQL can still join any 
 
 ## Consequences
 
-- No foreign key crosses a schema. An order can name a course that does not exist, if the code allows it. `market audit` will look for that.
+- No foreign key crosses a schema. An order can name a course that does not exist, if the code allows it. `market audit` looks for that.
 - The user of the application needs the right to create schemas and roles for the migration, and may take the six roles afterwards.
 - Roles belong to the PostgreSQL server. Two shops on one server share them, but each database grants its own rights.
 - Both stages at once are not supported. Stage 1 would not see events, and stage 2 would not get those of stage 1.

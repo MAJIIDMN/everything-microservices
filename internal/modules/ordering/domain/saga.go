@@ -23,12 +23,12 @@ import (
 // Every step locks the order first and looks at its status, because events can be late.
 
 func (s *Service) listen() {
-	messaging.SubscribeInTx(s.module, "PaymentCaptured", s.paymentCaptured)
-	messaging.SubscribeInTx(s.module, "PaymentFailed", s.paymentFailed)
-	messaging.SubscribeInTx(s.module, "PaymentRefunded", s.paymentRefunded)
-	messaging.SubscribeInTx(s.module, "EnrolmentGranted", s.enrolmentGranted)
-	messaging.SubscribeInTx(s.module, "EnrolmentRejected", s.enrolmentRejected)
-	messaging.SubscribeInTx(s.module, "EnrolmentRevoked", s.enrolmentRevoked)
+	messaging.Subscribe(s.module, "PaymentCaptured", s.paymentCaptured)
+	messaging.Subscribe(s.module, "PaymentFailed", s.paymentFailed)
+	messaging.Subscribe(s.module, "PaymentRefunded", s.paymentRefunded)
+	messaging.Subscribe(s.module, "EnrolmentGranted", s.enrolmentGranted)
+	messaging.Subscribe(s.module, "EnrolmentRejected", s.enrolmentRejected)
+	messaging.Subscribe(s.module, "EnrolmentRevoked", s.enrolmentRevoked)
 }
 
 // These hold the fields that ordering reads.
@@ -53,6 +53,10 @@ func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e payme
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil {
 		return err
+	}
+	isLatest := order.PaymentID != nil && *order.PaymentID == e.PaymentID
+	if isLatest && order.PaymentStatus != nil && *order.PaymentStatus == "refunded" {
+		return nil // the refund was faster than this event, so nothing is paid
 	}
 	if order.Status != "pending_payment" {
 		// It expired while the payment was running. Nobody waits for the courses any more.

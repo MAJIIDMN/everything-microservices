@@ -23,6 +23,9 @@ func (s *Service) orderPaid(ctx context.Context, tx *messaging.Tx, e orderPaid) 
 	if err := q.LockLearner(ctx, e.UserID); err != nil {
 		return err
 	}
+	if err := q.LockPayment(ctx, e.PaymentID); err != nil {
+		return err
+	}
 	reason, err := s.whyNot(ctx, q, e)
 	if err != nil {
 		return err
@@ -40,6 +43,13 @@ func (s *Service) orderPaid(ctx context.Context, tx *messaging.Tx, e orderPaid) 
 
 // whyNot returns the reason why an order cannot be delivered, or "".
 func (s *Service) whyNot(ctx context.Context, q *store.Queries, e orderPaid) (string, error) {
+	refunded, err := q.IsRefunded(ctx, e.PaymentID)
+	if err != nil {
+		return "", err
+	}
+	if refunded {
+		return "payment_refunded", nil
+	}
 	courses, err := s.catalog.Courses(ctx, e.CourseIDs)
 	if err != nil {
 		return "", err
@@ -60,12 +70,19 @@ type paymentRefunded struct {
 	PaymentID uuid.UUID `json:"payment_id"`
 }
 
-// paymentRefunded takes back what this payment has bought. The refund of a payment that bought
-// nothing, such as an earlier attempt for the same order, changes nothing.
+// paymentRefunded takes back what this payment has bought. When it has bought nothing, it may be
+// an earlier attempt for an order, or the order has not arrived yet. A note stops that order.
 func (s *Service) paymentRefunded(ctx context.Context, tx *messaging.Tx, e paymentRefunded) error {
-	revoked, err := s.queries.WithTx(tx).RevokeEnrolments(ctx, e.PaymentID)
-	if err != nil || len(revoked) == 0 {
+	q := s.queries.WithTx(tx)
+	if err := q.LockPayment(ctx, e.PaymentID); err != nil {
 		return err
+	}
+	revoked, err := q.RevokeEnrolments(ctx, e.PaymentID)
+	if err != nil {
+		return err
+	}
+	if len(revoked) == 0 {
+		return q.NoteRefund(ctx, e.PaymentID)
 	}
 	news := public.EnrolmentRevoked{UserID: revoked[0].UserID, OrderID: revoked[0].OrderID}
 	for _, enrolment := range revoked {

@@ -59,6 +59,7 @@ jobs:
           enable-cache: false # it only runs Schemathesis
       - run: make test-pg
       - run: make test-upgrade
+      - run: make test-faults
       - run: make fuzz
   e2e:
     runs-on: ubuntu-latest

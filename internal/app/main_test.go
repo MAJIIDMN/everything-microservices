@@ -18,7 +18,7 @@ import (
 
 // databases holds the URLs of the databases that no test uses right now. That is how many tests
 // run at the same time. Without a PostgreSQL there are none.
-var databases = make(chan string, 4)
+var databases = make(chan string, 8)
 
 func TestMain(m *testing.M) {
 	os.Exit(run(m))

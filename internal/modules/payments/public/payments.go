@@ -23,6 +23,8 @@ type Payments interface {
 	// Start asks the provider for the money. Without an error the payment is processing, and an
 	// event tells the result.
 	Start(ctx context.Context, payment Start) error
+	// Known returns those of the payments that exist, in any state.
+	Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }
 
 // Start describes a payment. Ordering chooses its id, so that it knows the payment before it

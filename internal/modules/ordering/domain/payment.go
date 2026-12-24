@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,23 +17,24 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
 )
 
-const refundPeriod = 14 * 24 * time.Hour
+const (
+	refundPeriod = 14 * 24 * time.Hour
+	startTimeout = 10 * time.Second // of the call to payments
+	lostAfter    = time.Minute      // much longer than that call can take
+)
 
 // Pay starts a payment. Its result comes later, as an event.
 //
 // Two modules cannot share a transaction. The order is reserved for the attempt first, so that
 // nobody cancels it or pays it twice in the meantime. Then payments is called.
-//
-// shortcut: when the process dies between the two, the order says "processing" for a payment
-// that does not exist, until it expires. Ask payments about old attempts once the call leaves
-// the process and can get lost.
+// When the process dies between the two, EndLostAttempts cleans up.
 func (s *Service) Pay(ctx context.Context, userID, orderID uuid.UUID, token string) (Order, error) {
 	start, err := s.reserve(ctx, userID, orderID)
 	if err != nil {
 		return Order{}, err
 	}
 	// The attempt is stored now, so it is carried through even when the learner leaves.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
 
 	start.Token = token
@@ -94,9 +96,39 @@ func (s *Service) reserve(ctx context.Context, userID, orderID uuid.UUID) (payme
 			return err
 		}
 		start.AmountMinor, start.Currency = order.TotalMinor, order.Currency
-		return q.StartAttempt(ctx, store.StartAttemptParams{ID: order.ID, PaymentID: start.PaymentID})
+		return q.StartAttempt(ctx, store.StartAttemptParams{ID: order.ID, PaymentID: start.PaymentID, Now: s.module.Now()})
 	})
 	return start, err
+}
+
+// EndLostAttempts looks for attempts that payments has never heard of, so that the learner can
+// try again.
+func (s *Service) EndLostAttempts(ctx context.Context) error {
+	attempts, err := s.queries.OldAttempts(ctx, s.module.Now().Add(-lostAfter))
+	if err != nil || len(attempts) == 0 {
+		return err
+	}
+	ids := make([]uuid.UUID, len(attempts))
+	for i, attempt := range attempts {
+		ids[i] = attempt.PaymentID
+	}
+	known, err := s.payments.Known(ctx, ids)
+	if err != nil {
+		return err
+	}
+	code := "not_started"
+	for _, attempt := range attempts {
+		if slices.Contains(known, attempt.PaymentID) {
+			continue
+		}
+		err := s.inTx(ctx, func(_ *messaging.Tx, q *store.Queries) error {
+			return s.endAttempt(ctx, q, attempt.ID, attempt.PaymentID, &code)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func isProcessing(order store.Order) bool {

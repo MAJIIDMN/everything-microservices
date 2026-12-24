@@ -18,7 +18,7 @@ func (e EnrolmentGranted) About() (string, string) {
 type EnrolmentRejected struct {
 	UserID  uuid.UUID `json:"user_id"`
 	OrderID uuid.UUID `json:"order_id"`
-	Reason  string    `json:"reason"` // course_unavailable or already_enrolled
+	Reason  string    `json:"reason"` // course_unavailable, already_enrolled or payment_refunded
 }
 
 func (e EnrolmentRejected) About() (string, string) {

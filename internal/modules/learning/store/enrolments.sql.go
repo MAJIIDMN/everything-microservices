@@ -39,6 +39,17 @@ func (q *Queries) Enrol(ctx context.Context, arg EnrolParams) error {
 	return err
 }
 
+const isRefunded = `-- name: IsRefunded :one
+SELECT EXISTS (SELECT FROM learning.refunded_payments WHERE payment_id = $1)
+`
+
+func (q *Queries) IsRefunded(ctx context.Context, paymentID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isRefunded, paymentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const lockLearner = `-- name: LockLearner :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
 `
@@ -46,6 +57,25 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
 // Two paid orders of one learner take turns, so the second one sees what the first one granted.
 func (q *Queries) LockLearner(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockLearner, userID)
+	return err
+}
+
+const lockPayment = `-- name: LockPayment :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
+`
+
+// The order that a payment paid and the refund of that payment take turns.
+func (q *Queries) LockPayment(ctx context.Context, paymentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockPayment, paymentID)
+	return err
+}
+
+const noteRefund = `-- name: NoteRefund :exec
+INSERT INTO learning.refunded_payments (payment_id) VALUES ($1) ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) NoteRefund(ctx context.Context, paymentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, noteRefund, paymentID)
 	return err
 }
 

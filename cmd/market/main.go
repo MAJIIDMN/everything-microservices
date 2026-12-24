@@ -3,6 +3,7 @@
 //	market          serve
 //	market migrate  bring the database up to date
 //	market migrate expand  only what can run while the stage before still serves
+//	market audit    compare what the modules know about orders, payments and courses
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/app"
+	"github.com/MAJIIDMN/everything-microservices/internal/audit"
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
@@ -52,6 +54,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return database.Migrate(ctx, cfg.DatabaseURL)
 	case "migrate expand":
 		return database.Expand(ctx, cfg.DatabaseURL)
+	case "audit":
+		report, err := audit.Run(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		fmt.Print(report)
+		return report.Err()
 	default:
 		return fmt.Errorf("unknown arguments %q", args)
 	}

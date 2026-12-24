@@ -88,6 +88,17 @@ func (p *Provider) Handler() http.Handler {
 	return mux
 }
 
+// Charges returns a copy of all charges, for tests that count the money.
+func (p *Provider) Charges() []Charge {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	charges := make([]Charge, len(p.charges))
+	for i, charge := range p.charges {
+		charges[i] = *charge
+	}
+	return charges
+}
+
 func (p *Provider) create(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Charge

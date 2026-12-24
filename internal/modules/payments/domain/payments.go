@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -48,6 +49,10 @@ func (s *Service) Start(ctx context.Context, start public.Start) error {
 		s.options.Log.ErrorContext(ctx, "charge not stored", "payment", payment.ID, logging.Error(err))
 	}
 	return nil
+}
+
+func (s *Service) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	return s.queries.Known(ctx, ids)
 }
 
 func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, error) {
@@ -183,8 +188,7 @@ func (s *Service) apply(ctx context.Context, tx *messaging.Tx, q *store.Queries,
 		// money is back, because a later attempt may have paid the order.
 		return q.RequestRefund(ctx, store.RequestRefundParams{ID: payment.ID, Now: s.module.Now()})
 	case "processing to refunded", "failed to refunded", "captured to refunded":
-		news = public.PaymentRefunded{PaymentID: payment.ID, OrderID: payment.OrderID,
-			AmountMinor: payment.AmountMinor, Currency: payment.Currency}
+		news = refunded(payment)
 	default:
 		return nil
 	}
@@ -194,6 +198,11 @@ func (s *Service) apply(ctx context.Context, tx *messaging.Tx, q *store.Queries,
 		return err
 	}
 	return tx.Publish(ctx, news)
+}
+
+func refunded(payment store.Payment) public.PaymentRefunded {
+	return public.PaymentRefunded{PaymentID: payment.ID, OrderID: payment.OrderID,
+		AmountMinor: payment.AmountMinor, Currency: payment.Currency}
 }
 
 // Settle sends the refunds, and asks about payments that the provider did not report. It

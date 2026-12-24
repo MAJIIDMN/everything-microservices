@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> Stage 1, the monolith, works and stays at the tag `stage-1-monolith`. `main` is on its way to stage 2: the code is split into modules, each has its own database schema, and events travel through an outbox. The rest of stage 2, and stage 3, are plans in the [design](docs/DESIGN.md).
+> Stage 1, the monolith, works and stays at the tag `stage-1-monolith`. `main` is on its way to stage 2: the code is split into modules, each has its own database schema, and a purchase runs on events. Stage 3 is a plan in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">

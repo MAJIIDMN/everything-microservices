@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules, their schemas and the outbox exist, the checkout still shares one transaction. Stage 3 is a plan.
+Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 works on `main`. Stage 3 is a plan.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -39,7 +39,7 @@ Versions are pinned by the worker after checking the current releases.
 | identity | users, refresh tokens, login attempts | | | |
 | catalog | courses, lessons, categories, rating and sales of a course | `Courses(ids)`, `LessonIDs(courses)`, `Lessons(course)` | `CoursePublished`, `CourseUpdated` | `ReviewPosted`, `EnrolmentGranted`, `EnrolmentRevoked` |
 | ordering | carts, orders, order lines | | `OrderPlaced`, `OrderPaid`, `OrderCancelled`, `RefundRequested` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded`, `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked` |
-| payments | payments, provider events | `Start(payment)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested` |
+| payments | payments, provider events | `Start(payment)`, `Known(payments)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested` |
 | learning | enrolments, progress, reviews | | `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked`, `ReviewPosted` | `OrderPaid`, `PaymentRefunded` |
 | recommendations | a copy of the public courses, and who bought what | | | `CoursePublished`, `CourseUpdated`, `ReviewPosted`, `EnrolmentGranted`, `EnrolmentRevoked` |
 
@@ -150,12 +150,20 @@ flowchart LR
 | `internal/messaging` | Transactions of a module, the outbox, the inbox, and the relay between them |
 | `internal/httpapi` | What all routes share: reading and checking requests, errors, who is calling |
 | `internal/database` | Connection pools and all migrations |
+| `internal/audit` | `market audit`: compares what the modules know about the same purchase |
 | `internal/arch` | The import rule between the modules, as a test |
 | `tests/upgrade` | Moves a shop from the real stage 1 to stage 2 under traffic |
 
 `auth`, `config`, `logging`, `money`, `page`, `problem`, `worker`, `web` and `testdb` are small packages next to them. The payment provider's client moved to `modules/payments/provider`.
 
-Each module that publishes has an `outbox`, and each that listens an `inbox`, see [ADR 0006](adr/0006-outbox-and-inbox.md). The relay runs in the application process and wakes up at each commit, see [ADR 0019](adr/0019-relay.md). The events of the checkout are still delivered in the transaction that publishes them.
+Each module that publishes has an `outbox`, and each that listens an `inbox`, see [ADR 0006](adr/0006-outbox-and-inbox.md). The relay runs in the application process and wakes up at each commit, see [ADR 0019](adr/0019-relay.md).
+
+Known limits of stage 2, next to those of stage 1:
+
+- After a payment has failed or was captured, nobody asks the provider about it again. If the provider then takes or returns the money by itself and all six reports get lost, the shop does not notice, and neither does `market audit`. Stage 1 has the same limit.
+- Sent events and the notes in the inboxes are never deleted.
+- Both stages cannot serve at the same time. The switch needs a restart.
+- After a crash, the events that were on their way wait for up to 30 seconds.
 
 ### Stage 3: microservices
 
@@ -206,6 +214,10 @@ sequenceDiagram
 | Enrolment is impossible (course withdrawn) | `EnrolmentRejected`, then `RefundRequested`, then order `refunded` |
 | Webhook is lost | Reconciliation asks the provider about payments `processing` for more than 2 minutes |
 | Event is delivered twice | The inbox table drops the second one |
+| Refund arrives before the order that it belongs to | `EnrolmentRejected` with `payment_refunded`, then order `refunded` |
+| Process dies between ordering and payments | The attempt ends as `failed` after a minute, and the learner may try again |
+
+[ADR 0009](adr/0009-checkout-choreography.md) explains the rules behind this table.
 
 ### Order states
 
@@ -238,6 +250,7 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 | `payments.provider_events` | provider_event_id, type, payload, received_at | primary key stops duplicates |
 | `learning.enrolments` | user_id, course_id, order_id, payment_id, status, granted_at | (user_id, course_id) unique |
 | `learning.progress` | user_id, lesson_id, completed_at | primary key on both ids |
+| `learning.refunded_payments` | payment_id | refunds that arrived before their order |
 | `learning.reviews` | id, user_id, course_id, rating, body, created_at | one per learner and course, rating 1 to 5 |
 | `recommendations.courses` | id and all that a list shows, status, version, sales | local copy, filled by events. Older versions are ignored |
 | `recommendations.purchases` | order_id, course_id, user_id, revoked | who bought what. Pairs are counted when somebody asks |
@@ -270,7 +283,7 @@ On the broker of stage 3 the subject will be `market.<module>.<EventName>.v1`, a
 | `PaymentCaptured`, `PaymentRefunded` | payment_id, order_id, amount_minor, currency |
 | `PaymentFailed` | payment_id, order_id, failure_code |
 | `EnrolmentGranted`, `EnrolmentRevoked` | user_id, order_id, course_ids |
-| `EnrolmentRejected` | user_id, order_id, reason (`course_unavailable`, `already_enrolled`) |
+| `EnrolmentRejected` | user_id, order_id, reason (`course_unavailable`, `already_enrolled`, `payment_refunded`) |
 | `ReviewPosted` | course_id, rating_avg, rating_count |
 
 Rules:
@@ -352,7 +365,8 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - `GET /healthz`: the process runs. `GET /readyz`: database and broker answer.
 - Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
 - Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
-- `docs/RUNBOOK.md` covers: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
+- `market audit`: compares orders, payments, enrolments and copies. Run it after a crash or a migration.
+- `docs/RUNBOOK.md`, with stage 3, will cover: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
 
 ## 13. Testing
 
@@ -366,6 +380,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
+| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, and let two relays compete |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |

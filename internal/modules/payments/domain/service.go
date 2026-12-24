@@ -28,7 +28,7 @@ type Service struct {
 
 func New(module *messaging.Module, options Options) *Service {
 	s := &Service{module: module, queries: store.New(module.DB), options: options}
-	messaging.SubscribeInTx(module, "RefundRequested", s.refundRequested)
+	messaging.Subscribe(module, "RefundRequested", s.refundRequested)
 	return s
 }
 
@@ -40,12 +40,20 @@ type refundRequested struct {
 	PaymentID uuid.UUID `json:"payment_id"`
 }
 
-// refundRequested lets the worker send the money back. Money that is back already stays there.
+// refundRequested lets the worker send the money back. Every request gets an answer, also when the
+// money is back already, because ordering waits for it.
 func (s *Service) refundRequested(ctx context.Context, tx *messaging.Tx, e refundRequested) error {
 	q := s.queries.WithTx(tx)
 	payment, err := q.LockPayment(ctx, e.PaymentID)
-	if err != nil || payment.Status != "captured" {
+	if err != nil {
 		return err
+	}
+	switch payment.Status {
+	case "captured":
+	case "refunded":
+		return tx.Publish(ctx, refunded(payment))
+	default:
+		return nil
 	}
 	return q.RequestRefund(ctx, store.RequestRefundParams{ID: payment.ID, Now: s.module.Now()})
 }

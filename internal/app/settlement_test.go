@@ -15,7 +15,7 @@ import (
 func (s *shop) work() {
 	s.t.Helper()
 	ctx := context.Background()
-	if err := errors.Join(s.app.Ordering.ExpireOrders(ctx), s.app.Payments.Settle(ctx), s.app.Identity.DeleteExpired(ctx)); err != nil {
+	if err := errors.Join(s.app.Ordering.ExpireOrders(ctx), s.app.Ordering.EndLostAttempts(ctx), s.app.Payments.Settle(ctx), s.app.Identity.DeleteExpired(ctx)); err != nil {
 		s.t.Error(err)
 	}
 	s.deliver()

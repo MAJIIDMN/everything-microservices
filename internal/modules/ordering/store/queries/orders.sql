@@ -57,8 +57,15 @@ SELECT * FROM ordering.orders WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
 SELECT * FROM ordering.orders WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: StartAttempt :exec
-UPDATE ordering.orders SET payment_id = sqlc.arg(payment_id)::uuid, payment_status = 'processing', payment_failure_code = NULL
+UPDATE ordering.orders SET payment_id = sqlc.arg(payment_id)::uuid, payment_status = 'processing', payment_failure_code = NULL,
+    payment_started_at = sqlc.arg(now)::timestamptz
 WHERE id = sqlc.arg(id);
+
+-- name: OldAttempts :many
+SELECT id, payment_id::uuid AS payment_id FROM ordering.orders
+WHERE payment_status = 'processing' AND payment_started_at <= sqlc.arg(before)::timestamptz
+ORDER BY payment_started_at
+LIMIT 100;
 
 -- name: MarkPaid :exec
 UPDATE ordering.orders

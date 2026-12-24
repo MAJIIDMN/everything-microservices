@@ -25,6 +25,7 @@ type Order struct {
 	PaymentID          *uuid.UUID
 	PaymentStatus      *string
 	PaymentFailureCode *string
+	PaymentStartedAt   *time.Time
 }
 
 type OrderLine struct {

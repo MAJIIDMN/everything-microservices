@@ -2,6 +2,16 @@
 -- Two paid orders of one learner take turns, so the second one sees what the first one granted.
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(user_id)::uuid::text, 0));
 
+-- name: LockPayment :exec
+-- The order that a payment paid and the refund of that payment take turns.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(payment_id)::uuid::text, 0));
+
+-- name: IsRefunded :one
+SELECT EXISTS (SELECT FROM learning.refunded_payments WHERE payment_id = $1);
+
+-- name: NoteRefund :exec
+INSERT INTO learning.refunded_payments (payment_id) VALUES ($1) ON CONFLICT DO NOTHING;
+
 -- name: OwnsAny :one
 SELECT EXISTS (
     SELECT FROM learning.enrolments

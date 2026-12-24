@@ -98,6 +98,7 @@ func TestStage1BecomesStage2WhileItServes(t *testing.T) {
 	early.await(refunded, "refunded")
 	u.awaitEvents()
 	stop()
+	u.run(u.new, u.url, "audit")
 
 	for table, want := range keys {
 		var missing int

@@ -116,6 +116,30 @@ func (q *Queries) EventsOfCharge(ctx context.Context, chargeID string) ([][]byte
 	return items, nil
 }
 
+const known = `-- name: Known :many
+SELECT id FROM payments.payments WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, known, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPayment = `-- name: LockPayment :one
 SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments.payments WHERE id = $1 FOR NO KEY UPDATE
 `
