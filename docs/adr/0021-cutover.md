@@ -48,6 +48,7 @@ The way back is the same table with the places swapped. A command does not remem
 ## Consequences
 
 - The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
+- Payments stands still while both sides compute a checksum of all rows, so the time grows with the table. With 200,000 payments it is longer than the 5 seconds, and learners are asked to try again. After 30 seconds the command gives up and the old place goes on. A shop with a million payments has to compare ranges of keys, or only what changed since the first copy.
 - A command that died loses no report for good. The provider reports each change six times within 31 seconds, and the worker finds what was missed once payments works again, see [ADR 0022](0022-rechecks.md). Until then nobody can pay.
 - The command holds one checksum per row in memory. That is fine for some million payments.
 - The old place keeps its rows as they were. They are overwritten when payments comes back. When the old code goes, a migration has to drop them.
