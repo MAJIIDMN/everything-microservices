@@ -42,13 +42,13 @@ func TestOnePurchaseIsOneTrace(t *testing.T) {
 				}
 				s.fakepay.Handler().ServeHTTP(w, r)
 			})
-			ada := s.signedIn("ada", "learner")
-			order := buy(ada, s.addCourse(course{Title: "Secret hobby"}))
+			learner := s.signedIn("judith", "learner") // an id cannot spell this name, as it can "ada"
+			order := buy(learner, s.addCourse(course{Title: "Secret hobby"}))
 			traceID := strings.ReplaceAll(uuid.NewString(), "-", "")
-			ada.do("POST", orderURL(order)+"/payment?note=private", map[string]any{"payment_token": "tok_ok"},
+			learner.do("POST", orderURL(order)+"/payment?note=private", map[string]any{"payment_token": "tok_ok"},
 				"traceparent", "00-"+traceID+"-00000000000000aa-01").want(202)
 			s.wait(time.Second) // the report of the provider comes in a request without this trace
-			wantState(ada, order, "completed", "captured")
+			wantState(learner, order, "completed", "captured")
 
 			ids, parents := map[trace.SpanID]bool{}, map[trace.SpanID]string{}
 			var names []string
@@ -71,7 +71,7 @@ func TestOnePurchaseIsOneTrace(t *testing.T) {
 					}
 				}
 				said := fmt.Sprint(span.Name(), span.Attributes(), span.Status(), span.Events())
-				for _, private := range []string{"ada", "example.com", "tok_ok", "private", "Secret", ada.token} {
+				for _, private := range []string{"judith", "example.com", "tok_ok", "private", "Secret", learner.token} {
 					if strings.Contains(said, private) {
 						t.Errorf("the span %s tells %q: %s", span.Name(), private, said)
 					}
