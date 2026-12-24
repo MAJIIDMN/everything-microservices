@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        targets: [test-pg fuzz, test-service, test-faults FAULT_RUNS=100, test-faults FAULT_RUNS=101, test-upgrade]
+        targets: [test-pg, fuzz, test-service, test-faults FAULT_RUNS=100, test-faults FAULT_RUNS=101, test-upgrade]
     name: ${{ matrix.targets }}
     runs-on: ubuntu-latest
     timeout-minutes: 8

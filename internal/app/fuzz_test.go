@@ -17,7 +17,7 @@ import (
 // its dependencies as they were when this version was chosen.
 var schemathesis = []string{"uvx", "--exclude-newer", "2026-12-23", "schemathesis@4.36.5", "run", "../../contracts/openapi.yaml",
 	"--checks", "not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance",
-	"--phases", "coverage,fuzzing", "--max-examples", "20", "--workers", "4"}
+	"--phases", "coverage,fuzzing,stateful", "--max-examples", "20", "--workers", "4"}
 
 func TestGeneratedRequestsGetAnswersFromTheContract(t *testing.T) {
 	if os.Getenv("MARKET_FUZZ") == "" {
