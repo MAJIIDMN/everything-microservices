@@ -3,10 +3,15 @@ package stage3
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
 )
 
 // person is somebody with an account who talks to the gateway.
@@ -90,6 +95,22 @@ func within(t *testing.T, limit time.Duration, what string, step func()) {
 	}
 }
 
+// report sends a signed report about a charge that nobody knows, as the provider would.
+func report(t *testing.T, base string) (status int) {
+	t.Helper()
+	settings, err := os.ReadFile(os.Getenv("COMPOSE_ENV_FILES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, secret, _ := strings.Cut(string(settings), "\nWEBHOOK_SECRET=")
+	secret, _, _ = strings.Cut(secret, "\n")
+	body := `{"id": "evt_nobody", "type": "charge.captured", "charge_id": "ch_nobody", "created_at": "2027-01-05T10:15:30Z"}`
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	status, _ = ask(t, "POST", base+"/v1/payments/webhook", body,
+		"X-Provider-Timestamp", now, "X-Provider-Signature", fakepay.Sign(secret, now, []byte(body)))
+	return status
+}
+
 // Payments is away: stopped, and then hanging, which is worse because it still takes connections.
 // Everything else goes on, and nothing gets lost.
 func TestAnOutageOfPaymentsStaysThere(t *testing.T) {
@@ -119,19 +140,16 @@ func TestAnOutageOfPaymentsStaysThere(t *testing.T) {
 	if got := learner.state(during); got != "pending_payment failed" {
 		t.Errorf("the order that nobody could pay is %s", got)
 	}
-	// The gateway needs a moment to notice its new route. Until then the core answers, and it refuses
-	// this unsigned report with 422.
-	for started := time.Now(); ; time.Sleep(100 * time.Millisecond) {
-		status, _ := ask(t, "POST", base+"/v1/payments/webhook", "{}")
-		if status >= 500 {
-			break
-		}
-		if time.Since(started) > 10*time.Second {
-			t.Fatalf("a webhook without payments answers %d, so the provider would not send it again", status)
-		}
+	// Before the gateway has noticed its new route the core answers, and later nobody does. A report
+	// has to be refused in both cases, or the provider would not send it again.
+	if status := report(t, base); status < 500 {
+		t.Errorf("a webhook without payments answers %d, so the provider would not send it again", status)
 	}
 
 	compose(t, "up", "--detach", "--wait", "--no-deps", "payments")
+	if status := report(t, base); status != 204 { // so the ones before were refused for the outage only
+		t.Errorf("a webhook answers %d", status)
+	}
 	learner.want(202, "POST", during+"/payment", card)
 	learner.sees(before, "completed captured")
 	learner.sees(during, "completed captured")

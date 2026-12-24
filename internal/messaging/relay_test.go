@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -231,12 +232,9 @@ func TestAnEventDeliveredTwiceIsHandledOnce(t *testing.T) {
 
 func TestAListenerThatFailsIsAskedAgainAlone(t *testing.T) {
 	p := newWorld(t).process()
-	p.bus.Retry = 300 * time.Millisecond // on a busy computer too, the others come before the third try
 	failing, fine := 0, 0
-	var behind []string
 	p.listen("learning", func(ctx context.Context, tx *messaging.Tx, data noted) error {
 		if data.Text != "news" {
-			behind = append(behind, data.Text)
 			return nil
 		}
 		failing++
@@ -246,9 +244,6 @@ func TestAListenerThatFailsIsAskedAgainAlone(t *testing.T) {
 		}
 		if failing < 3 {
 			return errors.New("not yet")
-		}
-		if len(behind) != 2 {
-			t.Errorf("the events behind it had to wait: %v", behind)
 		}
 		return nil
 	})
@@ -262,6 +257,35 @@ func TestAListenerThatFailsIsAskedAgainAlone(t *testing.T) {
 	p.deliver()
 	if failing != 3 || fine != 3 {
 		t.Errorf("%d tries, and %d events for the other listener", failing, fine)
+	}
+}
+
+// The failing event does not come again during this test. So those behind it can only arrive when
+// they do not wait for it, however slow the computer is.
+func TestAFailingEventHoldsUpNobody(t *testing.T) {
+	p := newWorld(t).process()
+	p.bus.Retry = time.Hour
+	var got []string
+	learning := p.listen("learning", func(_ context.Context, _ *messaging.Tx, data noted) error {
+		got = append(got, data.Text)
+		if data.Text == "news" {
+			return errors.New("never")
+		}
+		return nil
+	})
+	for _, text := range []string{"news", "behind it", "and another one"} {
+		p.publish(text)
+		if _, err := p.sender.Send(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		if _, err := learning.Listen(t.Context(), 10*time.Second); err != nil {
+			t.Error(err)
+		}
+	}
+	if want := []string{"news", "behind it", "and another one"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -434,9 +458,10 @@ func TestABrokerThatIsAwayDelaysEventsOnly(t *testing.T) {
 		handled.Add(1)
 		return nil
 	})
-	p.run()
+	stop := p.run()
 	p.publish("before")
-	w.eventually("the first event", func() bool { return handled.Load() == 1 })
+	unsent := func() int { return p.count("SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL") }
+	w.eventually("the first event", func() bool { return handled.Load() == 1 && unsent() == 0 })
 
 	proxy.Cut()
 	started := time.Now()
@@ -447,16 +472,16 @@ func TestABrokerThatIsAwayDelaysEventsOnly(t *testing.T) {
 		t.Errorf("20 transactions took %s", took)
 	}
 	time.Sleep(1500 * time.Millisecond) // the relays look at least once
-	if waiting := p.count("SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL"); waiting != 20 {
+	if waiting := unsent(); waiting != 20 {
 		t.Errorf("%d events wait, want 20", waiting)
 	}
 
 	proxy.Restore()
 	w.eventually("the events", func() bool { return handled.Load() == 21 })
-	// A listener can be faster than the relay, which still has to note that the last event is sent.
-	w.eventually("the outbox", func() bool {
-		return p.count("SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL") == 0
-	})
+	stop() // which lets the relays finish. A listener can be faster than the note that an event is sent
+	if waiting := unsent(); waiting != 0 {
+		t.Errorf("%d events still wait", waiting)
+	}
 }
 
 // The broker is killed while events are on their way: some in the outbox, some stored at the
