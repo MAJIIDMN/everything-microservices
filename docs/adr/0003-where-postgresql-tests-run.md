@@ -8,7 +8,7 @@ The behaviour that matters here (locks, unique indexes, `SKIP LOCKED`) exists on
 
 ## Decision
 
-Tests that need PostgreSQL skip themselves when `MARKET_TEST_DATABASE_URL` is not set. `make test-pg` sets it. `make db-up` starts a throwaway `postgres:17-alpine` container on 127.0.0.1:18433 with its data in memory. CI uses a service container on the same port. The tests of each package create their own database, run the migrations and drop it afterwards.
+Tests that need PostgreSQL skip themselves when `MARKET_TEST_DATABASE_URL` is not set. `make test-pg` sets it. `make db-up` starts a throwaway `postgres:17-alpine` container on 127.0.0.1:18433 with its data in memory. CI uses a service container on the same port. The tests of each package create their own databases, run the migrations and drop them afterwards. The API tests use four, so that four tests run at the same time.
 
 ## Consequences
 

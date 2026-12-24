@@ -14,6 +14,9 @@
 | Lists | Cursor pagination: `limit` (1 to 50, default 20), `next_cursor` or `null`. No total count |
 | Integers | Written without a fraction. `1.0` answers 422 |
 | Text | A NUL character answers 422, PostgreSQL cannot store it |
+| Size | A request body has up to 64 KiB, a course up to 32 MiB. A larger one answers 422 with the code `too_large` |
+| Ids | The usual form of a UUID, 36 characters |
+| Emails | ASCII letters, and a domain with a dot. The answer shows them in lower case |
 | `duration_s` | Up to 2147483647. A higher value answers 422 |
 | Tracing | The backend returns `X-Request-Id`. The frontend shows it on error screens |
 
@@ -122,4 +125,4 @@ In the library, a course the learner does not own answers 404, not 403. Only `cr
 
 - Adding an optional response field or a new endpoint is allowed. Removing, renaming or tightening is not.
 - A change edits `contracts/openapi.yaml` first, then the backend and the generated frontend types in the same commit.
-- CI compares the OpenAPI document each stage serves with the file. A difference fails the build.
+- Each stage serves the file at `/openapi.yaml`. CI checks the answers of the code against it. A difference fails the build.

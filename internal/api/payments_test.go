@@ -129,20 +129,21 @@ func TestTheSecondOfTwoPaymentsForOneCourseIsRefunded(t *testing.T) {
 
 func TestTwoOrdersPaidAtTheSameMomentGrantTheCourseOnce(t *testing.T) {
 	s := newShop(t)
-	ada := s.signedIn("ada", "learner")
 	python, design := s.addCourse(course{}), s.addCourse(course{})
-	// The same two courses in both orders, so the transactions want the same rows.
-	orders := []response{buy(ada, python, design), buy(ada, design, python)}
-	for _, order := range orders {
-		pay(ada, order, "tok_slow").want(202)
+	const learners = 10 // one pair of webhooks alone may miss each other
+	var charges []string
+	for number := range learners {
+		learner := s.signedIn(strconv.Itoa(number), "learner")
+		for _, order := range []response{buy(learner, python, design), buy(learner, design, python)} {
+			pay(learner, order, "tok_slow").want(202)
+			charges = append(charges, s.charge(order).ID)
+		}
 	}
-	statuses := parallel(2, func(n int) int {
-		return s.webhook(event(s.charge(orders[n]).ID, "charge.captured", n)).Code
-	})
-	equal(t, statuses, map[int]int{204: 2})
-	equal(t, s.count("SELECT count(*) FROM orders WHERE status = 'completed'"), 1)
-	equal(t, s.count("SELECT count(*) FROM orders WHERE status = 'refund_pending'"), 1)
-	equal(t, []int{s.sales(python), s.sales(design)}, []int{1, 1})
+	statuses := parallel(len(charges), func(n int) int { return s.webhook(event(charges[n], "charge.captured", n)).Code })
+	equal(t, statuses, map[int]int{204: 2 * learners})
+	equal(t, s.count("SELECT count(*) FROM orders WHERE status = 'completed'"), learners)
+	equal(t, s.count("SELECT count(*) FROM orders WHERE status = 'refund_pending'"), learners)
+	equal(t, []int{s.sales(python), s.sales(design)}, []int{learners, learners})
 }
 
 func TestAnUnreachableProviderKeepsTheOrder(t *testing.T) {

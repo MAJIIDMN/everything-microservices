@@ -1,8 +1,21 @@
 # Design: everything-microservices
 
-Status: the backend of stage 1 is being rebuilt in Go. "Stage 1 as built" in section 3 still describes the Python version, which is on the branch `python-stage-1`. The frontend and stages 2 and 3 are plans.
+Status: the backend of stage 1 works. The frontend and stages 2 and 3 are plans.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
+
+## Problem and goals
+
+Teams split a monolith into services and then find out what it costs. This project makes the same shop three times, behind one HTTP contract, so that the price of each step can be measured and read in the code.
+
+Goals:
+
+- Three working stages with the same contract, frontend and end-to-end tests.
+- A checkout that never charges twice and never keeps money without delivering, in every stage.
+- Measurements of latency, throughput and memory with the same load on each stage.
+- Code that a reader can follow without knowing a framework.
+
+Not goals: real payments, several currencies, free courses, video hosting, a Kubernetes setup, and a product for real customers.
 
 ## 1. Stack
 
@@ -42,18 +55,24 @@ flowchart LR
   F[Fake provider] -->|webhook| A
 ```
 
-Layers (routes, services, repositories), one schema, foreign keys across features, joins where they help, one transaction for "order paid and enrolment granted". A background task in the app expires unpaid orders.
+Layers (HTTP, rules, database), one schema, foreign keys across features, joins where they help, one transaction for "order paid and enrolment granted". A worker in the app expires unpaid orders and settles payments.
 
 #### Stage 1 as built
 
-| Layer | Package | Does |
-|---|---|---|
-| Routes | `market/routes` | Declare the contract, find out who is calling |
-| Services | `market/services` | Hold the rules. Each function opens its own transactions |
-| Repositories | `market/repositories` | Hold the queries |
-| Models, schemas | `market/models.py`, `market/schemas.py` | Tables, and the bodies of requests and responses |
+| Package | Does |
+|---|---|
+| `cmd/market` | Starts the server and the worker, stops both in order |
+| `internal/api` | HTTP: reads and checks requests, finds out who is calling, writes answers |
+| `internal/service` | The rules. Each method is one use case and opens its own transactions |
+| `internal/store` | Connection pool, migrations, SQL in `queries/`, and the Go code that `sqlc` makes from it |
+| `internal/provider` | Client of the payment provider, and the check of its signature |
+| `internal/worker` | Repeats the background jobs |
+| `internal/auth` | Password hashes and tokens |
+| `cmd/fakepay`, `internal/fakepay` | The payment provider for development and tests. It runs as its own process and knows the application only through HTTP |
 
-The worker (`market/worker.py`) runs in a thread of each process. It expires orders, asks the provider about open payments, sends refunds, and deletes old tokens and login attempts. `fakepay` is the provider. It runs as its own process and knows the application only through HTTP.
+`config`, `logging`, `problem` and `testdb` are small packages next to them.
+
+The worker runs in each process and gives every job its own goroutine. Every second it expires orders, and it asks the provider about open payments and sends refunds. Every 10 minutes it deletes old tokens and login attempts. On SIGTERM the process takes no new requests, finishes the open ones and the current round of each job, and stops after 20 seconds at the latest.
 
 All tables live in one schema without the prefixes of section 5. These differ from section 5:
 
@@ -64,9 +83,14 @@ All tables live in one schema without the prefixes of section 5. These differ fr
 - There are no `recommendations` tables. Pairs come from a join over the order lines of completed orders.
 - Lists sort by the id where they can, because a UUIDv7 sorts by creation time.
 
-Locks are taken in this order: order, user, courses. A new code path has to keep it.
+A transaction that pays, delivers or refunds locks the order first and then its courses in the order of their ids. A new code path has to keep this order, or two transactions can wait for each other.
 
-Known limits: an access token stays valid for up to 15 minutes after a logout. The size of a request body is not limited, so the proxy in front has to do it. While the provider hangs, one round of the worker can take up to 100 seconds, and expired orders wait that long for their new status. They cannot be paid in that time.
+Known limits:
+
+- An access token stays valid for up to 15 minutes after a logout.
+- Behind a proxy all clients share one address, so the limits per address count all of them together.
+- The worker settles one payment after the other. While the provider hangs, that is two or three per round.
+- A charge that starts at the provider after the worker asked for it and got "none" stays unknown, and nobody pays it back. The request would have to arrive minutes late.
 
 ### Stage 2: modular monolith
 
@@ -264,6 +288,7 @@ web/                React app
 tests/              e2e/. Unit, database and contract tests sit next to the code
 load/               k6 scripts and result files
 deploy/             compose.stage1.yaml, compose.stage2.yaml, compose.stage3.yaml, traefik/
+examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ```
 
@@ -288,3 +313,22 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
 - Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
 - `docs/RUNBOOK.md` covers: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
+
+## 13. Testing
+
+| Question | How it is tested |
+|---|---|
+| Do the rules hold? | Tests call the API like a client, with a real PostgreSQL and the fake provider over real connections. A clock that the test moves replaces waiting |
+| Do the code and the contract agree? | Every answer in these tests is checked against it, and requests are derived from it, see [ADR 0011](adr/0011-contract-check.md) |
+| Does it survive parallel use? | Tests with parallel calls for orders, payments, webhooks, refunds, reviews and logins. All tests run with the race detector |
+| Does it survive odd input? | Schemathesis in CI |
+| Does it stop cleanly? | A test stops the process during an open request and a round of the worker |
+
+## 14. What changes with more load
+
+Nothing here is measured yet. These are the places to look at first:
+
+- Course search and "bought together" read more rows with every sale. The next step is a table of pairs, as section 5 plans for stage 3.
+- A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
+- One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
+- Password hashes take one processor core each. Logins are the first thing that needs more machines.
