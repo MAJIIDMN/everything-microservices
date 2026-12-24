@@ -33,6 +33,12 @@ jobs:
       - name: Search the history for secrets
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
   pg:
+    # Each line gets a machine of its own, so that a slow suite does not add to the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        targets: [test-pg fuzz, test-faults, test-upgrade]
+    name: ${{ matrix.targets }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     services:
@@ -54,13 +60,11 @@ jobs:
           go-version: 1.26.x # the newest patch, for its security fixes
           check-latest: true
           cache: false # the other job writes the cache, with the tools that this one does not need
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: contains(matrix.targets, 'fuzz')
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # it only runs Schemathesis
-      - run: make test-pg
-      - run: make test-upgrade
-      - run: make test-faults
-      - run: make fuzz
+      - run: make ${{ matrix.targets }}
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 8
