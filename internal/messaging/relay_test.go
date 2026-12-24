@@ -451,10 +451,11 @@ func TestABrokerThatIsAwayDelaysEventsOnly(t *testing.T) {
 	}
 
 	proxy.Restore()
-	w.eventually("the outbox", func() bool { return handled.Load() == 21 })
-	if waiting := p.count("SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL"); waiting != 0 {
-		t.Errorf("%d events still wait", waiting)
-	}
+	w.eventually("the events", func() bool { return handled.Load() == 21 })
+	// A listener can be faster than the relay, which still has to note that the last event is sent.
+	w.eventually("the outbox", func() bool {
+		return p.count("SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL") == 0
+	})
 }
 
 // The broker is killed while events are on their way: some in the outbox, some stored at the
