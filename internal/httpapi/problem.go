@@ -42,6 +42,7 @@ var answers = map[problem.Code]answer{
 	problem.IdempotencyKeyReused: {422, "This key belongs to another request"},
 	problem.RateLimited:          {429, "Too many attempts"},
 	problem.Internal:             {500, "Something went wrong"},
+	problem.PaymentsMoved:        {503, "Payments does not work here right now"},
 	problem.PaymentsUnavailable:  {503, "Payment is not available right now"},
 	problem.ServiceUnavailable:   {503, "Service unavailable"},
 }

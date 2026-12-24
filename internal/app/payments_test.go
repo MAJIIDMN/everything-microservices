@@ -226,7 +226,8 @@ func (s *shop) webhook(event map[string]any) response {
 
 func (s *shop) signedWebhook(body []byte, secret, timestamp string) response {
 	s.t.Helper()
-	return s.guest().do("POST", webhookPath, body,
+	gateway := &client{t: s.t, handler: s.webhooks()}
+	return gateway.do("POST", webhookPath, body,
 		"X-Provider-Timestamp", timestamp, "X-Provider-Signature", fakepay.Sign(secret, timestamp, body))
 }
 

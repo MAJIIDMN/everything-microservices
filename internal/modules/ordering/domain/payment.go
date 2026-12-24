@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/ordering/public"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/ordering/store"
@@ -27,7 +28,10 @@ const (
 //
 // Two modules cannot share a transaction. The order is reserved for the attempt first, so that
 // nobody cancels it or pays it twice in the meantime. Then payments is called.
-// When the process dies between the two, EndLostAttempts cleans up.
+//
+// Payments may be another process, so the call has three results. It started, it did not, or
+// nobody knows, because the answer got lost. In the third case there may be a charge, so the
+// attempt must not count as failed. It stays open until an event or EndLostAttempts tells more.
 func (s *Service) Pay(ctx context.Context, userID, orderID uuid.UUID, token string) (Order, error) {
 	start, err := s.reserve(ctx, userID, orderID)
 	if err != nil {
@@ -38,24 +42,29 @@ func (s *Service) Pay(ctx context.Context, userID, orderID uuid.UUID, token stri
 	defer cancel()
 
 	start.Token = token
-	if err := s.payments.Start(ctx, start); err != nil {
-		code, answer := "not_started", err
-		switch {
-		case errors.Is(err, payments.ErrUnknownToken):
-			code, answer = "unknown_token", problem.Invalid(problem.Field{Field: "payment_token", Code: "unknown"})
-		case errors.Is(err, payments.ErrUnavailable):
-			code, answer = "provider_unavailable", &problem.Error{Code: problem.PaymentsUnavailable, RetryAfter: 30 * time.Second}
-		case errors.Is(err, payments.ErrInProgress):
-			answer = problem.New(problem.PaymentInProgress)
+	err = s.payments.Start(ctx, start)
+	var code string
+	var answer error
+	switch {
+	case errors.Is(err, payments.ErrUnknownToken):
+		code, answer = "unknown_token", problem.Invalid(problem.Field{Field: "payment_token", Code: "unknown"})
+	case errors.Is(err, payments.ErrUnavailable):
+		code, answer = "provider_unavailable", &problem.Error{Code: problem.PaymentsUnavailable, RetryAfter: 30 * time.Second}
+	case errors.Is(err, payments.ErrInProgress):
+		code, answer = "not_started", problem.New(problem.PaymentInProgress)
+	default:
+		if err != nil {
+			s.options.Log.WarnContext(ctx, "nobody knows whether the payment started", "order", orderID, "payment", start.PaymentID, logging.Error(err))
 		}
-		// The learner may try again at once, without waiting for the event. If the payment lives
-		// after all, its capture still counts, and payments refuses a second one next to it.
-		err := s.inTx(ctx, func(_ *messaging.Tx, q *store.Queries) error {
-			return s.endAttempt(ctx, q, orderID, start.PaymentID, &code)
-		})
-		return Order{}, errors.Join(answer, err)
+		// The time for the call may be over. Reading the order has nothing to do with it.
+		return s.Order(context.WithoutCancel(ctx), userID, orderID)
 	}
-	return s.Order(ctx, userID, orderID)
+	s.options.Log.WarnContext(ctx, "payment not started", "order", orderID, "payment", start.PaymentID, logging.Error(err))
+	// It did not start for certain, so the learner may try again at once.
+	err = s.inTx(ctx, func(_ *messaging.Tx, q *store.Queries) error {
+		return s.endAttempt(ctx, q, orderID, start.PaymentID, &code)
+	})
+	return Order{}, errors.Join(answer, err)
 }
 
 // reserve checks that the order can be paid and delivered, and notes the attempt.
@@ -102,7 +111,10 @@ func (s *Service) reserve(ctx context.Context, userID, orderID uuid.UUID) (payme
 }
 
 // EndLostAttempts looks for attempts that payments has never heard of, so that the learner can
-// try again.
+// try again. While payments cannot answer, all attempts stay as they are.
+//
+// It waits for lostAfter first, because a call may still be on its way. A call that arrives even
+// later finds a service token that is too old, so it cannot start what is given up here.
 func (s *Service) EndLostAttempts(ctx context.Context) error {
 	attempts, err := s.queries.OldAttempts(ctx, s.module.Now().Add(-lostAfter))
 	if err != nil || len(attempts) == 0 {

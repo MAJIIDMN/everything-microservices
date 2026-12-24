@@ -14,10 +14,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Random purchases while things break: the provider, the webhooks, the broker, and any write of an
-// event.
+// Random purchases while things break: the provider, the webhooks, the broker, the payments service
+// and its answers, and any write of an event. In every second run payments works in its service.
 // When everything works again, no money and no course may be in the wrong place.
 //
 // Each run has a number of its own, and a failure prints it. MARKET_FAULT_SEED repeats that run,
@@ -49,6 +50,7 @@ type trouble struct {
 	fault  atomic.Int32 // of the provider, for the current step
 	works  bool         // everything does
 	alone  bool         // the broker is away
+	called atomic.Int32 // what happens to calls to the payments service, for the current step
 }
 
 func (x *trouble) chance(percent int) bool { return x.random.IntN(100) < percent }
@@ -57,20 +59,9 @@ func randomRun(t *testing.T, seed uint64) {
 	x := &trouble{shop: newShop(t), random: rand.New(rand.NewPCG(seed, 0))}
 	x.eventsWait.Store(true)
 	x.providerAnswers(x.answer)
-	x.exec(`CREATE SEQUENCE catalog.writes; CREATE TABLE catalog.broken_writes (number bigint);
-		CREATE FUNCTION catalog.break_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-		BEGIN
-			IF EXISTS (SELECT FROM catalog.broken_writes WHERE number = nextval('catalog.writes')) THEN
-				RAISE EXCEPTION 'broken on purpose' USING ERRCODE = 'serialization_failure';
-			END IF;
-			RETURN NEW;
-		END $$`)
-	defer x.exec("DROP FUNCTION catalog.break_write CASCADE; DROP TABLE catalog.broken_writes; DROP SEQUENCE catalog.writes")
-	tables := []string{"catalog.outbox", "ordering.outbox", "payments.outbox", "learning.outbox",
-		"catalog.inbox", "ordering.inbox", "payments.inbox", "learning.inbox", "recommendations.inbox"}
-	for _, table := range tables {
-		x.exec("CREATE TRIGGER break_write BEFORE INSERT OR UPDATE ON " + table + " FOR EACH ROW EXECUTE FUNCTION catalog.break_write()")
-	}
+	x.breakable()
+	x.move(seed%2 == 1 || inService)
+	x.service.answers(x.serviceAnswer)
 
 	courses := []course{x.addCourse(course{}), x.addCourse(course{Price: 900}), x.addCourse(course{Price: 1500})}
 	learners := []*client{x.signedIn("ada", "learner"), x.signedIn("bob", "learner")}
@@ -79,11 +70,12 @@ func randomRun(t *testing.T, seed uint64) {
 	for step := range 60 {
 		x.breakWrites()
 		x.fault.Store(int32(x.random.IntN(20)))
+		x.called.Store(int32(x.random.IntN(20)))
 		number := 0
 		if len(orders) > 0 {
 			number = x.random.IntN(len(orders))
 		}
-		switch action := x.random.IntN(18); {
+		switch action := x.random.IntN(19); {
 		case action < 3 || len(orders) == 0:
 			learner := learners[x.random.IntN(2)]
 			chosen := courses[x.random.IntN(3)]
@@ -119,7 +111,7 @@ func randomRun(t *testing.T, seed uint64) {
 			x.surprise(step)
 		case action == 13:
 			// Some events wait longer, so that others overtake them.
-			x.exec("TRUNCATE catalog.broken_writes")
+			x.everywhere("TRUNCATE faults.broken_writes")
 			for _, module := range []string{"ordering", "payments", "learning"} {
 				x.exec("UPDATE "+module+".outbox SET next_attempt_at = next_attempt_at + $1 * interval '1 second' WHERE published_at IS NULL", x.random.IntN(90))
 			}
@@ -132,13 +124,15 @@ func randomRun(t *testing.T, seed uint64) {
 			}
 		case action == 14 || x.alone && x.chance(30):
 			x.reconnect()
+		case action == 15:
+			x.service.stopped.Store(!x.service.stopped.Load())
 		default:
 			x.background()
 			x.wait(time.Second)
 		}
 		if x.chance(50) {
 			ctx, cancel := context.Background(), func() {}
-			if x.alone { // an answer that got lost would be awaited for seconds
+			if x.alone || x.service.stopped.Load() { // some events would be awaited for seconds
 				ctx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
 			}
 			_ = x.deliverFrom(ctx, []string{"catalog", "ordering", "payments", "learning"}[x.random.IntN(4)])
@@ -148,7 +142,9 @@ func randomRun(t *testing.T, seed uint64) {
 
 	x.works = true
 	x.fault.Store(noFault)
-	x.exec("TRUNCATE catalog.broken_writes")
+	x.called.Store(noFault)
+	x.service.stopped.Store(false)
+	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
 	x.reconnect()
 	report := x.audit()
@@ -177,7 +173,7 @@ func (x *trouble) surprise(step int) {
 	charge := charges[number]
 	// What follows has to be heard. Nobody asks again about a payment that has failed or was
 	// captured, which is a known limit in docs/DESIGN.md.
-	x.exec("TRUNCATE catalog.broken_writes")
+	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
 	if charge.Status == "processing" {
 		x.webhook(event(charge.ID, "charge.failed", step))
@@ -207,9 +203,40 @@ func (x *trouble) renewAll(clients []*client) {
 // background runs the jobs. They may fail, and the next round goes on.
 func (x *trouble) background() {
 	ctx := context.Background()
-	for _, job := range []func(context.Context) error{x.app.Ordering.ExpireOrders, x.app.Ordering.EndLostAttempts, x.app.Payments.Settle} {
+	for _, job := range []func(context.Context) error{x.app.Ordering.ExpireOrders, x.app.Ordering.EndLostAttempts, x.settle} {
 		if err := job(ctx); err != nil && x.works {
 			x.t.Error(err)
+		}
+	}
+}
+
+// Each database counts its writes of events, and fails at the numbers in broken_writes.
+const breakWrite = `CREATE SEQUENCE faults.writes; CREATE TABLE faults.broken_writes (number bigint);
+	CREATE FUNCTION faults.break_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+	BEGIN
+		IF EXISTS (SELECT FROM faults.broken_writes WHERE number = nextval('faults.writes')) THEN
+			RAISE EXCEPTION 'broken on purpose' USING ERRCODE = 'serialization_failure';
+		END IF;
+		RETURN NEW;
+	END $$;
+	DO $$ DECLARE place record;
+	BEGIN
+		FOR place IN SELECT schemaname, tablename FROM pg_tables WHERE tablename IN ('outbox', 'inbox') LOOP
+			EXECUTE format('CREATE TRIGGER break_write BEFORE INSERT OR UPDATE ON %I.%I FOR EACH ROW EXECUTE FUNCTION faults.break_write()',
+				place.schemaname, place.tablename);
+		END LOOP;
+	END $$`
+
+func (x *trouble) breakable() {
+	x.everywhere("CREATE SCHEMA faults; GRANT USAGE ON SCHEMA faults TO PUBLIC; " + breakWrite)
+	x.t.Cleanup(func() { x.everywhere("DROP SCHEMA faults CASCADE") })
+}
+
+func (x *trouble) everywhere(sql string) {
+	x.t.Helper()
+	for _, db := range []*pgxpool.Pool{x.db, x.service.db} {
+		if _, err := db.Exec(context.Background(), sql); err != nil {
+			x.t.Fatal(err)
 		}
 	}
 }
@@ -217,9 +244,9 @@ func (x *trouble) background() {
 // breakWrites lets a few of the next writes of events fail. Their transactions roll back, as if
 // the process had died there.
 func (x *trouble) breakWrites() {
-	x.exec("TRUNCATE catalog.broken_writes")
+	x.everywhere("TRUNCATE faults.broken_writes")
 	for range x.random.IntN(3) {
-		x.exec("INSERT INTO catalog.broken_writes SELECT last_value + $1 FROM catalog.writes", 1+x.random.IntN(8))
+		x.everywhere(fmt.Sprintf("INSERT INTO faults.broken_writes SELECT last_value + %d FROM faults.writes", 1+x.random.IntN(8)))
 	}
 }
 
@@ -241,6 +268,22 @@ func (x *trouble) answer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serviceAnswer is the payments service with faults. The core hears nothing about a call that did
+// not arrive, nor about one that did its work.
+func (x *trouble) serviceAnswer(w http.ResponseWriter, r *http.Request) {
+	switch x.called.Load() {
+	default:
+		x.service.handler.ServeHTTP(w, r)
+	case 0:
+		panic(http.ErrAbortHandler)
+	case 1:
+		w.WriteHeader(http.StatusBadGateway)
+	case 2, 3:
+		x.service.handler.ServeHTTP(discard{}, r)
+		panic(http.ErrAbortHandler)
+	}
+}
+
 // compareWithProvider looks at the real money: it is kept for completed orders only.
 func (x *trouble) compareWithProvider(seed uint64) {
 	kept := 0
@@ -249,7 +292,8 @@ func (x *trouble) compareWithProvider(seed uint64) {
 			continue
 		}
 		kept++
-		if x.count("SELECT count(*) FROM payments JOIN orders ON orders.payment_id = payments.id WHERE payments.id = $1 AND orders.status = 'completed'", charge.Reference) != 1 {
+		if x.count("SELECT count(*) FROM payments WHERE id = $1", charge.Reference) != 1 ||
+			x.count("SELECT count(*) FROM orders WHERE payment_id = $1 AND status = 'completed'", charge.Reference) != 1 {
 			x.t.Errorf("seed %d: the provider keeps money for payment %s", seed, charge.Reference)
 		}
 	}

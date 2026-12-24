@@ -11,11 +11,20 @@ import (
 
 // What happens when nobody watches: expiry, lost webhooks and refunds.
 
+// settle runs the job in both places. The one that payments has left does nothing.
+func (s *shop) settle(ctx context.Context) error {
+	err := s.app.Payments.Settle(ctx)
+	if !s.service.stopped.Load() {
+		err = errors.Join(err, s.service.app.Payments.Settle(ctx))
+	}
+	return err
+}
+
 // work runs one round of the background jobs.
 func (s *shop) work() {
 	s.t.Helper()
 	ctx := context.Background()
-	if err := errors.Join(s.app.Ordering.ExpireOrders(ctx), s.app.Ordering.EndLostAttempts(ctx), s.app.Payments.Settle(ctx), s.app.Identity.DeleteExpired(ctx)); err != nil {
+	if err := errors.Join(s.app.Ordering.ExpireOrders(ctx), s.app.Ordering.EndLostAttempts(ctx), s.settle(ctx), s.app.Identity.DeleteExpired(ctx)); err != nil {
 		s.t.Error(err)
 	}
 	s.deliver()
@@ -117,7 +126,7 @@ func TestAnOutageOfTheProviderDelaysTheSettlement(t *testing.T) {
 
 	s.provider.URL = "http://127.0.0.1:1"
 	s.wait(121 * time.Second)
-	if err := s.app.Payments.Settle(context.Background()); err == nil {
+	if err := s.settle(context.Background()); err == nil {
 		t.Error("nobody hears about the outage")
 	}
 	wantState(ada, order, "pending_payment", "processing")
@@ -326,7 +335,7 @@ func TestAPaymentThatCannotBeSettledDoesNotHoldUpOthers(t *testing.T) {
 	s.exec("UPDATE payments SET provider_ref = NULL")
 	// The charge of the first payment seems to belong to another one.
 	s.exec("UPDATE payments SET provider_ref = $1 WHERE order_id = $2", s.charge(broken).ID, fine.at("id"))
-	if err := s.app.Payments.Settle(context.Background()); err == nil {
+	if err := s.settle(context.Background()); err == nil {
 		t.Error("nobody hears about the broken payment")
 	}
 	s.work()

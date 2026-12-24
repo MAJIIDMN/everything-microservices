@@ -1,6 +1,11 @@
 // Package audit compares what the modules know about the same purchase. No transaction spans
 // them, so only a look at all of them can prove that they agree. It reads every schema, with the
 // rights of the database owner, and changes nothing.
+//
+// Payments may have a database of its own, and two databases have no common moment. So the audit
+// looks at payments, then at the core, and at payments again. What is the same in both looks was
+// the same all the time in between, also when the core was read. An order whose payments differ
+// between the two looks is in motion. It is listed and not judged.
 package audit
 
 import (
@@ -10,12 +15,14 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 )
 
-// Report is what one look at the database found.
+// Report is what the audit found.
 type Report struct {
 	Orders, Payments, Enrolments int
 	Events                       int      // that a listener has not handled yet
@@ -45,7 +52,7 @@ func (r Report) String() string {
 	return text.String()
 }
 
-// The checks share temporary tables, which end with the transaction.
+// The checks share temporary tables, which end with the connection.
 //
 // An order in motion may look wrong for a moment: the money is here and the course is not. So
 // these orders are listed and not judged, and neither are courses with events on their way.
@@ -58,22 +65,26 @@ SET LOCAL jit = off; -- compiling these small queries takes longer than running 
 CREATE TEMPORARY TABLE waiting AS
 	SELECT sent.* FROM (
 		SELECT * FROM catalog.outbox UNION ALL SELECT * FROM ordering.outbox
-		UNION ALL SELECT * FROM payments.outbox UNION ALL SELECT * FROM learning.outbox) AS sent
+		UNION ALL SELECT * FROM audit_outbox UNION ALL SELECT * FROM learning.outbox) AS sent
 	WHERE published_at IS NULL OR EXISTS (SELECT FROM audit_listeners AS listener WHERE listener.type = sent.type
 		AND NOT CASE module
 			WHEN 'catalog' THEN EXISTS (SELECT FROM catalog.inbox WHERE event_id = sent.id)
 			WHEN 'ordering' THEN EXISTS (SELECT FROM ordering.inbox WHERE event_id = sent.id)
-			WHEN 'payments' THEN EXISTS (SELECT FROM payments.inbox WHERE event_id = sent.id)
+			WHEN 'payments' THEN EXISTS (SELECT FROM audit_inbox WHERE event_id = sent.id)
 			WHEN 'learning' THEN EXISTS (SELECT FROM learning.inbox WHERE event_id = sent.id)
 			WHEN 'recommendations' THEN EXISTS (SELECT FROM recommendations.inbox WHERE event_id = sent.id)
 		END);
+
+CREATE TEMPORARY TABLE changed AS
+	(TABLE audit_payments_before EXCEPT TABLE audit_payments) UNION (TABLE audit_payments EXCEPT TABLE audit_payments_before);
 
 CREATE TEMPORARY TABLE moving AS
 	SELECT id, status FROM ordering.orders
 	WHERE status IN ('paid', 'refund_pending')
 		OR payment_status = 'processing'
-		OR EXISTS (SELECT FROM payments.payments WHERE order_id = orders.id
+		OR EXISTS (SELECT FROM audit_payments AS payments WHERE order_id = orders.id
 			AND (status = 'processing' OR refund_requested_at IS NOT NULL AND status <> 'refunded'))
+		OR id IN (SELECT order_id FROM changed)
 		OR 'order:' || id IN (SELECT payload->>'subject' FROM waiting);
 
 CREATE TEMPORARY TABLE settled AS
@@ -88,12 +99,12 @@ CREATE TEMPORARY TABLE quiet_courses AS
 // Each check selects the ids of what is wrong.
 var checks = []struct{ problem, sql string }{
 	{"completed order without its money",
-		`SELECT id FROM settled WHERE status = 'completed' AND NOT EXISTS (SELECT FROM payments.payments
+		`SELECT id FROM settled WHERE status = 'completed' AND NOT EXISTS (SELECT FROM audit_payments AS payments
 			WHERE payments.id = settled.payment_id AND order_id = settled.id AND payments.status = 'captured'
 				AND amount_minor = total_minor AND payments.currency = settled.currency)`},
 	{"money is kept for an order that is not completed",
 		`SELECT id FROM settled WHERE status <> 'completed'
-			AND EXISTS (SELECT FROM payments.payments WHERE order_id = settled.id AND payments.status = 'captured')`},
+			AND EXISTS (SELECT FROM audit_payments AS payments WHERE order_id = settled.id AND payments.status = 'captured')`},
 	{"completed order without all of its courses",
 		`SELECT DISTINCT settled.id FROM settled JOIN ordering.order_lines ON order_id = settled.id
 			LEFT JOIN learning.enrolments ON enrolments.order_id = settled.id AND enrolments.course_id = order_lines.course_id
@@ -104,11 +115,11 @@ var checks = []struct{ problem, sql string }{
 			WHERE enrolments.status = 'active' AND (orders.id IS NULL
 				OR orders.status <> 'completed' AND orders.id NOT IN (SELECT id FROM moving))`},
 	{"order that shows another state of its payment",
-		`SELECT settled.id FROM settled LEFT JOIN payments.payments ON payments.id = settled.payment_id
+		`SELECT settled.id FROM settled LEFT JOIN audit_payments AS payments ON payments.id = settled.payment_id
 			WHERE settled.payment_status IS DISTINCT FROM payments.status
 				AND NOT (settled.payment_status = 'failed' AND payments.id IS NULL)`}, // it never reached payments
 	{"payment of an order that does not exist",
-		`SELECT id FROM payments.payments WHERE order_id NOT IN (SELECT id FROM ordering.orders)`},
+		`SELECT id FROM audit_payments_before WHERE order_id NOT IN (SELECT id FROM ordering.orders)`},
 	{"order whose lines do not add up",
 		`SELECT orders.id FROM ordering.orders LEFT JOIN ordering.order_lines ON order_id = orders.id
 			GROUP BY orders.id HAVING coalesce(sum(price_minor), 0) <> total_minor`},
@@ -128,63 +139,159 @@ var checks = []struct{ problem, sql string }{
 				IS DISTINCT FROM (copy.title, copy.price_minor, copy.status, copy.version, copy.sales, copy.rating_count, copy.rating_avg)`},
 }
 
-// Run looks at one moment of the database, and at the dead letters.
-func Run(ctx context.Context, url string, bus *messaging.Bus) (Report, error) {
-	letters, err := bus.DeadLetters(ctx)
+// Sources says where the data is.
+type Sources struct {
+	DatabaseURL         string // of the core
+	PaymentsDatabaseURL string // of the payments service, "" without one
+	Bus                 *messaging.Bus
+}
+
+// Run looks at the databases and at the dead letters.
+func Run(ctx context.Context, from Sources) (Report, error) {
+	letters, err := from.Bus.DeadLetters(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("dead letters: %w", err)
 	}
-	db, err := database.Open(url, "", 1)
-	if err != nil {
-		return Report{}, err
-	}
-	defer db.Close()
 	var report Report
 	for _, letter := range letters {
 		report.Mismatches = append(report.Mismatches,
 			fmt.Sprintf("dead letter: %s failed on %s %s: %s", letter.Listener, letter.Event.Type, letter.Event.ID, letter.Reason))
 	}
-	// No access mode "read only", because that forbids the temporary tables as well.
-	err = pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "CREATE TEMPORARY TABLE audit_listeners (type text, module text)"); err != nil {
-			return err
-		}
-		for _, s := range bus.Subscriptions() {
-			if _, err := tx.Exec(ctx, "INSERT INTO audit_listeners VALUES ($1, $2)", s.EventType, s.Module); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Conn().PgConn().Exec(ctx, tables).ReadAll(); err != nil {
-			return err
-		}
-		err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ordering.orders), (SELECT count(*) FROM payments.payments),
-			(SELECT count(*) FROM learning.enrolments WHERE status = 'active'), (SELECT count(*) FROM waiting)`).
-			Scan(&report.Orders, &report.Payments, &report.Enrolments, &report.Events)
-		if err != nil {
-			return err
-		}
-		if report.Moving, err = lines(ctx, tx, `SELECT id || ' ' || status FROM moving ORDER BY id`); err != nil {
-			return err
-		}
-		for _, check := range checks {
-			found, err := lines(ctx, tx, "SELECT id::text FROM ("+check.sql+") AS wrong (id) ORDER BY 1")
-			if err != nil {
-				return fmt.Errorf("%s: %w", check.problem, err)
-			}
-			for _, id := range found {
-				report.Mismatches = append(report.Mismatches, check.problem+": "+id)
-			}
-		}
-		return errDone
-	})
-	if !errors.Is(err, errDone) {
+	pool, err := database.Open(from.DatabaseURL, "", 1)
+	if err != nil {
 		return Report{}, err
+	}
+	defer pool.Close()
+	core, err := pool.Acquire(ctx) // the temporary tables belong to one connection
+	if err != nil {
+		return Report{}, err
+	}
+	defer core.Release()
+
+	place, err := placeOfPayments(ctx, core)
+	if err != nil {
+		return Report{}, err
+	}
+	url := from.DatabaseURL
+	if place == "away" {
+		if url = from.PaymentsDatabaseURL; url == "" {
+			return Report{}, errors.New("payments works in its service, so MARKET_PAYMENTS_DATABASE_URL is needed")
+		}
+	}
+	payments, err := database.Open(url, "", 1)
+	if err != nil {
+		return Report{}, err
+	}
+	defer payments.Close()
+
+	if _, err := core.Exec(ctx, "CREATE TEMPORARY TABLE audit_listeners (type text, module text)"); err != nil {
+		return Report{}, err
+	}
+	for _, s := range from.Bus.Subscriptions() {
+		if _, err := core.Exec(ctx, "INSERT INTO audit_listeners VALUES ($1, $2)", s.EventType, s.Module); err != nil {
+			return Report{}, err
+		}
+	}
+	if err := look(ctx, payments, core, "audit_payments_before"); err != nil {
+		return Report{}, err
+	}
+	// The first query of this transaction fixes what it sees of the core.
+	err = pgx.BeginTxFunc(ctx, core, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT FROM ordering.orders LIMIT 1"); err != nil {
+			return err
+		}
+		if err := look(ctx, payments, tx, "audit_payments", "audit_outbox", "audit_inbox"); err != nil {
+			return err
+		}
+		return report.compare(ctx, tx)
+	})
+	if err != nil {
+		return Report{}, err
+	}
+	if now, err := placeOfPayments(ctx, core); err != nil || now != place {
+		return Report{}, errors.Join(err, errMoving)
 	}
 	return report, nil
 }
 
-// errDone rolls the transaction back, and the temporary tables with it.
-var errDone = errors.New("done")
+var errMoving = errors.New("payments is moving between the core and its service, look again afterwards")
+
+func placeOfPayments(ctx context.Context, core querier) (string, error) {
+	var place string
+	if err := core.QueryRow(ctx, "SELECT state FROM payments.ownership").Scan(&place); err != nil {
+		return "", err
+	}
+	if place == "moving" {
+		return "", errMoving
+	}
+	return place, nil
+}
+
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	CopyFrom(ctx context.Context, table pgx.Identifier, columns []string, rows pgx.CopyFromSource) (int64, error)
+}
+
+// What the audit reads of payments.
+var copied = map[string]struct {
+	from    string
+	columns []string
+}{
+	"audit_payments_before": {"payments.payments", []string{"id", "order_id", "amount_minor", "currency", "status", "refund_requested_at"}},
+	"audit_payments":        {"payments.payments", []string{"id", "order_id", "amount_minor", "currency", "status", "refund_requested_at"}},
+	"audit_outbox":          {"payments.outbox", []string{"id", "type", "payload", "occurred_at", "published_at", "attempts", "next_attempt_at"}},
+	"audit_inbox":           {"payments.inbox", []string{"event_id"}},
+}
+
+// look copies tables of payments, as they are at one moment, into temporary tables of the core.
+func look(ctx context.Context, payments *pgxpool.Pool, core querier, tables ...string) error {
+	return pgx.BeginTxFunc(ctx, payments, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		for _, table := range tables {
+			source := copied[table]
+			columns := strings.Join(source.columns, ", ")
+			// The core has the same tables, although they may be empty or old there.
+			if _, err := core.Exec(ctx, "CREATE TEMPORARY TABLE "+table+" AS SELECT "+columns+" FROM "+source.from+" LIMIT 0"); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, "SELECT "+columns+" FROM "+source.from)
+			if err != nil {
+				return err
+			}
+			_, err = core.CopyFrom(ctx, pgx.Identifier{table}, source.columns, rows)
+			rows.Close()
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Report) compare(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Conn().PgConn().Exec(ctx, tables).ReadAll(); err != nil {
+		return err
+	}
+	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ordering.orders), (SELECT count(*) FROM audit_payments),
+		(SELECT count(*) FROM learning.enrolments WHERE status = 'active'), (SELECT count(*) FROM waiting)`).
+		Scan(&r.Orders, &r.Payments, &r.Enrolments, &r.Events)
+	if err != nil {
+		return err
+	}
+	if r.Moving, err = lines(ctx, tx, `SELECT id || ' ' || status FROM moving ORDER BY id`); err != nil {
+		return err
+	}
+	for _, check := range checks {
+		found, err := lines(ctx, tx, "SELECT id::text FROM ("+check.sql+") AS wrong (id) ORDER BY 1")
+		if err != nil {
+			return fmt.Errorf("%s: %w", check.problem, err)
+		}
+		for _, id := range found {
+			r.Mismatches = append(r.Mismatches, check.problem+": "+id)
+		}
+	}
+	return nil
+}
 
 func lines(ctx context.Context, tx pgx.Tx, sql string) ([]string, error) {
 	rows, err := tx.Query(ctx, sql)

@@ -28,6 +28,7 @@ import (
 	paymentsapi "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/api"
 	payments "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/domain"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
+	paymentspublic "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 	recommendationsapi "github.com/MAJIIDMN/everything-microservices/internal/modules/recommendations/api"
 	recommendations "github.com/MAJIIDMN/everything-microservices/internal/modules/recommendations/domain"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
@@ -49,6 +50,8 @@ type Options struct {
 	Provider                *provider.Client
 	WebhookSecret           string        // shared with the provider
 	CheckPaymentsAfter      time.Duration // without a report the provider is asked after this time
+
+	PaymentsService paymentspublic.Payments // for the time after payments has moved, nil without a service
 }
 
 type App struct {
@@ -103,7 +106,7 @@ func New(options Options) (*App, error) {
 		CheckAfter:    options.CheckPaymentsAfter,
 		Log:           options.Log,
 	})
-	a.Ordering = ordering.New(modules["ordering"], a.Catalog, a.Payments, ordering.Options{TimeToPay: options.TimeToPay, Log: options.Log})
+	a.Ordering = ordering.New(modules["ordering"], a.Catalog, paymentsPlace{module: a.Payments, service: options.PaymentsService}, ordering.Options{TimeToPay: options.TimeToPay, Log: options.Log})
 	a.Learning = learning.New(modules["learning"], a.Catalog)
 	a.Recommendations = recommendations.New(modules["recommendations"])
 	return a, nil

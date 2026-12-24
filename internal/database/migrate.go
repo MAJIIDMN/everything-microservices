@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"strings"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations/*.sql payments/*.sql
 var migrations embed.FS
 
 // Any number works, as long as every process uses the same one.
@@ -23,16 +24,21 @@ const migrationLock = 7_201_224
 // list, in the order of their names and each in a transaction of its own. When one fails, those
 // before it stay, and the next call goes on from there.
 func Migrate(ctx context.Context, url string) error {
-	return migrate(ctx, url, func(string) bool { return true })
+	return migrate(ctx, url, "migrations", func(string) bool { return true })
+}
+
+// MigratePayments does the same for the database of the payments service.
+func MigratePayments(ctx context.Context, url string) error {
+	return migrate(ctx, url, "payments", func(string) bool { return true })
 }
 
 // Expand leaves out the files that end with ".contract.sql". They remove what the stage before
 // still needs, so they run after it has stopped. All others run while it serves.
 func Expand(ctx context.Context, url string) error {
-	return migrate(ctx, url, func(file string) bool { return !strings.HasSuffix(file, ".contract.sql") })
+	return migrate(ctx, url, "migrations", func(file string) bool { return !strings.HasSuffix(file, ".contract.sql") })
 }
 
-func migrate(ctx context.Context, url string, wanted func(file string) bool) error {
+func migrate(ctx context.Context, url, directory string, wanted func(file string) bool) error {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return err
@@ -46,7 +52,7 @@ func migrate(ctx context.Context, url string, wanted func(file string) bool) err
 	if _, err := conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY)"); err != nil {
 		return err
 	}
-	files, err := fs.Glob(migrations, "migrations/*.sql") // sorted by name
+	files, err := fs.Glob(migrations, directory+"/*.sql") // sorted by name
 	if err != nil {
 		return err
 	}
@@ -92,7 +98,7 @@ func runFile(ctx context.Context, conn *pgx.Conn, file string) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, "INSERT INTO public.schema_migrations VALUES ($1) ON CONFLICT DO NOTHING",
-			strings.TrimPrefix(file, "migrations/"))
+			path.Base(file))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err // without an error the file ran before
 		}

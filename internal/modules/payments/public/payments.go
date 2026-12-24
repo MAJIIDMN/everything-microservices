@@ -12,16 +12,21 @@ import (
 var (
 	// ErrUnknownToken means that the provider refused the token. Nothing was charged.
 	ErrUnknownToken = errors.New("the payment provider does not know this token")
-	// ErrUnavailable means that the provider was not reached. Nothing was charged.
-	ErrUnavailable = errors.New("the payment provider is not available")
+	// ErrUnavailable means that payments or the provider was not reached. Nothing was charged.
+	ErrUnavailable = errors.New("payments is not available")
 	// ErrInProgress means that the order has another payment that is open or captured.
 	ErrInProgress = errors.New("the order has an active payment")
+	// ErrNoAnswer means that nobody knows whether the payment started. Ask with Known later.
+	ErrNoAnswer = errors.New("no clear answer from payments")
+	// ErrMoved means that payments does not work in this place, or not right now. Nothing happened,
+	// and the other place may answer.
+	ErrMoved = errors.New("payments has moved")
 )
 
 // Payments answers ordering.
 type Payments interface {
 	// Start asks the provider for the money. Without an error the payment is processing, and an
-	// event tells the result.
+	// event tells the result. After any error that is not listed above the payment may exist.
 	Start(ctx context.Context, payment Start) error
 	// Known returns those of the payments that exist, in any state.
 	Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)

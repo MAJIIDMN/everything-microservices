@@ -1,0 +1,150 @@
+openapi: 3.1.0
+info:
+  title: Payments service, internal
+  version: 1.0.0
+  description: >-
+    What the payments service answers the core. It is not reachable from outside, and it may change
+    together with its one caller, internal/modules/payments/client. The public contract is
+    openapi.yaml. The service also answers /v1/payments/webhook, /healthz and /readyz from there.
+security:
+- service: []
+paths:
+  /internal/v1/payments:
+    post:
+      operationId: startPayment
+      summary: Ask the provider for the money
+      description: >-
+        The caller chooses the id, so it can ask for the payment after a lost answer. The result
+        comes later, as the event PaymentCaptured or PaymentFailed. After any answer that is not
+        listed here, and after none, the payment may exist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                payment_id:
+                  type: string
+                  format: uuid
+                order_id:
+                  type: string
+                  format: uuid
+                amount_minor:
+                  type: integer
+                  minimum: 1
+                currency:
+                  type: string
+                  enum: [USD]
+                token:
+                  type: string
+                  description: The card token as the learner sent it
+              required: [payment_id, order_id, amount_minor, currency, token]
+              additionalProperties: false
+      responses:
+        '202':
+          description: The payment is processing
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: payment_in_progress. The order has a payment that is open or captured
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: validation_failed. The code unknown on the field token means that the provider refused it
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: >-
+            payments_unavailable: the provider was not reached, and there is no charge.
+            payments_moved: payments does not work in this service right now, and nothing happened.
+            service_unavailable: nobody knows
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /internal/v1/payments/known:
+    post:
+      operationId: knownPayments
+      summary: Which of these payments exist, in any state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                payment_ids:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+              required: [payment_ids]
+              additionalProperties: false
+      responses:
+        '200':
+          description: Those that exist
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment_ids:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                required: [payment_ids]
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    service:
+      type: http
+      scheme: bearer
+      description: >-
+        A JWT that the core signs for each call, HS256, valid for 30 seconds, with the issuer core
+        and the audience payments. A token of a learner is refused.
+  responses:
+    Problem:
+      description: The code says what is wrong
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+            required: [field, code]
+      required: [type, title, status, code, request_id]

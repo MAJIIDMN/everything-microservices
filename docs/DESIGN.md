@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker already.
+Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker, and payments can run as a service of its own.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -184,6 +184,22 @@ flowchart LR
 
 Payments goes first: it has the clearest boundary and the strictest failure rules. Recommendations goes second: it only reads events and may fail without hurting a sale.
 
+#### Stage 3 as built so far
+
+| Package | Does |
+|---|---|
+| `cmd/payments`, `internal/app/paymentsapp` | The payments service: the module `payments` with its own database, and no other module |
+| `internal/modules/payments/client` | How the core calls it. Ordering sees the same interface as before |
+| `internal/modules/payments/api/internal.go` | What the service answers the core, with the contract `contracts/payments-internal.yaml` |
+| `internal/app/payments_place.go` | Picks the module or the service for each call, by the owner that the database names |
+| `internal/database/payments` | The migrations of the service |
+| `internal/serve` | Starts and stops a program. The core and the service share it |
+| `internal/contracttest` | Compares answers with a contract, for the tests of both |
+
+The module payments exists in both programs until the core gives it up for good. Exactly one of them owns the rows, and a trigger refuses the writes of the other, see [ADR 0007](adr/0007-payments-leaves-first.md).
+
+`market audit` reads two databases, which have no common moment. It looks at payments, then at the core, and at payments again. An order whose payments differ between the two looks is listed as moving and not judged.
+
 ## 4. Checkout as a saga
 
 ```mermaid
@@ -216,6 +232,7 @@ sequenceDiagram
 | Event is delivered twice | The inbox table drops the second one |
 | Refund arrives before the order that it belongs to | `EnrolmentRejected` with `payment_refunded`, then order `refunded` |
 | Process dies between ordering and payments | The attempt ends as `failed` after a minute, and the learner may try again |
+| The answer of payments gets lost | The payment may exist, so the attempt stays open until an event tells the result, or until payments says that it never heard of it |
 
 [ADR 0009](adr/0009-checkout-choreography.md) explains the rules behind this table.
 
@@ -325,7 +342,7 @@ Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentR
 | Reading other people's orders | Ownership check in the query. A foreign id answers 404 |
 | Price tampering | The client never sends a price |
 | Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
-| Service called directly | Services are not published outside the Compose network. Core calls payments with a signed service token |
+| Service called directly | Services are not published outside the Compose network. Core calls payments with a signed token that is valid for 30 seconds and for payments only |
 | Script injection in course text | Markdown is rendered without raw HTML and images. The policy allows scripts and styles from the same origin only, and nothing inline |
 | Other sites that send or frame requests | `SameSite=Strict` cookie, the access token in a header, `frame-ancestors 'none'` |
 | Secrets in git | `.env.example` only, gitleaks in CI |
@@ -333,8 +350,8 @@ Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentR
 ## 10. Repository layout
 
 ```text
-contracts/          openapi.yaml, events/*.json
-cmd/                one main package per program: market, fakepay, later payments, recommendations
+contracts/          openapi.yaml, payments-internal.yaml, events/*.json
+cmd/                one main package per program: market, payments, fakepay, later recommendations
 internal/           modules/<name>/{api,public,domain,store}, app/ puts them together, small shared packages
 scripts/            starts a stage for the end-to-end tests
 tools/              go.mod that pins the development tools
@@ -382,8 +399,9 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
-| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker and the database, each with an audit |
+| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
+| Does payments work as a service? | The same tests run a second time with payments in its own process, database and broker connection. Others lose the question or the answer of a call, and the service runs alone in a test without any core |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |

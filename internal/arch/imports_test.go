@@ -66,3 +66,30 @@ func TestTheRule(t *testing.T) {
 		}
 	}
 }
+
+// The payments service is built without the other modules, also without those that somebody else
+// imports for it.
+func TestThePaymentsServiceKnowsNoOtherModule(t *testing.T) {
+	imports, err := Imports("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	var visit func(path string)
+	visit = func(path string) {
+		if seen[path] || !strings.HasPrefix(path, root) {
+			return
+		}
+		seen[path] = true
+		if module, _ := split(path); module != "" && module != "payments" || path == root+"internal/app" {
+			t.Errorf("the payments service contains %s", strings.TrimPrefix(path, root))
+		}
+		for _, next := range imports[path] {
+			visit(next)
+		}
+	}
+	visit(root + "cmd/payments")
+	if !seen[root+"internal/modules/payments/domain"] {
+		t.Error("the walk did not reach the module payments")
+	}
+}

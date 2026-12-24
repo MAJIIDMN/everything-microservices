@@ -215,16 +215,44 @@ func (in *Input) Integer(name string, smallest, largest int64) int64 {
 	return number
 }
 
-// OptionalID takes an id. It returns nil when there is none, but null is a mistake.
-func (in *Input) OptionalID(name string) *uuid.UUID {
-	if _, ok := in.values[name]; !ok {
-		return nil
-	}
+// ID takes an id.
+func (in *Input) ID(name string) uuid.UUID {
 	text, ok := in.string(name, 0, NoLimit)
 	id, err := ParseID(text)
 	if ok && err != nil {
 		in.mistake(name, "invalid_format")
 	}
+	return id
+}
+
+// IDs takes a list of ids.
+func (in *Input) IDs(name string, longest int) []uuid.UUID {
+	value, ok := in.take(name)
+	if !ok {
+		return nil
+	}
+	var texts []string
+	if json.Unmarshal(value, &texts) != nil || texts == nil || len(texts) > longest {
+		in.mistake(name, "invalid_format")
+		return nil
+	}
+	ids := make([]uuid.UUID, len(texts))
+	for i, text := range texts {
+		id, err := ParseID(text)
+		if err != nil {
+			in.mistake(fmt.Sprintf("%s.%d", name, i), "invalid_format")
+		}
+		ids[i] = id
+	}
+	return ids
+}
+
+// OptionalID takes an id. It returns nil when there is none, but null is a mistake.
+func (in *Input) OptionalID(name string) *uuid.UUID {
+	if _, ok := in.values[name]; !ok {
+		return nil
+	}
+	id := in.ID(name)
 	return &id
 }
 

@@ -24,7 +24,7 @@ Events can be late, repeated or in another order. These rules keep the result ri
 - A capture that arrives after its own refund changes nothing.
 - Payments answers every `RefundRequested`, also when the money is back already. Otherwise ordering could wait for ever.
 - A delivered order becomes `refunded` when learning has taken the courses back, not when the money is back. So nobody sees `refunded` next to an open course.
-- Ordering asks once a minute whether payments knows an old attempt. If the process died between the two modules, the attempt ends and the learner can try again.
+- Ordering asks once a minute whether payments knows an old attempt. If the process died between the two modules, the attempt ends and the learner can try again. While payments cannot answer, the attempt stays open, see [ADR 0007](0007-payments-leaves-first.md).
 
 **`market audit` compares the modules.** No transaction proves any more that they agree. The command reads all schemas at one moment and looks for money without a course, a course without money, and copies that differ. It lists orders that still move and does not judge them. A mismatch ends it with exit code 1.
 

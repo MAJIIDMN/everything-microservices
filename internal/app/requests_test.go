@@ -44,7 +44,7 @@ func TestEveryRequestIsCheckedAsTheContractSays(t *testing.T) {
 	c := offlineClient(t)
 	c.token = token
 
-	for _, name := range slices.Sorted(maps.Keys(served.operations)) {
+	for _, name := range slices.Sorted(maps.Keys(served.Operations)) {
 		method, path, _ := strings.Cut(name, " ")
 		operation := document["paths"].(map[string]any)[path].(map[string]any)[strings.ToLower(method)].(map[string]any)
 		t.Run(operation["operationId"].(string), func(t *testing.T) {

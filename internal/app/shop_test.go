@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -53,13 +54,15 @@ func (c *clock) advance(d time.Duration) {
 // shop is the whole application for one test, with an empty database.
 type shop struct {
 	t       *testing.T
-	url     string
+	urls    databasePair
 	broker  *testnats.Proxy
 	stream  string        // at the broker
 	db      *pgxpool.Pool // of the test, it sees everything
 	clock   *clock
 	app     *app.App
 	handler http.Handler
+
+	service service // of payments. It waits until payments has moved there
 
 	fakepay  *fakepay.Provider
 	provider *provider.Client // how the application reaches fakepay
@@ -70,27 +73,35 @@ type shop struct {
 
 func newShop(t *testing.T) *shop {
 	t.Helper()
-	s := &shop{t: t, url: takeDatabase(t), clock: &clock{}}
-	s.db = openPool(t, s.url, 4)
+	s := &shop{t: t, urls: takeDatabase(t), clock: &clock{}}
+	s.db = openPool(t, s.urls.core, 4)
+	s.service.db = openPool(t, s.urls.payments, 4)
 	s.broker = testnats.NewProxy(t, testnats.URL(t))
 	s.stream = testnats.Name(t, testnats.URL(t))
-	s.exec(`DO $$ BEGIN
-		EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
-			WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories'));
-	END $$`)
+	for _, db := range []*pgxpool.Pool{s.db, s.service.db} {
+		_, err := db.Exec(context.Background(), `DO $$ BEGIN
+			EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
+				WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories', 'ownership'));
+		END $$`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Both sides talk over real connections. The provider only works while the test waits.
 	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.webhooksWork.Load() {
+		if !s.webhooksWork.Load() || s.isMoved() && s.service.stopped.Load() {
 			w.WriteHeader(500)
 			return
 		}
-		s.handler.ServeHTTP(w, r)
+		s.webhooks().ServeHTTP(w, r)
 	}))
 	s.webhooksWork.Store(true)
 	t.Cleanup(webhooks.Close)
 	s.fakepay = fakepay.New(webhooks.URL+webhookPath, webhookSecret, s.clock.Now)
 	s.provider = provider.New("")
 	s.providerAnswers(s.fakepay.Handler().ServeHTTP)
+	s.service.start(s)
+	s.move(inService)
 	s.start(app.Options{RegistrationsPerAddress: 20})
 	t.Cleanup(s.checkEvents)
 	return s
@@ -102,7 +113,7 @@ func (s *shop) deliver() {
 	s.t.Helper()
 	for sent := 1; sent > 0; {
 		var err error
-		if sent, err = testnats.Deliver(context.Background(), s.app.Publishers, s.app.Listeners); err != nil {
+		if sent, err = testnats.Deliver(context.Background(), s.publishers(), s.listeners()); err != nil {
 			s.t.Error(err)
 			return
 		}
@@ -112,12 +123,24 @@ func (s *shop) deliver() {
 // deliverFrom brings the events of these modules to their listeners, one module after the other.
 func (s *shop) deliverFrom(ctx context.Context, names ...string) error {
 	for _, name := range names {
-		i := slices.IndexFunc(s.app.Publishers, func(m *messaging.Module) bool { return m.Name == name })
-		if _, err := testnats.Deliver(ctx, s.app.Publishers[i:i+1], s.app.Listeners); err != nil {
+		from := slices.DeleteFunc(s.publishers(), func(m *messaging.Module) bool { return m.Name != name })
+		if _, err := testnats.Deliver(ctx, from, s.listeners()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Both places of payments take part. The one that payments has left does nothing.
+func (s *shop) publishers() []*messaging.Module { return s.andService(s.app.Publishers) }
+
+func (s *shop) listeners() []*messaging.Module { return s.andService(s.app.Listeners) }
+
+func (s *shop) andService(modules []*messaging.Module) []*messaging.Module {
+	if s.service.stopped.Load() {
+		return slices.Clone(modules)
+	}
+	return append(slices.Clone(modules), s.service.app.Module)
 }
 
 // replay sends the dead letters again, as `market events replay` does.
@@ -153,7 +176,7 @@ func (s *shop) wait(d time.Duration) {
 func (s *shop) charge(order response) fakepay.Charge {
 	s.t.Helper()
 	var paymentID string
-	err := s.db.QueryRow(context.Background(), "SELECT id FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1",
+	err := s.dbOf("payments").QueryRow(context.Background(), "SELECT id FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1",
 		order.at("id")).Scan(&paymentID)
 	if err != nil {
 		s.t.Fatal(err)
@@ -171,7 +194,7 @@ func (s *shop) charge(order response) fakepay.Charge {
 func (s *shop) count(sql string, args ...any) int {
 	s.t.Helper()
 	var number int
-	if err := s.db.QueryRow(context.Background(), sql, args...).Scan(&number); err != nil {
+	if err := s.dbOf(sql).QueryRow(context.Background(), sql, args...).Scan(&number); err != nil {
 		s.t.Fatal(err)
 	}
 	return number
@@ -185,7 +208,8 @@ func (s *shop) sales(course course) int {
 // start builds the application. A test may set a log and the limit of registrations.
 func (s *shop) start(options app.Options) {
 	s.t.Helper()
-	options.DatabaseURL, options.PoolSize = s.url, 10
+	options.DatabaseURL, options.PoolSize = s.urls.core, 10
+	options.PaymentsService = s.service.client
 	options.BrokerURL, options.Stream = s.broker.URL, s.stream
 	options.Now = s.clock.Now
 	options.TimeToPay = 30 * time.Minute
@@ -194,8 +218,12 @@ func (s *shop) start(options app.Options) {
 	s.app = build(s.t, options)
 	s.awaitBroker()
 	handler := s.app.Handler()
-	// Most tests look at the state after all events have arrived.
-	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.handler = s.andDeliver(handler)
+}
+
+// andDeliver is for most tests, which look at the state after all events have arrived.
+func (s *shop) andDeliver(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r)
 		if r.Method != http.MethodGet && !s.eventsWait.Load() {
 			s.deliver()
@@ -203,9 +231,17 @@ func (s *shop) start(options app.Options) {
 	})
 }
 
+// webhooks is where the provider sends its reports, as the gateway routes them.
+func (s *shop) webhooks() http.Handler {
+	if s.isMoved() {
+		return s.andDeliver(s.service.handler)
+	}
+	return s.handler
+}
+
 func (s *shop) awaitBroker() {
 	s.t.Helper()
-	for started := time.Now(); s.app.Bus.Ready(context.Background()) != nil; time.Sleep(time.Millisecond) {
+	for started := time.Now(); errors.Join(s.app.Bus.Ready(context.Background()), s.service.app.Bus.Ready(context.Background())) != nil; time.Sleep(time.Millisecond) {
 		if time.Since(started) > 10*time.Second {
 			s.t.Fatal("no connection to the broker")
 		}
@@ -215,7 +251,7 @@ func (s *shop) awaitBroker() {
 // exec changes the database directly, for what the API cannot do.
 func (s *shop) exec(sql string, args ...any) {
 	s.t.Helper()
-	if _, err := s.db.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := s.dbOf(sql).Exec(context.Background(), sql, args...); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -317,7 +353,7 @@ func send(t *testing.T, app http.Handler, request *http.Request) response {
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	app.ServeHTTP(recorder, request)
-	if err := served.check(request.Method, request.URL.Path, recorder); err != nil {
+	if err := served.Check(request.Method, request.URL.Path, recorder); err != nil {
 		t.Errorf("contract: %v", err)
 	}
 	answer := response{ResponseRecorder: recorder, t: t}

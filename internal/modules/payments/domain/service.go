@@ -2,13 +2,16 @@ package domain
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
+	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/store"
 )
 
@@ -29,7 +32,33 @@ type Service struct {
 func New(module *messaging.Module, options Options) *Service {
 	s := &Service{module: module, queries: store.New(module.DB), options: options}
 	messaging.Subscribe(module, "RefundRequested", s.refundRequested)
+	module.Here = s.Here
 	return s
+}
+
+// Where payments works: in the core, in its own service, or nowhere while its rows move.
+const (
+	Here   = "here"
+	Moving = "moving"
+	Away   = "away"
+)
+
+// Place tells where payments works, as this database sees it.
+func (s *Service) Place(ctx context.Context) (string, error) { return s.queries.Place(ctx) }
+
+// Here tells whether this process may write payments. The database checks each write as well.
+func (s *Service) Here(ctx context.Context) (bool, error) {
+	place, err := s.Place(ctx)
+	return place == Here, err
+}
+
+// moved recognises that the database refused to write, because payments works somewhere else.
+func moved(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "MK001" {
+		return public.ErrMoved
+	}
+	return err
 }
 
 func (s *Service) inTx(ctx context.Context, work func(tx *messaging.Tx, q *store.Queries) error) error {

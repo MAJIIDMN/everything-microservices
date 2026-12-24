@@ -72,7 +72,7 @@ func TestAModuleReadsItsOwnTablesOnly(t *testing.T) {
 		"identity":        {"identity.rate_limit_hits", "identity.refresh_tokens", "identity.users"},
 		"catalog":         {"catalog.categories", "catalog.course_cards", "catalog.courses", "catalog.inbox", "catalog.lessons", "catalog.outbox"},
 		"ordering":        {"ordering.cart_items", "ordering.inbox", "ordering.order_lines", "ordering.orders", "ordering.outbox"},
-		"payments":        {"payments.inbox", "payments.outbox", "payments.payments", "payments.provider_events"},
+		"payments":        {"payments.inbox", "payments.outbox", "payments.ownership", "payments.payments", "payments.provider_events"},
 		"learning":        {"learning.enrolments", "learning.inbox", "learning.outbox", "learning.progress", "learning.refunded_payments", "learning.reviews"},
 		"recommendations": {"recommendations.courses", "recommendations.inbox", "recommendations.purchases"},
 	}

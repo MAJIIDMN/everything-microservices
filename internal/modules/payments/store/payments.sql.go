@@ -187,6 +187,17 @@ func (q *Queries) PaymentOfCharge(ctx context.Context, providerRef *string) (Pay
 	return i, err
 }
 
+const place = `-- name: Place :one
+SELECT state FROM payments.ownership
+`
+
+func (q *Queries) Place(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, place)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const recordEvent = `-- name: RecordEvent :execrows
 INSERT INTO payments.provider_events (provider_event_id, type, charge_id, payload, received_at)
 VALUES ($1, $2, $3, $4, $5)

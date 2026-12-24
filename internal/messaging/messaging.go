@@ -76,6 +76,8 @@ func (b *Bus) Subscriptions() []Subscription {
 type Module struct {
 	Name string
 	DB   *pgxpool.Pool
+	// Here tells whether the module works in this process. Without it, it always does.
+	Here func(ctx context.Context) (bool, error)
 	bus  *Bus
 	wake chan struct{} // tells the relays that an event was committed
 }

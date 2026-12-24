@@ -27,7 +27,8 @@ var below = map[string][]string{
 	"domain":   {"store", "public", "provider"},
 	"store":    {},
 	"public":   {},
-	"provider": {}, // only payments has one
+	"provider": {}, // only payments has this one and the next
+	"client":   {"public"},
 }
 
 // Imports returns what each package under dir imports, its tests included.

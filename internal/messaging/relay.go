@@ -65,8 +65,11 @@ func (m *Module) Send(ctx context.Context) (found bool, err error) {
 	if !m.bus.broker.conn.IsConnected() {
 		return false, ErrNoBroker
 	}
+	if here, err := m.here(ctx); err != nil || !here {
+		return false, err
+	}
 	payload, err := m.claim(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || err != nil && m.gone(ctx) {
 		return false, nil
 	}
 	if err != nil {
@@ -86,7 +89,23 @@ func (m *Module) Send(ctx context.Context) (found bool, err error) {
 		return false, errors.Join(err, later)
 	}
 	_, err = m.DB.Exec(ctx, "UPDATE "+m.Name+".outbox SET published_at = $2 WHERE id = $1", event.ID, m.Now())
+	if err != nil && m.gone(ctx) {
+		return false, nil // the event is sent once more from the other place
+	}
 	return true, err
+}
+
+func (m *Module) here(ctx context.Context) (bool, error) {
+	if m.Here == nil {
+		return true, nil
+	}
+	return m.Here(ctx)
+}
+
+// gone explains an error: the module has moved away in the meantime.
+func (m *Module) gone(ctx context.Context) bool {
+	here, err := m.here(ctx)
+	return err == nil && !here
 }
 
 // claim reserves an event. The reservation is a time in the row and no lock: it needs no open

@@ -40,3 +40,39 @@ func TestEveryMistakeIsReportedAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSettingsOfThePaymentsService(t *testing.T) {
+	values := map[string]string{
+		"PAYMENTS_DATABASE_URL":   "postgres://db",
+		"PAYMENTS_BROKER_URL":     "nats://broker",
+		"PAYMENTS_SERVICE_SECRET": strings.Repeat("s", 32),
+		"PAYMENTS_PROVIDER_URL":   "http://provider",
+		"PAYMENTS_WEBHOOK_SECRET": strings.Repeat("w", 32),
+	}
+	loaded, err := config.LoadPayments(getenv(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Address != "127.0.0.1:18084" || loaded.Stream != "market" || loaded.DBPoolSize != 10 || loaded.CheckAfter != 2*time.Minute {
+		t.Errorf("unexpected defaults: %+v", loaded)
+	}
+	_, err = config.LoadPayments(getenv(nil))
+	for name := range values {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s is missing in %v", name, err)
+		}
+	}
+}
+
+// One secret for both would let a token of a learner pass as one of the core.
+func TestTheSecretForServicesIsNotTheOneForUsers(t *testing.T) {
+	secret := strings.Repeat("s", 32)
+	_, err := config.Load(getenv(map[string]string{"MARKET_TOKEN_SECRET": secret, "MARKET_PAYMENTS_URL": "http://payments", "MARKET_PAYMENTS_SECRET": secret}))
+	if err == nil || !strings.Contains(err.Error(), "has to differ") {
+		t.Errorf("the same secret twice: %v", err)
+	}
+	_, err = config.Load(getenv(map[string]string{"MARKET_PAYMENTS_URL": "http://payments"}))
+	if !strings.Contains(err.Error(), "MARKET_PAYMENTS_SECRET") {
+		t.Errorf("no secret for the service: %v", err)
+	}
+}

@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> `main` is on its way from stage 2 to stage 3. It is still one process with six modules, but their events travel through a broker now. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
+> `main` is on its way from stage 2 to stage 3. The events of the six modules travel through a broker, and the module payments can run as a service with a database of its own. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -147,6 +147,7 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 ```bash
 make lint test     # needs no database
 make test-pg       # all tests, needs `make db-up`
+make test-service  # the application again, with payments in its own service
 make test-faults   # 200 random runs with faults
 make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well

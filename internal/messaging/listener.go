@@ -33,9 +33,9 @@ func (m *Module) Listeners() []worker.Job {
 	for i := range jobs {
 		again := make(chan struct{}, 1)
 		jobs[i] = worker.Job{Name: "listen for " + m.Name, Pause: time.Second, Wake: again, Run: func(ctx context.Context) error {
-			_, err := m.Listen(ctx, time.Second)
-			if errors.Is(err, ErrNoBroker) {
-				return nil // the connection reports its loss once, not once per second
+			_, err := m.listen(ctx, time.Second)
+			if errors.Is(err, ErrNoBroker) || errors.Is(err, errElsewhere) {
+				return nil // look again after the pause. The connection reports its loss by itself
 			}
 			if err == nil {
 				again <- struct{}{} // without a pause
@@ -49,6 +49,16 @@ func (m *Module) Listeners() []worker.Job {
 // Listen waits for the next event and handles it. It returns false when none came. Without a time
 // to wait it only looks. The error of a handler is logged, and the event comes again later.
 func (m *Module) Listen(ctx context.Context, wait time.Duration) (found bool, err error) {
+	found, err = m.listen(ctx, wait)
+	if errors.Is(err, errElsewhere) {
+		return false, nil
+	}
+	return found, err
+}
+
+var errElsewhere = errors.New("the module works in another process")
+
+func (m *Module) listen(ctx context.Context, wait time.Duration) (found bool, err error) {
 	consumers, err := m.bus.consumers(ctx)
 	if err != nil {
 		return false, err
@@ -60,6 +70,13 @@ func (m *Module) Listen(ctx context.Context, wait time.Duration) (found bool, er
 	// would use up its attempts on a fault that is not its own.
 	if err := m.DB.Ping(ctx); err != nil {
 		return false, err
+	}
+	here, err := m.here(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !here {
+		return false, errElsewhere
 	}
 	message, err := next(consumers[m.Name], wait)
 	switch {
@@ -105,6 +122,9 @@ func (m *Module) handle(ctx context.Context, message jetstream.Msg) error {
 	}
 	if cause == nil {
 		return message.Ack()
+	}
+	if m.gone(ctx) {
+		return message.NakWithDelay(m.bus.Retry) // for the process in the other place
 	}
 	attempt := int(about.NumDelivered)
 	pause := m.bus.Retry << min(attempt-1, maxAttempts)

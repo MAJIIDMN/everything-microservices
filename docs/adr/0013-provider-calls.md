@@ -20,4 +20,5 @@ A payment touches two systems, the database and the provider, and either can fai
 - In stage 1 the order was locked instead of the payment, and capture, enrolment and `completed` shared one transaction, so `paid` was never visible.
 - A webhook for a charge nobody knows is stored and logged, but answers 204. It is applied when the charge id arrives.
 - The worker runs in each application process. Several processes are safe.
+- Since stage 3 the same difference counts between the core and payments, see [ADR 0007](0007-payments-leaves-first.md).
 - The fake provider keeps its charges in memory. After a restart of the provider, open payments end as failed with `not_received`, and refunds of older charges stay open.

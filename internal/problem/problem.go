@@ -26,6 +26,7 @@ const (
 	OrderAlreadyPaid     Code = "order_already_paid"
 	OrderNotPayable      Code = "order_not_payable"
 	PaymentInProgress    Code = "payment_in_progress"
+	PaymentsMoved        Code = "payments_moved" // between services only, see contracts/payments-internal.yaml
 	PaymentsUnavailable  Code = "payments_unavailable"
 	PriceChanged         Code = "price_changed"
 	RateLimited          Code = "rate_limited"

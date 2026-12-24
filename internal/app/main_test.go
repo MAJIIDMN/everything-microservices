@@ -20,7 +20,13 @@ import (
 
 // databases holds the URLs of the databases that no test uses right now. That is how many tests
 // run at the same time. Without a PostgreSQL there are none.
-var databases = make(chan string, 8)
+var databases = make(chan databasePair, 8)
+
+// databasePair is a database for the core and one for the payments service.
+type databasePair struct{ core, payments string }
+
+// inService lets all tests run while payments works in its service, see `make test-service`.
+var inService = os.Getenv("MARKET_TEST_PAYMENTS") == "service"
 
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
@@ -28,21 +34,30 @@ func TestMain(m *testing.M) {
 
 func run(m *testing.M) int {
 	ctx := context.Background()
-	for number := range cap(databases) {
+	create := func(number int, migrate func(context.Context, string) error) (string, func(), error) {
 		url, drop, err := testdb.Create(ctx, number)
+		if err != nil || url == "" {
+			return url, drop, err
+		}
+		return url, drop, migrate(ctx, url)
+	}
+	for number := range cap(databases) {
+		core, dropCore, err := create(2*number, database.Migrate)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "test database:", err)
 			return 1
 		}
-		defer drop()
-		if url == "" {
+		defer dropCore()
+		if core == "" {
 			break
 		}
-		if err := database.Migrate(ctx, url); err != nil {
-			fmt.Fprintln(os.Stderr, "migrations:", err)
+		payments, dropPayments, err := create(2*number+1, database.MigratePayments)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "test database of payments:", err)
 			return 1
 		}
-		databases <- url
+		defer dropPayments()
+		databases <- databasePair{core, payments}
 	}
 	hasDatabase = len(databases) > 0
 	code := m.Run()
@@ -56,15 +71,15 @@ func run(m *testing.M) int {
 var hasDatabase bool
 
 // takeDatabase lets a test run next to others, with a database of its own.
-func takeDatabase(t *testing.T) string {
+func takeDatabase(t *testing.T) databasePair {
 	t.Helper()
 	if !hasDatabase {
 		t.Skip("needs PostgreSQL, see `make test-pg`")
 	}
 	t.Parallel()
-	url := <-databases
-	t.Cleanup(func() { databases <- url })
-	return url
+	pair := <-databases
+	t.Cleanup(func() { databases <- pair })
+	return pair
 }
 
 func openPool(t *testing.T, url string, size int32) *pgxpool.Pool {

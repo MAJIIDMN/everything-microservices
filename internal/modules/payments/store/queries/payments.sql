@@ -50,3 +50,6 @@ WITH due AS MATERIALIZED (
 )
 UPDATE payments.payments SET next_check_at = sqlc.arg(next_check) FROM due WHERE payments.id = due.id
 RETURNING payments.*;
+
+-- name: Place :one
+SELECT state FROM payments.ownership;

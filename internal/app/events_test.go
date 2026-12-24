@@ -87,14 +87,17 @@ func (s *eventSchemas) check(payload []byte) error {
 // checkEvents looks at every event that a test has caused.
 func (s *shop) checkEvents() {
 	s.t.Helper()
-	rows, err := s.db.Query(context.Background(), `SELECT payload FROM catalog.outbox UNION ALL SELECT payload FROM ordering.outbox
-		UNION ALL SELECT payload FROM payments.outbox UNION ALL SELECT payload FROM learning.outbox`)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	payloads, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
-	if err != nil {
-		s.t.Fatal(err)
+	var payloads [][]byte
+	for _, table := range []string{"catalog.outbox", "ordering.outbox", "payments.outbox", "learning.outbox"} {
+		rows, err := s.dbOf(table).Query(context.Background(), "SELECT payload FROM "+table)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		found, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		payloads = append(payloads, found...)
 	}
 	for _, payload := range payloads {
 		if err := events.check(payload); err != nil {

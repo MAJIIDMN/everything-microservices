@@ -12,7 +12,7 @@ import (
 
 func (s *shop) audit() audit.Report {
 	s.t.Helper()
-	report, err := audit.Run(context.Background(), s.url, s.app.Bus)
+	report, err := audit.Run(context.Background(), audit.Sources{DatabaseURL: s.urls.core, PaymentsDatabaseURL: s.urls.payments, Bus: s.app.Bus})
 	if err != nil {
 		s.t.Fatal(err)
 	}

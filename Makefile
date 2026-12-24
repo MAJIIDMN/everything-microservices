@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down broker-up migrate run audit events events-replay run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -52,6 +52,9 @@ test-web:
 test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL and MARKET_TEST_NATS_URL
 	go test -race -count=1 ./...
 
+test-service: ## The tests of the application again, with payments in a service of its own
+	MARKET_TEST_PAYMENTS=service go test -race -count=1 ./internal/app
+
 test-upgrade: ## Stage 1 from its tag becomes this code while it serves. Needs `make db-up` and the tag
 	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
 
@@ -70,12 +73,13 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 2.
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker
-	docker run --detach --rm --name $(PG_CONTAINER) --memory 1g \
-		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=700m \
+	docker run --detach --rm --name $(PG_CONTAINER) --memory 1536m \
+		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=1200m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
 		postgres:17-alpine -c fsync=off -c max_connections=300 -c max_wal_size=128MB
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
 	docker exec $(PG_CONTAINER) createdb -U market e2e
+	docker exec $(PG_CONTAINER) createdb -U market payments
 
 broker-up: ## Throwaway NATS with JetStream on 127.0.0.1:18422
 	docker run --detach --rm --name $(NATS_CONTAINER) --memory 256m --cpus 2 \
@@ -101,6 +105,9 @@ events-replay:
 
 run-provider: ## The fake payment provider, next to `make run`
 	set -a && . ./.env && set +a && go run ./cmd/fakepay
+
+run-payments: ## The payments service, next to `make run`. It waits until payments has moved there
+	set -a && . ./.env && set +a && go run ./cmd/payments migrate && go run ./cmd/payments
 
 seed: ## Courses, a learner and an instructor for a running application. Prints their passwords
 	go run ./cmd/seed

@@ -29,6 +29,10 @@ import (
 // Start starts a payment. Its result comes later, by a webhook or because the worker asks.
 func (s *Service) Start(ctx context.Context, start public.Start) error {
 	payment, err := s.open(ctx, start)
+	var connect *pgconn.ConnectError
+	if errors.As(err, &connect) { // nothing reached the database, so nothing is stored
+		return errors.Join(public.ErrUnavailable, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -52,6 +56,9 @@ func (s *Service) Start(ctx context.Context, start public.Start) error {
 }
 
 func (s *Service) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if here, err := s.Here(ctx); err != nil || !here {
+		return nil, errors.Join(err, public.ErrMoved)
+	}
 	return s.queries.Known(ctx, ids)
 }
 
@@ -69,7 +76,7 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 	if errors.As(err, &pg) && pg.ConstraintName == "uq_payments_active" {
 		return payment, public.ErrInProgress
 	}
-	return payment, err
+	return payment, moved(err)
 }
 
 // closeUnsent ends a payment that the provider never accepted.
@@ -132,7 +139,7 @@ func (s *Service) HandleEvent(ctx context.Context, event ProviderEvent) error {
 	if err != nil {
 		return err
 	}
-	return s.inTx(ctx, func(tx *messaging.Tx, q *store.Queries) error {
+	err = s.inTx(ctx, func(tx *messaging.Tx, q *store.Queries) error {
 		added, err := q.RecordEvent(ctx, store.RecordEventParams{
 			ProviderEventID: event.ID,
 			Type:            event.Type,
@@ -159,6 +166,11 @@ func (s *Service) HandleEvent(ctx context.Context, event ProviderEvent) error {
 		}
 		return s.apply(ctx, tx, q, payment, event.report())
 	})
+	if err = moved(err); errors.Is(err, public.ErrMoved) {
+		// The provider sends it again, and the route leads to the other place by then.
+		return &problem.Error{Code: problem.ServiceUnavailable, RetryAfter: time.Second}
+	}
+	return err
 }
 
 // report is what the provider says about a charge: failed, captured or refunded. Processing is
@@ -212,17 +224,23 @@ func refunded(payment store.Payment) public.PaymentRefunded {
 // shortcut: with a provider that needs seconds for an answer, one process settles only a few
 // payments per round. Ask in parallel once the queue grows.
 func (s *Service) Settle(ctx context.Context) error {
+	if here, err := s.Here(ctx); err != nil || !here {
+		return err
+	}
 	for started := time.Now(); time.Since(started) < 10*time.Second; {
 		now := s.module.Now()
 		payment, err := s.queries.ClaimUnsettled(ctx, store.ClaimUnsettledParams{
 			Now: now, NextCheck: now.Add(s.options.CheckAfter)})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(moved(err), public.ErrMoved) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		err = s.settle(ctx, payment)
+		if errors.Is(moved(err), public.ErrMoved) {
+			return nil // the other place asks the provider again
+		}
 		if errors.Is(err, provider.ErrNoAnswer) {
 			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
 			continue
