@@ -127,6 +127,7 @@ function Results({ filters }: { filters: CourseFilters }) {
     }
     return (
       <div aria-busy={list.isPlaceholderData}>
+        <h2 className="hidden">Results</h2>
         <CourseList courses={courses} />
         <More list={list}>Show more courses</More>
       </div>
