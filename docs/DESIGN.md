@@ -393,4 +393,5 @@ Nothing here is measured yet. These are the places to look at first:
 - Course search and "bought together" read more rows with every sale. The next step is a table of pairs that events fill.
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
+- Every event is an insert and two updates in PostgreSQL, and an insert for each listener. The outbox needs a clean-up before it needs a broker.
 - Password hashes take one processor core each. Logins are the first thing that needs more machines.

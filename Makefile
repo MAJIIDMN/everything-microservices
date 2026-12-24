@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down migrate run run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down migrate run audit run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -58,9 +58,9 @@ fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build
 
-e2e: web ## The journeys of a learner and an instructor against a fresh stage 1. Needs `make db-up`
+e2e: web ## The journeys of a learner and an instructor against a fresh stage 2. Needs `make db-up`
 	pnpm --filter e2e exec playwright install --only-shell chromium
-	scripts/stage1.sh pnpm --filter e2e test
+	scripts/stage2.sh pnpm --filter e2e test
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
@@ -79,6 +79,9 @@ migrate: ## Needs a .env file, see .env.example
 
 run: migrate ## The application. Needs `make web` for the pages
 	set -a && . ./.env && set +a && go run ./cmd/market
+
+audit: ## Do the modules agree about every purchase? Fails when they do not
+	set -a && . ./.env && set +a && go run ./cmd/market audit
 
 run-provider: ## The fake payment provider, next to `make run`
 	set -a && . ./.env && set +a && go run ./cmd/fakepay

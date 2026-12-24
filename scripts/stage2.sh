@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a command against a fresh stage 1: the application on 127.0.0.1:18082 and the fake payment
+# Runs a command against a fresh stage 2: the application on 127.0.0.1:18082 and the fake payment
 # provider on 18083. Both stop with the command. Needs PostgreSQL and `make web`.
 set -euo pipefail
 

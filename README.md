@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> Stage 1, the monolith, works and stays at the tag `stage-1-monolith`. `main` is on its way to stage 2: the code is split into modules, each has its own database schema, and a purchase runs on events. Stage 3 is a plan in the [design](docs/DESIGN.md).
+> `main` is stage 2, the modular monolith: one process, six modules with their own database schemas, and a purchase that runs on events. Stage 1, the monolith, stays at the tag `stage-1-monolith`. Stage 3 is a plan in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -67,6 +67,8 @@ The pages are a static React build that only knows the contract, so the later st
 
 The six modules talk through a few calls and through events. `make lint` refuses any other import between them, and PostgreSQL refuses a query on the tables of another module.
 
+An event is written together with the change that it tells, and a relay in the process brings it to the other modules. No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
+
 Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built).
 
 ## Use the API
@@ -115,11 +117,13 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions, all run with the race detector | 153 | `make test-pg` |
+| Test functions, all run with the race detector | 185 | `make test-pg` |
+| Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
+| Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 96 | `make test-web` |
 | End-to-end tests, with ten journeys and axe on every screen | 21 | `make e2e` |
 | JavaScript of the first page, compressed | 159 KB, the limit is 200 | `make web` |
-| Statements covered, without generated code | 92 % | `go test -coverpkg=./internal/...,./cmd/market -coverprofile=cover.out ./...` |
+| Statements covered, without generated code | 91 % | `go test -coverpkg=./internal/...,./cmd/market -coverprofile=cover.out ./...` |
 | Latency, throughput, memory | To be determined | Measured at the end, on all three stages, with the same load and limits |
 
 ## Limitations
@@ -134,19 +138,19 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 
 ## Roadmap
 
-1. Stage 2: modules with their own database schemas, connected by events through an outbox.
-2. Stage 3: payments and recommendations as services, with NATS JetStream and a gateway.
-3. The same load test on every stage, and a comparison.
+1. Stage 3: payments and recommendations as services, with NATS JetStream and a gateway.
+2. The same load test on every stage, and a comparison.
 
 ## Develop
 
 ```bash
-make lint test  # needs no database
-make test-pg    # all tests, needs `make db-up`
-make test-upgrade # stage 1 becomes stage 2 while it serves, needs its tag
-make fuzz       # generated requests, needs uv as well
-make e2e        # journeys against a fresh stage 1, needs `make db-up`
-make generate   # after a change in the SQL of a module
+make lint test     # needs no database
+make test-pg       # all tests, needs `make db-up`
+make test-faults   # 200 random runs with faults
+make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
+make fuzz          # generated requests, needs uv as well
+make e2e           # journeys against a fresh stage 2
+make generate      # after a change in the SQL of a module
 ```
 
 The decisions and their consequences are in [docs/adr/](docs/adr/).
