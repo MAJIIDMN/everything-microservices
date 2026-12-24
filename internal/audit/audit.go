@@ -12,11 +12,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 )
 
 // Report is what one look at the database found.
 type Report struct {
 	Orders, Payments, Enrolments int
+	Events                       int      // that a listener has not handled yet
 	Moving                       []string // orders that wait for a payment, an event or a refund
 	Mismatches                   []string
 }
@@ -32,7 +34,7 @@ func (r Report) Err() error {
 func (r Report) String() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%d orders, %d payments, %d active enrolments\n", r.Orders, r.Payments, r.Enrolments)
-	fmt.Fprintf(&text, "%d orders in motion\n", len(r.Moving))
+	fmt.Fprintf(&text, "%d events on their way\n%d orders in motion\n", r.Events, len(r.Moving))
 	for _, line := range r.Moving[:min(len(r.Moving), 20)] {
 		fmt.Fprintf(&text, "  %s\n", line)
 	}
@@ -43,18 +45,30 @@ func (r Report) String() string {
 	return text.String()
 }
 
-// The checks use temporary views, which end with the transaction.
+// The checks share temporary tables, which end with the transaction.
 //
 // An order in motion may look wrong for a moment: the money is here and the course is not. So
 // these orders are listed and not judged, and neither are courses with events on their way.
-const views = `
-CREATE TEMPORARY VIEW waiting AS
-	SELECT * FROM catalog.outbox WHERE published_at IS NULL
-	UNION ALL SELECT * FROM ordering.outbox WHERE published_at IS NULL
-	UNION ALL SELECT * FROM payments.outbox WHERE published_at IS NULL
-	UNION ALL SELECT * FROM learning.outbox WHERE published_at IS NULL;
+//
+// An event is on its way until each of its listeners has noted it. The databases know that without
+// a look at the broker: the event is in an outbox, and its id is missing in an inbox.
+const tables = `
+SET LOCAL jit = off; -- compiling these small queries takes longer than running them
 
-CREATE TEMPORARY VIEW moving AS
+CREATE TEMPORARY TABLE waiting AS
+	SELECT sent.* FROM (
+		SELECT * FROM catalog.outbox UNION ALL SELECT * FROM ordering.outbox
+		UNION ALL SELECT * FROM payments.outbox UNION ALL SELECT * FROM learning.outbox) AS sent
+	WHERE published_at IS NULL OR EXISTS (SELECT FROM audit_listeners AS listener WHERE listener.type = sent.type
+		AND NOT CASE module
+			WHEN 'catalog' THEN EXISTS (SELECT FROM catalog.inbox WHERE event_id = sent.id)
+			WHEN 'ordering' THEN EXISTS (SELECT FROM ordering.inbox WHERE event_id = sent.id)
+			WHEN 'payments' THEN EXISTS (SELECT FROM payments.inbox WHERE event_id = sent.id)
+			WHEN 'learning' THEN EXISTS (SELECT FROM learning.inbox WHERE event_id = sent.id)
+			WHEN 'recommendations' THEN EXISTS (SELECT FROM recommendations.inbox WHERE event_id = sent.id)
+		END);
+
+CREATE TEMPORARY TABLE moving AS
 	SELECT id, status FROM ordering.orders
 	WHERE status IN ('paid', 'refund_pending')
 		OR payment_status = 'processing'
@@ -62,10 +76,10 @@ CREATE TEMPORARY VIEW moving AS
 			AND (status = 'processing' OR refund_requested_at IS NOT NULL AND status <> 'refunded'))
 		OR 'order:' || id IN (SELECT payload->>'subject' FROM waiting);
 
-CREATE TEMPORARY VIEW settled AS
+CREATE TEMPORARY TABLE settled AS
 	SELECT * FROM ordering.orders WHERE id NOT IN (SELECT id FROM moving);
 
-CREATE TEMPORARY VIEW quiet_courses AS
+CREATE TEMPORARY TABLE quiet_courses AS
 	SELECT * FROM catalog.courses
 	WHERE 'course:' || id NOT IN (SELECT payload->>'subject' FROM waiting)
 		AND id::text NOT IN (SELECT jsonb_array_elements_text(payload->'data'->'course_ids') FROM waiting
@@ -112,25 +126,40 @@ var checks = []struct{ problem, sql string }{
 			WHERE course.status <> 'draft' AND
 				(course.title, course.price_minor, course.status, course.version, course.sales, course.rating_count, course.rating_avg)
 				IS DISTINCT FROM (copy.title, copy.price_minor, copy.status, copy.version, copy.sales, copy.rating_count, copy.rating_avg)`},
-	{"event that failed five times or more",
-		`SELECT id FROM waiting WHERE attempts >= 5`},
 }
 
-// Run looks at one moment of the database.
-func Run(ctx context.Context, url string) (Report, error) {
+// Run looks at one moment of the database, and at the dead letters.
+func Run(ctx context.Context, url string, bus *messaging.Bus) (Report, error) {
+	letters, err := bus.DeadLetters(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("dead letters: %w", err)
+	}
 	db, err := database.Open(url, "", 1)
 	if err != nil {
 		return Report{}, err
 	}
 	defer db.Close()
 	var report Report
-	// No access mode "read only", because that forbids the views as well.
+	for _, letter := range letters {
+		report.Mismatches = append(report.Mismatches,
+			fmt.Sprintf("dead letter: %s failed on %s %s: %s", letter.Listener, letter.Event.Type, letter.Event.ID, letter.Reason))
+	}
+	// No access mode "read only", because that forbids the temporary tables as well.
 	err = pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		if _, err := tx.Conn().PgConn().Exec(ctx, views).ReadAll(); err != nil {
+		if _, err := tx.Exec(ctx, "CREATE TEMPORARY TABLE audit_listeners (type text, module text)"); err != nil {
+			return err
+		}
+		for _, s := range bus.Subscriptions() {
+			if _, err := tx.Exec(ctx, "INSERT INTO audit_listeners VALUES ($1, $2)", s.EventType, s.Module); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Conn().PgConn().Exec(ctx, tables).ReadAll(); err != nil {
 			return err
 		}
 		err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ordering.orders), (SELECT count(*) FROM payments.payments),
-			(SELECT count(*) FROM learning.enrolments WHERE status = 'active')`).Scan(&report.Orders, &report.Payments, &report.Enrolments)
+			(SELECT count(*) FROM learning.enrolments WHERE status = 'active'), (SELECT count(*) FROM waiting)`).
+			Scan(&report.Orders, &report.Payments, &report.Enrolments, &report.Events)
 		if err != nil {
 			return err
 		}
@@ -154,7 +183,7 @@ func Run(ctx context.Context, url string) (Report, error) {
 	return report, nil
 }
 
-// errDone rolls the transaction back, and the views with it.
+// errDone rolls the transaction back, and the temporary tables with it.
 var errDone = errors.New("done")
 
 func lines(ctx context.Context, tx pgx.Tx, sql string) ([]string, error) {

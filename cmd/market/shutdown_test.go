@@ -18,6 +18,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
+	"github.com/MAJIIDMN/everything-microservices/internal/testnats"
 )
 
 // logBuffer can be read while the application writes.
@@ -93,6 +94,8 @@ func TestAStopFinishesTheOpenRequestAndTheCurrentRound(t *testing.T) {
 	env := map[string]string{
 		"MARKET_ADDRESS":        "127.0.0.1:0",
 		"MARKET_DATABASE_URL":   url,
+		"MARKET_BROKER_URL":     testnats.URL(t),
+		"MARKET_BROKER_STREAM":  testnats.Name(t, testnats.URL(t)),
 		"MARKET_TOKEN_SECRET":   tokenSecret,
 		"MARKET_PROVIDER_URL":   provider.URL,
 		"MARKET_WEBHOOK_SECRET": "also only for tests, 32 bytes or more",

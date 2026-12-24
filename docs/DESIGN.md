@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 works on `main`. Stage 3 is a plan.
+Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker already.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -254,12 +254,12 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 | `learning.reviews` | id, user_id, course_id, rating, body, created_at | one per learner and course, rating 1 to 5 |
 | `recommendations.courses` | id and all that a list shows, status, version, sales | local copy, filled by events. Older versions are ignored |
 | `recommendations.purchases` | order_id, course_id, user_id, revoked | who bought what. Pairs are counted when somebody asks |
-| `<module>.outbox` | id, type, payload, occurred_at, published_at, attempts, next_attempt_at | written with the state change |
+| `<module>.outbox` | id, type, payload, occurred_at, published_at, attempts, next_attempt_at | written with the state change. `published_at` is when the broker had it |
 | `<module>.inbox` | event_id, processed_at | written with the handler's changes |
 
 ## 6. Events
 
-On the broker of stage 3 the subject will be `market.<module>.<EventName>.v1`, and the envelope gets a `traceparent`. The envelope now:
+An event goes from the outbox of its module through NATS JetStream to the inbox of each listener, see [ADR 0010](adr/0010-nats-jetstream.md). Its subject at the broker is `market.<module>.<EventName>.v1`. The envelope will get a `traceparent` with the traces. Now it is:
 
 ```json
 {
@@ -292,7 +292,8 @@ Rules:
 - No order is promised. Handlers that copy state ignore an older `course_version` or a lower `rating_count`, and an event about an unknown course fails and comes again.
 - Adding an optional field is allowed. Anything else needs `.v2`, published next to `.v1` until no consumer is left.
 - JSON Schemas live in `contracts/events/`. They list every field. A listener ignores what it does not know. Tests check both what is sent and what is read.
-- A handler that fails is asked again after 1, 2, 4 and so on up to 60 seconds, without an end. In stage 3 an event goes to the dead-letter stream after 5 attempts, and `market events replay` sends it again.
+- An event counts as sent when the broker has stored it, and as handled when the transaction of the listener has committed.
+- A handler that fails is asked again after 1, 2, 4 and 8 seconds, and the events behind it go on. After 5 attempts the event goes to the dead letters, and `market events replay` sends it again.
 
 Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentRefunded` needs neither the learner nor the courses.
 
@@ -362,10 +363,11 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 
 ## 12. Operations
 
-- `GET /healthz`: the process runs. `GET /readyz`: database and broker answer.
+- `GET /healthz`: the process runs. `GET /readyz`: database and broker answer. It is a report for people: requests work without the broker, so nothing may stop sending them because of it.
 - Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
 - Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
-- `market audit`: compares orders, payments, enrolments and copies. Run it after a crash or a migration.
+- `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
+- `market events`: lists the dead letters. `market events replay` sends them again.
 - `docs/RUNBOOK.md`, with stage 3, will cover: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
 
 ## 13. Testing
@@ -380,8 +382,8 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
-| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults, each with an audit |
-| Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, and let two relays compete |
+| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker and the database, each with an audit |
+| Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |

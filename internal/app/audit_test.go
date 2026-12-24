@@ -12,7 +12,7 @@ import (
 
 func (s *shop) audit() audit.Report {
 	s.t.Helper()
-	report, err := audit.Run(context.Background(), s.url)
+	report, err := audit.Run(context.Background(), s.url, s.app.Bus)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -49,7 +49,6 @@ func TestTheAuditFindsWhatDoesNotFit(t *testing.T) {
 		{"UPDATE catalog.courses SET sales = 7", "UPDATE catalog.courses SET sales = 1", "course with a wrong number of sales"},
 		{"UPDATE catalog.courses SET rating_avg = 1", "UPDATE catalog.courses SET rating_avg = 4", "course with a wrong rating"},
 		{"UPDATE recommendations.courses SET title = 'Old'", "UPDATE recommendations.courses SET title = 'Python basics'", "course that recommendations knows differently"},
-		{"UPDATE ordering.outbox SET published_at = NULL, attempts = 5 WHERE type = 'OrderPlaced'", "UPDATE ordering.outbox SET published_at = now(), attempts = 1", "event that failed five times or more"},
 	} {
 		s.exec(test.breaks)
 		report := s.audit()
@@ -65,4 +64,29 @@ func TestTheAuditFindsWhatDoesNotFit(t *testing.T) {
 			t.Fatalf("%s: still broken: %s", test.repairs, report)
 		}
 	}
+}
+
+func TestTheAuditNamesADeadLetter(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order, _ := s.paid(ada, python)
+	s.bring("payments")
+	if report := s.audit(); report.Events == 0 || len(report.Moving) != 1 {
+		t.Errorf("an event in an outbox: %s", report)
+	}
+	s.exec("ALTER TABLE learning.enrolments RENAME TO gone")
+	s.bring("ordering")
+	s.exec("ALTER TABLE learning.gone RENAME TO enrolments")
+	s.deliver()
+	report := s.audit()
+	if len(report.Mismatches) != 1 || !strings.Contains(report.Mismatches[0], "learning failed on OrderPaid") || len(report.Moving) != 1 {
+		t.Errorf("a dead letter: %s", report)
+	}
+	wantState(ada, order, "paid", "captured")
+	s.replay()
+	if report := s.audit(); report.Events != 0 || len(report.Moving) != 0 || report.Err() != nil {
+		t.Errorf("after the replay: %s", report)
+	}
+	wantState(ada, order, "completed", "captured")
 }

@@ -12,6 +12,8 @@ type Config struct {
 	Address     string
 	DatabaseURL string
 	DBPoolSize  int32  // connections of each module
+	BrokerURL   string // with the user and the password
+	Stream      string // the name of this shop at the broker
 	TokenSecret string // signs the access tokens
 	WebDir      string // the build of the frontend, "" serves the API alone
 
@@ -66,6 +68,8 @@ func Load(getenv func(string) string) (Config, error) {
 		Address:     optional("MARKET_ADDRESS", "127.0.0.1:18080"),
 		DatabaseURL: required("MARKET_DATABASE_URL"),
 		DBPoolSize:  positive("MARKET_DB_POOL_SIZE", "10"),
+		BrokerURL:   required("MARKET_BROKER_URL"),
+		Stream:      optional("MARKET_BROKER_STREAM", "market"),
 		TokenSecret: secret("MARKET_TOKEN_SECRET"),
 		WebDir:      getenv("MARKET_WEB_DIR"),
 

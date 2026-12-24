@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> `main` is stage 2, the modular monolith: one process, six modules with their own database schemas, and a purchase that runs on events. Stage 1, the monolith, stays at the tag `stage-1-monolith`. Stage 3 is a plan in the [design](docs/DESIGN.md).
+> `main` is on its way from stage 2 to stage 3. It is still one process with six modules, but their events travel through a broker now. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -30,7 +30,7 @@ You need [Go](https://go.dev/dl/) 1.26.5 or newer, [Node.js](https://nodejs.org/
 ```bash
 make setup               # download the modules and packages, build the pinned tools into bin/
 make web                 # build the frontend into web/dist
-make db-up               # throwaway PostgreSQL on 127.0.0.1:18433
+make db-up               # throwaway PostgreSQL on 127.0.0.1:18433, NATS on 18422
 cp .env.example .env     # then replace the secrets
 ```
 
@@ -44,7 +44,7 @@ make run           # migrations, then the application on http://127.0.0.1:18080
 make seed          # ten courses, a learner and an instructor. Prints their passwords
 ```
 
-`make db-down` removes the database with its data.
+`make db-down` removes the database and the broker with their data.
 
 ## How it works
 
@@ -57,6 +57,7 @@ flowchart LR
     LE --> CA
   end
   M --> D[(PostgreSQL)]
+  M <-->|events| N([NATS JetStream])
   PA -->|charge, refund| F[fakepay]
   F -->|signed webhook| PA
 ```
@@ -67,7 +68,7 @@ The pages are a static React build that only knows the contract, so the later st
 
 The six modules talk through a few calls and through events. `make lint` refuses any other import between them, and PostgreSQL refuses a query on the tables of another module.
 
-An event is written together with the change that it tells, and a relay in the process brings it to the other modules. No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
+An event is written together with the change that it tells, and a relay brings it to the broker, which gives it to the other modules. An event that a module fails on five times waits in the dead letters until `make events-replay`, see [ADR 0010](docs/adr/0010-nats-jetstream.md). No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
 
 Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built).
 
@@ -138,7 +139,7 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 
 ## Roadmap
 
-1. Stage 3: payments and recommendations as services, with NATS JetStream and a gateway.
+1. Stage 3: payments and recommendations as services behind a gateway.
 2. The same load test on every stage, and a comparison.
 
 ## Develop

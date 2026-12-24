@@ -1,4 +1,4 @@
-// Package upgrade moves a running shop from stage 1 to stage 2. It builds the real stage 1 from
+// Package upgrade moves a running shop from stage 1 to the modules of this code. It builds the real stage 1 from
 // its tag, so nothing here depends on what we remember of the old code.
 package upgrade
 
@@ -26,6 +26,7 @@ import (
 
 	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
+	"github.com/MAJIIDMN/everything-microservices/internal/testnats"
 )
 
 const (
@@ -119,6 +120,7 @@ type upgrade struct {
 	url      string // of the database
 	db       *pgxpool.Pool
 	provider string
+	stream   string // at the broker
 
 	shoppers atomic.Int64
 	courses  []string
@@ -136,7 +138,7 @@ func prepare(t *testing.T) *upgrade {
 		t.Fatal("needs PostgreSQL, see `make db-up`")
 	}
 	dir := t.TempDir()
-	u := &upgrade{T: t, url: url, old: filepath.Join(dir, "old"), new: filepath.Join(dir, "new")}
+	u := &upgrade{T: t, url: url, stream: testnats.Name(t, testnats.URL(t)), old: filepath.Join(dir, "old"), new: filepath.Join(dir, "new")}
 	source := filepath.Join(dir, "source")
 	if err := os.Mkdir(source, 0o700); err != nil {
 		t.Fatal(err)
@@ -173,6 +175,7 @@ func prepare(t *testing.T) *upgrade {
 func (u *upgrade) command(program, url string, args ...string) *exec.Cmd {
 	command := exec.Command(program, args...)
 	command.Env = []string{"MARKET_ADDRESS=" + u.address, "MARKET_DATABASE_URL=" + url, "MARKET_TOKEN_SECRET=" + secret,
+		"MARKET_BROKER_URL=" + os.Getenv(testnats.Variable), "MARKET_BROKER_STREAM=" + u.stream,
 		"MARKET_PROVIDER_URL=" + u.provider, "MARKET_WEBHOOK_SECRET=" + secret, "MARKET_REGISTRATIONS_PER_ADDRESS=100000",
 		"MARKET_CHECK_PAYMENTS_AFTER=10s"}
 	return command
@@ -330,18 +333,15 @@ func (u *upgrade) scan(target any, sql string, args ...any) {
 
 // awaitEvents returns when every listener has every event.
 func (u *upgrade) awaitEvents() {
-	var waiting int
-	for range 200 {
-		u.scan(&waiting, `SELECT (SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL)
-			+ (SELECT count(*) FROM ordering.outbox WHERE published_at IS NULL)
-			+ (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)
-			+ (SELECT count(*) FROM learning.outbox WHERE published_at IS NULL)`)
-		if waiting == 0 {
+	var output []byte
+	for range 100 {
+		output, _ = u.command(u.new, u.url, "audit").Output()
+		if strings.Contains(string(output), "\n0 events on their way\n") {
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
-	u.Errorf("%d events did not arrive", waiting)
+	u.Errorf("events did not arrive: %s", output)
 }
 
 // What identifies a row. Carts, tokens and login attempts lose rows on purpose.

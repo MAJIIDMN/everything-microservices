@@ -1,10 +1,15 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down migrate run audit run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade test-faults fuzz web e2e db-up db-down broker-up migrate run audit events events-replay run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
+NATS_CONTAINER := everything-ms-go-nats
+NATS_PORT := 18422
+NATS_IMAGE := nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
 # Use the installed Go. Without this, a dependency could make Go download another version.
 export GOTOOLCHAIN := local
 export MARKET_TEST_DATABASE_URL ?= postgres://market:throwaway@127.0.0.1:$(PG_PORT)/market
+export MARKET_TEST_NATS_URL ?= nats://127.0.0.1:$(NATS_PORT)
+export MARKET_TEST_NATS_IMAGE ?= $(NATS_IMAGE) # for the test that kills its own broker
 
 setup: ## Download the modules and packages, build the pinned tools into bin/
 	go mod download
@@ -38,15 +43,15 @@ vuln: ## Known vulnerabilities in the code that is used. An old patch version of
 test: test-go test-web ## Everything that needs no PostgreSQL
 
 test-go:
-	MARKET_TEST_DATABASE_URL= go test -race ./...
+	MARKET_TEST_DATABASE_URL= MARKET_TEST_NATS_URL= MARKET_TEST_NATS_IMAGE= go test -race ./...
 
 test-web:
 	pnpm --filter web test
 
-test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
+test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL and MARKET_TEST_NATS_URL
 	go test -race -count=1 ./...
 
-test-upgrade: ## Stage 1 from its tag becomes stage 2 while it serves. Needs PostgreSQL and the tag
+test-upgrade: ## Stage 1 from its tag becomes this code while it serves. Needs `make db-up` and the tag
 	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
 
 test-faults: ## 200 random runs with faults, and an audit after each. Needs PostgreSQL
@@ -63,7 +68,7 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 2.
 	scripts/stage2.sh pnpm --filter e2e test
 
 # The data lives in memory and is gone after `make db-down`.
-db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
+db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker
 	docker run --detach --rm --name $(PG_CONTAINER) --memory 1g \
 		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=700m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
@@ -71,8 +76,12 @@ db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
 	docker exec $(PG_CONTAINER) createdb -U market e2e
 
-db-down:
-	docker stop $(PG_CONTAINER)
+broker-up: ## Throwaway NATS with JetStream on 127.0.0.1:18422
+	docker run --detach --rm --name $(NATS_CONTAINER) --memory 256m --cpus 2 \
+		--publish 127.0.0.1:$(NATS_PORT):4222 $(NATS_IMAGE) -js -sd /tmp/data
+
+db-down: ## Removes both, with their data
+	docker stop $(PG_CONTAINER) $(NATS_CONTAINER)
 
 migrate: ## Needs a .env file, see .env.example
 	set -a && . ./.env && set +a && go run ./cmd/market migrate
@@ -82,6 +91,12 @@ run: migrate ## The application. Needs `make web` for the pages
 
 audit: ## Do the modules agree about every purchase? Fails when they do not
 	set -a && . ./.env && set +a && go run ./cmd/market audit
+
+events: ## Events that a listener failed on five times. `make events-replay` sends them again
+	set -a && . ./.env && set +a && go run ./cmd/market events
+
+events-replay:
+	set -a && . ./.env && set +a && go run ./cmd/market events replay
 
 run-provider: ## The fake payment provider, next to `make run`
 	set -a && . ./.env && set +a && go run ./cmd/fakepay

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a command against a fresh stage 2: the application on 127.0.0.1:18082 and the fake payment
-# provider on 18083. Both stop with the command. Needs PostgreSQL and `make web`.
+# provider on 18083. Both stop with the command. Needs PostgreSQL, NATS and `make web`.
 set -euo pipefail
 
 work=$(mktemp -d)
@@ -20,6 +20,7 @@ secret() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
 export BASE_URL=http://127.0.0.1:18082 PROVIDER_URL=http://127.0.0.1:18083
 export MARKET_ADDRESS=${BASE_URL#http://} FAKEPAY_ADDRESS=${PROVIDER_URL#http://}
 export MARKET_DATABASE_URL=${E2E_DATABASE_URL:-postgres://market:throwaway@127.0.0.1:18433/e2e}
+export MARKET_BROKER_URL=${MARKET_TEST_NATS_URL:-nats://127.0.0.1:18422} MARKET_BROKER_STREAM=e2e-$$
 export MARKET_TOKEN_SECRET MARKET_WEBHOOK_SECRET
 MARKET_TOKEN_SECRET=$(secret)
 MARKET_WEBHOOK_SECRET=$(secret)

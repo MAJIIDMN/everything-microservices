@@ -134,13 +134,13 @@ func (s *eventSchemas) example(t *testing.T, name string) map[string]any {
 // A listener has its own idea of an event. Each field of it must be in the schema, with the same
 // type. The example goes through the type of the listener and has to come out unchanged.
 func TestListenersReadWhatTheSchemasPromise(t *testing.T) {
-	application, err := app.New(app.Options{DatabaseURL: "postgres://nobody@127.0.0.1:1/none", PoolSize: 1, Log: slog.New(slog.DiscardHandler)})
+	application, err := app.New(app.Options{DatabaseURL: "postgres://nobody@127.0.0.1:1/none", PoolSize: 1, BrokerURL: "nats://127.0.0.1:1", Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer application.Close()
 	heard := map[string]bool{}
-	for _, subscription := range application.Subscriptions() {
+	for _, subscription := range application.Bus.Subscriptions() {
 		name := subscription.EventType + ".v1"
 		heard[name] = true
 		sent := events.example(t, name)

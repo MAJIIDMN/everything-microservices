@@ -38,6 +38,11 @@ func Start(log *slog.Logger, jobs ...Job) *Worker {
 					log.Error("job failed", "job", job.Name, logging.Error(err))
 				}
 				select {
+				case <-w.stop: // before the next select, which picks at random when a call waits as well
+					return
+				default:
+				}
+				select {
 				case <-w.stop:
 					return
 				case <-job.Wake:

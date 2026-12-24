@@ -17,10 +17,9 @@ func newSlowShop(t *testing.T) *shop {
 	return s
 }
 
-// deliverFrom brings the events of these modules to their listeners, one module after the other.
-func (s *shop) deliverFrom(modules ...string) {
+func (s *shop) bring(from ...string) {
 	s.t.Helper()
-	if err := s.app.Deliver(context.Background(), modules...); err != nil {
+	if err := s.deliverFrom(context.Background(), from...); err != nil {
 		s.t.Error(err)
 	}
 }
@@ -56,17 +55,17 @@ func TestAPurchaseIsVisibleStepByStep(t *testing.T) {
 	python := s.addCourse(course{})
 	order, _ := s.paid(ada, python)
 	wantState(ada, order, "pending_payment", "processing")
-	s.deliverFrom("payments")
+	s.bring("payments")
 	wantState(ada, order, "paid", "captured")
 	ada.get(inLibrary(python)).want(404)
 	// The course is as good as owned, and nothing can be undone in between.
 	ada.do("PUT", inCart(python.ID), nil).wantProblem(409, "already_enrolled")
 	cancel(ada, order).wantProblem(409, "order_already_paid")
 	askRefund(ada, order).wantProblem(409, "refund_not_allowed")
-	s.deliverFrom("ordering")
+	s.bring("ordering")
 	wantState(ada, order, "paid", "captured")
 	ada.get(inLibrary(python)).want(200)
-	s.deliverFrom("learning")
+	s.bring("learning")
 	wantState(ada, order, "completed", "captured")
 }
 
@@ -76,15 +75,15 @@ func TestAnImpossibleDeliveryIsUndoneStepByStep(t *testing.T) {
 	python := s.addCourse(course{})
 	order, _ := s.paid(ada, python)
 	s.setStatus(python, "withdrawn")
-	s.deliverFrom("payments", "ordering")
+	s.bring("payments", "ordering")
 	wantState(ada, order, "paid", "captured")
-	s.deliverFrom("learning")
+	s.bring("learning")
 	wantState(ada, order, "refund_pending", "captured")
-	s.deliverFrom("ordering")
+	s.bring("ordering")
 	s.work()
 	s.wait(time.Second)
 	wantState(ada, order, "refund_pending", "captured")
-	s.deliverFrom("payments")
+	s.bring("payments")
 	wantState(ada, order, "refunded", "refunded")
 	ada.get(inLibrary(python)).want(404)
 	equal(t, s.sales(python), 0)
@@ -116,10 +115,10 @@ func TestARefundMayOvertakeTheDelivery(t *testing.T) {
 	ada := s.signedIn("ada", "learner")
 	python := s.addCourse(course{})
 	order, chargeID := s.paid(ada, python)
-	s.deliverFrom("payments")
+	s.bring("payments")
 	// The provider takes the payment back by itself. Learning hears of it before it hears of the order.
 	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
-	s.deliverFrom("payments")
+	s.bring("payments")
 	wantState(ada, order, "paid", "refunded")
 	s.deliver()
 	wantState(ada, order, "refunded", "refunded")
@@ -173,14 +172,13 @@ func TestARevocationMayOvertakeItsGrant(t *testing.T) {
 	ada := s.signedIn("ada", "learner")
 	python := s.addCourse(course{})
 	order, chargeID := s.paid(ada, python)
-	s.deliverFrom("payments", "ordering")
+	s.bring("payments", "ordering")
 	s.hold("EnrolmentGranted")
 	s.webhook(event(chargeID, "charge.refunded", 2)).want(204)
 	s.deliver()
 	wantState(ada, order, "refunded", "refunded")
 	s.release()
-	s.clock.advance(time.Minute) // a count below 0 was refused and is tried again
-	s.deliver()
+	s.replay() // a count below 0 was refused five times
 	wantState(ada, order, "refunded", "refunded")
 	equal(t, s.sales(python), 0)
 	equal(t, s.count("SELECT sales FROM recommendations.courses WHERE id = $1", python.ID), 0)
@@ -198,21 +196,20 @@ func TestARefundAndADeliveryAtTheSameMomentLeaveNoAccess(t *testing.T) {
 		pay(c, order, "tok_slow").want(202)
 		chargeID := s.charge(order).ID
 		s.webhook(event(chargeID, "charge.captured", 2*number)).want(204)
-		s.deliverFrom("payments")
+		s.bring("payments")
 		s.webhook(event(chargeID, "charge.refunded", 2*number+1)).want(204)
 		clients, orders = append(clients, c), append(orders, order)
 	}
 	parallel(8, func(number int) int {
 		if number%2 == 0 {
-			s.deliverFrom("payments")
+			s.bring("payments")
 		} else {
-			s.deliverFrom("ordering")
+			s.bring("ordering")
 		}
 		return 0
 	})
 	s.deliver()
-	s.clock.advance(time.Minute)
-	s.deliver()
+	s.replay()
 	for i, c := range clients {
 		wantState(c, orders[i], "refunded", "refunded")
 	}

@@ -32,10 +32,15 @@ type Data interface {
 	About() (eventType, subject string)
 }
 
-// Bus knows who listens to what.
+// Bus knows who listens to what in this process, and how events travel to others.
 type Bus struct {
+	Retry   time.Duration // the pause after the first failure of a listener. It doubles each time
+	AckWait time.Duration // a listener that says nothing for this long is dead, and another one gets the event
+
 	now         func() time.Time
 	log         *slog.Logger
+	broker      *Broker
+	topology    topology
 	subscribers map[string][]subscriber // by the type of the event
 }
 
@@ -45,8 +50,8 @@ type subscriber struct {
 	handle func(ctx context.Context, tx *Tx, event Event) error
 }
 
-func NewBus(now func() time.Time, log *slog.Logger) *Bus {
-	return &Bus{now: now, log: log, subscribers: map[string][]subscriber{}}
+func NewBus(broker *Broker, now func() time.Time, log *slog.Logger) *Bus {
+	return &Bus{Retry: time.Second, AckWait: reserved, broker: broker, now: now, log: log, subscribers: map[string][]subscriber{}}
 }
 
 // Subscription tells which module listens to a type of event, and which fields it reads.

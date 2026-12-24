@@ -16,7 +16,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Random purchases while things break: the provider, the webhooks, and any write of an event.
+// Random purchases while things break: the provider, the webhooks, the broker, and any write of an
+// event.
 // When everything works again, no money and no course may be in the wrong place.
 //
 // Each run has a number of its own, and a failure prints it. MARKET_FAULT_SEED repeats that run,
@@ -47,6 +48,7 @@ type trouble struct {
 	random *rand.Rand
 	fault  atomic.Int32 // of the provider, for the current step
 	works  bool         // everything does
+	alone  bool         // the broker is away
 }
 
 func (x *trouble) chance(percent int) bool { return x.random.IntN(100) < percent }
@@ -81,7 +83,7 @@ func randomRun(t *testing.T, seed uint64) {
 		if len(orders) > 0 {
 			number = x.random.IntN(len(orders))
 		}
-		switch action := x.random.IntN(17); {
+		switch action := x.random.IntN(18); {
 		case action < 3 || len(orders) == 0:
 			learner := learners[x.random.IntN(2)]
 			chosen := courses[x.random.IntN(3)]
@@ -121,12 +123,26 @@ func randomRun(t *testing.T, seed uint64) {
 			for _, module := range []string{"ordering", "payments", "learning"} {
 				x.exec("UPDATE "+module+".outbox SET next_attempt_at = next_attempt_at + $1 * interval '1 second' WHERE published_at IS NULL", x.random.IntN(90))
 			}
+		case action == 14 && !x.alone:
+			x.alone = true
+			if x.chance(50) {
+				x.broker.Cut()
+			} else {
+				x.broker.LoseAnswer()
+			}
+		case action == 14 || x.alone && x.chance(30):
+			x.reconnect()
 		default:
 			x.background()
 			x.wait(time.Second)
 		}
 		if x.chance(50) {
-			_ = x.app.Deliver(context.Background(), []string{"catalog", "ordering", "payments", "learning"}[x.random.IntN(4)])
+			ctx, cancel := context.Background(), func() {}
+			if x.alone { // an answer that got lost would be awaited for seconds
+				ctx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
+			}
+			_ = x.deliverFrom(ctx, []string{"catalog", "ordering", "payments", "learning"}[x.random.IntN(4)])
+			cancel()
 		}
 	}
 
@@ -134,6 +150,7 @@ func randomRun(t *testing.T, seed uint64) {
 	x.fault.Store(noFault)
 	x.exec("TRUNCATE catalog.broken_writes")
 	x.webhooksWork.Store(true)
+	x.reconnect()
 	report := x.audit()
 	for range 60 {
 		if len(report.Moving) == 0 && report.Err() == nil {
@@ -141,9 +158,7 @@ func randomRun(t *testing.T, seed uint64) {
 		}
 		x.wait(2 * time.Minute)
 		x.background()
-		if err := x.app.Deliver(context.Background()); err != nil {
-			t.Error(err)
-		}
+		x.replay()
 		report = x.audit()
 	}
 	if len(report.Moving) > 0 || report.Err() != nil {
@@ -175,6 +190,12 @@ func (x *trouble) surprise(step int) {
 	defer x.wait(10 * time.Second)
 	// Somebody pays the money back at the provider.
 	x.fakepay.Handler().ServeHTTP(discard{}, httptest.NewRequest("POST", "/charges/"+charge.ID+"/refund", nil))
+}
+
+func (x *trouble) reconnect() {
+	x.broker.Restore()
+	x.awaitBroker()
+	x.alone = false
 }
 
 func (x *trouble) renewAll(clients []*client) {

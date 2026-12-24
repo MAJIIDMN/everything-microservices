@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -85,6 +87,7 @@ func offline(t *testing.T) http.Handler {
 func build(t *testing.T, options app.Options) *app.App {
 	t.Helper()
 	options.TokenSecret, options.WebhookSecret = tokenSecret, webhookSecret
+	options.BrokerURL = cmp.Or(options.BrokerURL, "nats://127.0.0.1:1")
 	if options.Log == nil {
 		options.Log = slog.New(slog.DiscardHandler)
 	}
@@ -92,6 +95,7 @@ func build(t *testing.T, options app.Options) *app.App {
 	if err != nil {
 		t.Fatal(err)
 	}
+	built.Bus.Retry, built.Bus.AckWait = time.Millisecond, time.Second
 	t.Cleanup(built.Close)
 	return built
 }

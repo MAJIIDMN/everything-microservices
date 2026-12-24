@@ -36,6 +36,8 @@ import (
 type Options struct {
 	DatabaseURL string
 	PoolSize    int32 // connections of each module
+	BrokerURL   string
+	Stream      string // the name of this shop at the broker
 
 	Now            func() time.Time // time.Now when it is nil
 	Log            *slog.Logger
@@ -59,17 +61,24 @@ type App struct {
 
 	options    Options
 	pools      []*pgxpool.Pool
-	bus        *messaging.Bus
-	publishers []*messaging.Module
+	broker     *messaging.Broker
+	Bus        *messaging.Bus
+	Publishers []*messaging.Module // the modules that send events
+	Listeners  []*messaging.Module // the modules that handle them
 }
 
-// New connects the modules. The pools connect on first use, so it works without a database.
+// New connects the modules. The pools connect on first use and the broker in the background, so it
+// works without either.
 func New(options Options) (*App, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	bus := messaging.NewBus(options.Now, options.Log)
-	a := &App{options: options, bus: bus}
+	broker, err := messaging.Connect(options.BrokerURL, options.Stream, options.Log)
+	if err != nil {
+		return nil, err
+	}
+	bus := messaging.NewBus(broker, options.Now, options.Log)
+	a := &App{options: options, broker: broker, Bus: bus}
 	modules := map[string]*messaging.Module{}
 	for _, name := range []string{"identity", "catalog", "ordering", "payments", "learning", "recommendations"} {
 		pool, err := database.Open(options.DatabaseURL, name, options.PoolSize)
@@ -81,7 +90,10 @@ func New(options Options) (*App, error) {
 		modules[name] = bus.Module(name, pool)
 	}
 	for _, name := range []string{"catalog", "ordering", "payments", "learning"} {
-		a.publishers = append(a.publishers, modules[name])
+		a.Publishers = append(a.Publishers, modules[name])
+	}
+	for _, name := range []string{"catalog", "ordering", "payments", "learning", "recommendations"} {
+		a.Listeners = append(a.Listeners, modules[name])
 	}
 	a.Identity = identity.New(modules["identity"], identity.Options{RegistrationsPerAddress: options.RegistrationsPerAddress})
 	a.Catalog = catalog.New(modules["catalog"])
@@ -101,11 +113,13 @@ func (a *App) Close() {
 	for _, pool := range a.pools {
 		pool.Close()
 	}
+	a.broker.Close()
 }
 
-// Ready returns an error when a module cannot reach its data.
+// Ready returns an error when a module cannot reach its data, or when the broker does not answer.
+// Nothing may stop sending requests because of it: they work without the broker.
 func (a *App) Ready(ctx context.Context) error {
-	var errs []error
+	errs := []error{a.broker.Ready(ctx)}
 	for _, pool := range a.pools {
 		errs = append(errs, pool.Ping(ctx))
 	}
@@ -120,44 +134,14 @@ func (a *App) Jobs() []worker.Job {
 		{Name: "settle payments", Pause: time.Second, Run: a.Payments.Settle},
 		{Name: "delete expired rows", Pause: 10 * time.Minute, Run: a.Identity.DeleteExpired},
 	}
-	for _, module := range a.publishers {
-		jobs = append(jobs, module.Jobs()...)
+	for _, module := range a.Publishers {
+		jobs = append(jobs, module.Relays()...)
+	}
+	for _, module := range a.Listeners {
+		jobs = append(jobs, module.Listeners()...)
 	}
 	return jobs
 }
-
-// Deliver sends events in place of the relay, for tests. With names it empties the outbox of
-// these modules once, in this order. Without names it goes on until no module has an event that
-// is due.
-func (a *App) Deliver(ctx context.Context, names ...string) error {
-	publishers := a.publishers
-	if names != nil {
-		publishers = nil
-		for _, name := range names {
-			i := slices.IndexFunc(a.publishers, func(m *messaging.Module) bool { return m.Name == name })
-			publishers = append(publishers, a.publishers[i])
-		}
-	}
-	for busy := true; busy; {
-		busy = false
-		for _, module := range publishers {
-			for {
-				found, err := module.Deliver(ctx)
-				if err != nil {
-					return err
-				}
-				if !found {
-					break
-				}
-				busy = names == nil
-			}
-		}
-	}
-	return nil
-}
-
-// Subscriptions lists who listens to which event.
-func (a *App) Subscriptions() []messaging.Subscription { return a.bus.Subscriptions() }
 
 func (a *App) routes() httpapi.Routes {
 	callers := httpapi.Callers{Tokens: auth.Tokens{Secret: []byte(a.options.TokenSecret), Now: a.options.Now}}

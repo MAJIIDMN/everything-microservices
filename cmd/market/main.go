@@ -4,6 +4,8 @@
 //	market migrate  bring the database up to date
 //	market migrate expand  only what can run while the stage before still serves
 //	market audit    compare what the modules know about orders, payments and courses
+//	market events   list the events that a listener failed on five times
+//	market events replay  send them again
 package main
 
 import (
@@ -25,6 +27,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/web"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
@@ -48,19 +51,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	if err != nil {
 		return err
 	}
-	switch strings.Join(args, " ") {
-	case "":
+	command := strings.Join(args, " ")
+	switch command {
+	case "", "audit", "events", "events replay":
 	case "migrate":
 		return database.Migrate(ctx, cfg.DatabaseURL)
 	case "migrate expand":
 		return database.Expand(ctx, cfg.DatabaseURL)
-	case "audit":
-		report, err := audit.Run(ctx, cfg.DatabaseURL)
-		if err != nil {
-			return err
-		}
-		fmt.Print(report)
-		return report.Err()
 	default:
 		return fmt.Errorf("unknown arguments %q", args)
 	}
@@ -68,6 +65,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	shop, err := app.New(app.Options{
 		DatabaseURL:             cfg.DatabaseURL,
 		PoolSize:                cfg.DBPoolSize,
+		BrokerURL:               cfg.BrokerURL,
+		Stream:                  cfg.Stream,
 		Log:                     log,
 		TokenSecret:             cfg.TokenSecret,
 		RegistrationsPerAddress: cfg.RegistrationsPerAddress,
@@ -80,6 +79,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return err
 	}
 	defer shop.Close()
+	if command != "" {
+		return operate(ctx, command, cfg, shop)
+	}
 	handler := shop.Handler()
 	if cfg.WebDir != "" {
 		if _, err := os.Stat(filepath.Join(cfg.WebDir, "index.html")); err != nil {
@@ -115,4 +117,37 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	err = errors.Join(err, server.Shutdown(grace), <-rounds)
 	log.Info("stopped")
 	return err
+}
+
+// operate runs a command for the people who look after the shop.
+func operate(ctx context.Context, command string, cfg config.Config, shop *app.App) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	// The connection to the broker is made in the background.
+	for started := time.Now(); shop.Bus.Ready(ctx) != nil; time.Sleep(50 * time.Millisecond) {
+		if time.Since(started) > 5*time.Second {
+			return messaging.ErrNoBroker
+		}
+	}
+	if command == "audit" {
+		report, err := audit.Run(ctx, cfg.DatabaseURL, shop.Bus)
+		if err != nil {
+			return err
+		}
+		fmt.Print(report)
+		return report.Err()
+	}
+	letters, err := shop.Bus.DeadLetters(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, letter := range letters {
+		fmt.Printf("%s failed on %s %s: %s\n", letter.Listener, letter.Event.Type, letter.Event.ID, letter.Reason)
+		if command == "events replay" {
+			errs = append(errs, shop.Bus.Replay(ctx, letter))
+		}
+	}
+	fmt.Printf("%d dead letters\n", len(letters))
+	return errors.Join(errs...)
 }

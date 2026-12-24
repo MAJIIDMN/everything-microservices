@@ -4,43 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
 )
 
-// The relay brings events from the outbox of a module to the listeners. An event can arrive more
-// than once, late, and in another order than it was sent. It cannot get lost.
+// The relay brings events from the outbox of a module to the broker. An event can be sent more than
+// once, late, and in another order than it was written. It cannot get lost: it counts as sent only
+// after the broker has stored it.
 
 const (
 	relays   = 4                // of each module, in each process
-	reserved = 30 * time.Second // an event belongs to one relay for this long
-	giveUp   = 20 * time.Second // earlier than that, so that two relays never work on the same event
-	longest  = time.Minute      // between two attempts
+	reserved = 30 * time.Second // an event belongs to one relay or one listener for this long
+	giveUp   = 20 * time.Second // earlier than that, so that two never work on the same event
 )
 
-// Jobs are the relays of the events that this module publishes.
-func (m *Module) Jobs() []worker.Job {
+// Relays are the jobs that send the events of this module.
+func (m *Module) Relays() []worker.Job {
 	jobs := make([]worker.Job, relays)
 	for i := range jobs {
-		// A new event wakes a relay. The pause finds what is due again, and what another process
-		// has left behind.
-		jobs[i] = worker.Job{Name: "send events of " + m.Name, Pause: time.Second, Wake: m.wake, Run: m.deliverAll}
+		// A new event wakes a relay. The pause finds what was not sent the first time, and what
+		// another process has left behind.
+		jobs[i] = worker.Job{Name: "send events of " + m.Name, Pause: time.Second, Wake: m.wake, Run: m.sendAll}
 	}
 	return jobs
 }
 
-// deliverAll sends events until none is due. It stops after a while, so that a stop of the
-// process does not have to wait for a long queue.
-func (m *Module) deliverAll(ctx context.Context) error {
+// sendAll sends events until none is due. It stops after a while, so that a stop of the process
+// does not have to wait for a long queue.
+func (m *Module) sendAll(ctx context.Context) error {
 	for started := time.Now(); time.Since(started) < 10*time.Second; {
-		if found, err := m.Deliver(ctx); err != nil || !found {
+		found, err := m.Send(ctx)
+		if errors.Is(err, ErrNoBroker) {
+			return nil // the connection reports its loss once, not once per second
+		}
+		if err != nil || !found {
 			return err
 		}
 	}
@@ -55,71 +56,46 @@ func (m *Module) wakeRelay() {
 	}
 }
 
-// Deliver takes the event that waits longest and gives it to every listener. It returns false
-// when none is due. The error of a listener is logged, and the event becomes due again later.
-func (m *Module) Deliver(ctx context.Context) (found bool, err error) {
-	event, attempts, err := m.claim(ctx)
+// Send gives the event that waits longest to the broker. It returns false when none is due.
+func (m *Module) Send(ctx context.Context) (found bool, err error) {
+	// First, so that events stay untouched in the outbox while the broker is away.
+	if _, err := m.bus.consumers(ctx); err != nil {
+		return false, err
+	}
+	if !m.bus.broker.conn.IsConnected() {
+		return false, ErrNoBroker
+	}
+	payload, err := m.claim(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, giveUp)
-	defer cancel()
-	failed := false
-	for _, subscriber := range m.bus.subscribers[event.Type] {
-		if err := subscriber.receive(ctx, event); err != nil {
-			failed = true
-			level := slog.LevelWarn
-			if attempts >= 5 {
-				level = slog.LevelError // it does not go away by itself
-			}
-			m.bus.log.Log(ctx, level, "event not handled", "event", event.ID, "type", event.Type,
-				"module", subscriber.module.Name, "attempt", attempts, logging.Error(err))
-		}
-	}
-	if failed {
-		// 1, 2, 4, ... seconds. A listener that has handled the event ignores it next time.
-		pause := min(longest, time.Second<<min(attempts-1, 10))
-		_, err = m.DB.Exec(ctx, "UPDATE "+m.Name+".outbox SET next_attempt_at = $2 WHERE id = $1", event.ID, m.Now().Add(pause))
+	var event Event
+	if err := json.Unmarshal(payload, &event); err != nil {
 		return true, err
+	}
+	// The id lets the broker drop the second copy when its answer to the first one got lost.
+	broker := m.bus.broker
+	if err := broker.send(ctx, broker.subject(event.Source, event.Type, event.Version), event.ID.String(), nil, payload); err != nil {
+		if errors.Is(err, jetstream.ErrNoStreamResponse) {
+			m.bus.forgetConsumers()
+		}
+		_, later := m.DB.Exec(ctx, "UPDATE "+m.Name+".outbox SET next_attempt_at = $2 WHERE id = $1", event.ID, m.Now().Add(time.Second))
+		return false, errors.Join(err, later)
 	}
 	_, err = m.DB.Exec(ctx, "UPDATE "+m.Name+".outbox SET published_at = $2 WHERE id = $1", event.ID, m.Now())
 	return true, err
 }
 
 // claim reserves an event. The reservation is a time in the row and no lock: it needs no open
-// transaction while the listeners work, and it ends by itself when the process dies.
-func (m *Module) claim(ctx context.Context) (event Event, attempts int, err error) {
+// transaction while the broker works, and it ends by itself when the process dies.
+func (m *Module) claim(ctx context.Context) (payload []byte, err error) {
 	now := m.Now()
-	var payload []byte
 	err = m.DB.QueryRow(ctx, `UPDATE `+m.Name+`.outbox SET attempts = attempts + 1, next_attempt_at = $2
 		WHERE id = (SELECT id FROM `+m.Name+`.outbox WHERE published_at IS NULL AND next_attempt_at <= $1
 			ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING payload, attempts`, now, now.Add(reserved)).Scan(&payload, &attempts)
-	if err != nil {
-		return event, attempts, err
-	}
-	return event, attempts, json.Unmarshal(payload, &event)
-}
-
-// receive lets a module react to an event once. The note in the inbox and the reaction are one
-// transaction, so there is never one without the other.
-func (s subscriber) receive(ctx context.Context, event Event) error {
-	return s.module.InTx(ctx, func(tx *Tx) error {
-		isNew, err := noteEvent(ctx, tx, event.ID)
-		if err != nil || !isNew {
-			return err
-		}
-		return s.handle(ctx, tx, event)
-	})
-}
-
-func noteEvent(ctx context.Context, tx *Tx, id uuid.UUID) (isNew bool, err error) {
-	tag, err := tx.Exec(ctx, "INSERT INTO "+tx.module.Name+".inbox VALUES ($1, $2) ON CONFLICT DO NOTHING", id, tx.module.Now())
-	if err != nil {
-		return false, fmt.Errorf("inbox: %w", err)
-	}
-	return tag.RowsAffected() == 1, nil
+		RETURNING payload`, now, now.Add(reserved)).Scan(&payload)
+	return payload, err
 }

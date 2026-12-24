@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +21,9 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/app"
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
+	"github.com/MAJIIDMN/everything-microservices/internal/testnats"
 )
 
 const (
@@ -51,6 +54,8 @@ func (c *clock) advance(d time.Duration) {
 type shop struct {
 	t       *testing.T
 	url     string
+	broker  *testnats.Proxy
+	stream  string        // at the broker
 	db      *pgxpool.Pool // of the test, it sees everything
 	clock   *clock
 	app     *app.App
@@ -67,6 +72,8 @@ func newShop(t *testing.T) *shop {
 	t.Helper()
 	s := &shop{t: t, url: takeDatabase(t), clock: &clock{}}
 	s.db = openPool(t, s.url, 4)
+	s.broker = testnats.NewProxy(t, testnats.URL(t))
+	s.stream = testnats.Name(t, testnats.URL(t))
 	s.exec(`DO $$ BEGIN
 		EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
 			WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories'));
@@ -89,12 +96,44 @@ func newShop(t *testing.T) *shop {
 	return s
 }
 
-// deliver brings all events to their listeners. In the running application the relay does it.
+// deliver brings all events to their listeners, and those that follow from them. In the running
+// application the relays and listeners do it.
 func (s *shop) deliver() {
 	s.t.Helper()
-	if err := s.app.Deliver(context.Background()); err != nil {
-		s.t.Error(err)
+	for sent := 1; sent > 0; {
+		var err error
+		if sent, err = testnats.Deliver(context.Background(), s.app.Publishers, s.app.Listeners); err != nil {
+			s.t.Error(err)
+			return
+		}
 	}
+}
+
+// deliverFrom brings the events of these modules to their listeners, one module after the other.
+func (s *shop) deliverFrom(ctx context.Context, names ...string) error {
+	for _, name := range names {
+		i := slices.IndexFunc(s.app.Publishers, func(m *messaging.Module) bool { return m.Name == name })
+		if _, err := testnats.Deliver(ctx, s.app.Publishers[i:i+1], s.app.Listeners); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replay sends the dead letters again, as `market events replay` does.
+func (s *shop) replay() {
+	s.t.Helper()
+	letters, err := s.app.Bus.DeadLetters(context.Background())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, letter := range letters {
+		if err := s.app.Bus.Replay(context.Background(), letter); err != nil {
+			s.t.Error(err)
+		}
+	}
+	s.deliver() // to those that failed on them
+	s.deliver() // and what follows
 }
 
 // providerAnswers replaces the provider by one that answers like this.
@@ -147,11 +186,13 @@ func (s *shop) sales(course course) int {
 func (s *shop) start(options app.Options) {
 	s.t.Helper()
 	options.DatabaseURL, options.PoolSize = s.url, 10
+	options.BrokerURL, options.Stream = s.broker.URL, s.stream
 	options.Now = s.clock.Now
 	options.TimeToPay = 30 * time.Minute
 	options.Provider = s.provider
 	options.CheckPaymentsAfter = 2 * time.Minute
 	s.app = build(s.t, options)
+	s.awaitBroker()
 	handler := s.app.Handler()
 	// Most tests look at the state after all events have arrived.
 	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +201,15 @@ func (s *shop) start(options app.Options) {
 			s.deliver()
 		}
 	})
+}
+
+func (s *shop) awaitBroker() {
+	s.t.Helper()
+	for started := time.Now(); s.app.Bus.Ready(context.Background()) != nil; time.Sleep(time.Millisecond) {
+		if time.Since(started) > 10*time.Second {
+			s.t.Fatal("no connection to the broker")
+		}
+	}
 }
 
 // exec changes the database directly, for what the API cannot do.
