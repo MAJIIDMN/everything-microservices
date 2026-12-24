@@ -167,6 +167,49 @@ func TestALateCaptureOfARefundedPaymentStillEnds(t *testing.T) {
 	fillCart(ada, python)
 }
 
+// The provider took the money of a failed attempt and gave it back, before the order heard of the failure.
+func TestAFailureMayArriveAfterTheRefund(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	pay(ada, order, "tok_slow").want(202)
+	chargeID := s.charge(order).ID
+	s.webhook(event(chargeID, "charge.failed", 1)).want(204)
+	s.hold("PaymentFailed")
+	s.webhook(event(chargeID, "charge.captured", 2)).want(204)
+	s.webhook(event(chargeID, "charge.refunded", 3)).want(204)
+	s.deliver()
+	wantState(ada, order, "pending_payment", "refunded")
+	s.release()
+	wantState(ada, order, "pending_payment", "refunded")
+}
+
+// Two attempts for one order take money, and the order cannot be delivered. It is refunded when the
+// money of the second one is back, and not when that of the first one is.
+func TestTheRefundOfAnEarlierAttemptDoesNotEndTheOrder(t *testing.T) {
+	s := newSlowShop(t)
+	ada := s.signedIn("ada", "learner")
+	python := s.addCourse(course{})
+	order := buy(ada, python)
+	pay(ada, order, "tok_slow").want(202)
+	first := s.charge(order).ID
+	s.webhook(event(first, "charge.failed", 1)).want(204)
+	s.deliver()
+	pay(ada, order, "tok_ok").want(202)
+	s.wait(time.Second)
+	s.setStatus(python, "withdrawn")
+	s.deliver()
+	wantState(ada, order, "refund_pending", "captured")
+	s.webhook(event(first, "charge.captured", 2)).want(204)
+	s.webhook(event(first, "charge.refunded", 3)).want(204)
+	s.deliver()
+	wantState(ada, order, "refund_pending", "captured")
+	s.work()
+	s.wait(time.Second)
+	s.deliver()
+	wantState(ada, order, "refunded", "refunded")
+}
+
 func TestARevocationMayOvertakeItsGrant(t *testing.T) {
 	s := newSlowShop(t)
 	ada := s.signedIn("ada", "learner")
