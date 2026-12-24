@@ -1,0 +1,500 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	folder = ".stages" // everything that the measurements make, except for their results
+	port   = "18096"
+	k6     = "grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276"
+	helper = "postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5"
+)
+
+// Shop is one running stage that belongs to the measurements. Its containers have names of their own,
+// so it does not touch the one of `make up`.
+type Shop struct {
+	stage int
+	env   []string
+}
+
+func newShop(stage int) (*Shop, error) {
+	here, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	project := fmt.Sprintf("everything-ms-load-%d", stage)
+	return &Shop{stage: stage, env: append(os.Environ(),
+		"COMPOSE_ENV_FILES="+filepath.Join(here, folder, "env"),
+		"STAGE_SOURCE="+filepath.Join(here, folder, fmt.Sprint(stage)),
+		fmt.Sprintf("STAGE%d_NAME=%s", stage, project), "STAGE_TAG=load",
+		"STAGE_PORT="+port, "STAGE3_PORT="+port, "STAGE_PROVIDER_PORT=18097", "STAGE3_PROVIDER_PORT=18097",
+		"STAGE3_SUBNET=10.231.21", "STAGE3_ROUTES="+filepath.Join(here, folder, "routes"),
+		fmt.Sprintf("STAGE3_USER=%d:%d", os.Getuid(), os.Getgid()),
+	)}, nil
+}
+
+func (s *Shop) project() string { return fmt.Sprintf("everything-ms-load-%d", s.stage) }
+
+func (s *Shop) volumes() []string {
+	if s.stage < 3 {
+		return []string{"db"}
+	}
+	return []string{"core-db", "payments-db", "recommendations-db", "nats"}
+}
+
+// command runs a program and returns what it prints. An error holds what it complained about.
+func command(ctx context.Context, env []string, name string, args ...string) (string, error) {
+	c := exec.CommandContext(ctx, name, args...)
+	c.Env = env
+	c.Cancel = func() error { return c.Process.Signal(os.Interrupt) }
+	c.WaitDelay = 30 * time.Second
+	var output, problems bytes.Buffer
+	c.Stdout, c.Stderr = &output, &problems
+	if err := c.Run(); err != nil {
+		text := strings.TrimSpace(output.String() + problems.String())
+		return output.String(), fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args[:min(len(args), 8)], " "), err, text[max(0, len(text)-1500):])
+	}
+	return output.String(), nil
+}
+
+func docker(ctx context.Context, args ...string) (string, error) {
+	return command(ctx, nil, "docker", args...)
+}
+
+func (s *Shop) compose(ctx context.Context, args ...string) (string, error) {
+	file := fmt.Sprintf("deploy/compose.stage%d.yaml", s.stage)
+	return command(ctx, s.env, "docker", append([]string{"compose", "--file", file}, args...)...)
+}
+
+// remove takes the stage away with its data. The seed stays.
+func (s *Shop) remove(ctx context.Context) error {
+	_, err := s.compose(ctx, "--profile", "*", "down", "--volumes", "--remove-orphans", "--timeout", "10")
+	return err
+}
+
+// start brings back the data of a seed and starts the stage. It returns the time from the start until
+// the shop says that it is ready.
+func (s *Shop) start(ctx context.Context, seed string) (time.Duration, error) {
+	if err := s.remove(ctx); err != nil { // of a run that was stopped
+		return 0, err
+	}
+	if _, err := s.compose(ctx, "up", "--no-start", "--no-build"); err != nil {
+		return 0, err
+	}
+	if err := s.copyVolumes(ctx, seedVolumes(seed), s.project()+"_"); err != nil {
+		return 0, err
+	}
+	if err := s.restoreRoutes(seed); err != nil {
+		return 0, err
+	}
+	return s.up(ctx)
+}
+
+func (s *Shop) up(ctx context.Context) (time.Duration, error) {
+	started := time.Now()
+	if _, err := s.compose(ctx, "up", "--detach", "--no-build", "--wait"); err != nil {
+		return 0, err
+	}
+	for ; ; time.Sleep(50 * time.Millisecond) {
+		answer, err := http.Get("http://127.0.0.1:" + port + "/readyz")
+		if err == nil {
+			_ = answer.Body.Close()
+			if answer.StatusCode == http.StatusOK {
+				return time.Since(started), nil
+			}
+		}
+		if time.Since(started) > time.Minute || ctx.Err() != nil {
+			return 0, errors.Join(errors.New("the stage does not get ready"), err, ctx.Err())
+		}
+	}
+}
+
+// save keeps the data of a stage that has stopped as a seed.
+func (s *Shop) save(ctx context.Context, seed string) error {
+	if _, err := s.compose(ctx, "stop", "--timeout", "60"); err != nil {
+		return err
+	}
+	for _, volume := range s.volumes() {
+		name := seedVolumes(seed) + volume
+		_, _ = docker(ctx, "volume", "rm", name) // there is none at the first time
+		if _, err := docker(ctx, "volume", "create", name); err != nil {
+			return err
+		}
+	}
+	if err := s.copyVolumes(ctx, s.project()+"_", seedVolumes(seed)); err != nil {
+		return err
+	}
+	if s.stage == 3 {
+		return os.CopyFS(routesOf(seed), os.DirFS(filepath.Join(folder, "routes")))
+	}
+	return nil
+}
+
+func seedVolumes(seed string) string { return "everything-ms-seed-" + seed + "-" }
+func routesOf(seed string) string    { return filepath.Join(folder, "routes-"+seed) }
+
+func (s *Shop) copyVolumes(ctx context.Context, from, to string) error {
+	args := []string{"run", "--rm", "--network", "none"}
+	for _, volume := range s.volumes() {
+		args = append(args, "--volume", from+volume+":/from/"+volume+":ro", "--volume", to+volume+":/to/"+volume)
+	}
+	_, err := docker(ctx, append(args, "--entrypoint", "cp", helper, "-a", "/from/.", "/to/")...)
+	return err
+}
+
+func (s *Shop) restoreRoutes(seed string) error {
+	if s.stage < 3 {
+		return nil
+	}
+	source := routesOf(seed)
+	for _, name := range []string{"payments.yaml", "recommendations.yaml", "core.yaml"} {
+		content, err := os.ReadFile(filepath.Join(source, name))
+		target := filepath.Join(folder, "routes", name)
+		if errors.Is(err, os.ErrNotExist) { // this module still works in the core
+			if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, content, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// connect opens a database of the shop. Its network is closed, but this computer can reach a
+// container by its address.
+func (s *Shop) connect(ctx context.Context, service string) (*pgx.Conn, error) {
+	id, err := s.compose(ctx, "ps", "--quiet", service)
+	if err != nil {
+		return nil, err
+	}
+	address, err := docker(ctx, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	user, password := "market", secret("CORE_DB_PASSWORD")
+	switch service {
+	case "payments-db":
+		user, password = "payments", secret("PAYMENTS_DB_PASSWORD")
+	case "recommendations-db":
+		user, password = "recommendations", secret("RECOMMENDATIONS_DB_PASSWORD")
+	}
+	return pgx.Connect(ctx, fmt.Sprintf("postgres://%s:%s@%s:5432/%[1]s", user, password, strings.TrimSpace(address)))
+}
+
+func (s *Shop) mainDatabase() string {
+	if s.stage < 3 {
+		return "db"
+	}
+	return "core-db"
+}
+
+// secret reads a setting of the stages that the measurements start.
+func secret(name string) string {
+	content, _ := os.ReadFile(filepath.Join(folder, "env"))
+	for line := range strings.Lines(string(content)) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), name+"="); ok {
+			return value
+		}
+	}
+	return ""
+}
+
+// audit compares orders, payments and enrolments. Stage 1 has no such command, because one transaction
+// writes all three there. So the audit of stage 2 looks at its data, after the migration to stage 2.
+func (s *Shop) audit(ctx context.Context) (string, error) {
+	if s.stage == 1 {
+		if _, err := s.compose(ctx, "stop", "market"); err != nil {
+			return "", err
+		}
+		run := func(what string) (string, error) {
+			return docker(ctx, "run", "--rm", "--network", s.project()+"_data",
+				"--env", "MARKET_DATABASE_URL=postgres://market:"+secret("CORE_DB_PASSWORD")+"@db:5432/market",
+				"--env", "MARKET_TOKEN_SECRET="+secret("MARKET_TOKEN_SECRET"), "--env", "MARKET_WEBHOOK_SECRET="+secret("WEBHOOK_SECRET"),
+				"--env", "MARKET_PROVIDER_URL=http://nobody", "everything-ms-market:stage-2", what)
+		}
+		if _, err := run("migrate"); err != nil {
+			return "", err
+		}
+		return s.withIndex(ctx, func() (string, error) { return run("audit") })
+	}
+	if s.stage == 2 {
+		return s.withIndex(ctx, func() (string, error) { return s.compose(ctx, "run", "--rm", "migrate", "audit") })
+	}
+	return s.compose(ctx, "run", "--rm", "operator", "audit")
+}
+
+// withIndex helps the audit of stage 2, which counts the owners of each course and takes minutes with
+// this many. The index is gone before a visitor comes.
+func (s *Shop) withIndex(ctx context.Context, audit func() (string, error)) (string, error) {
+	db, err := s.connect(ctx, "db")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
+	if _, err := db.Exec(ctx, "CREATE INDEX for_the_audit ON learning.enrolments (course_id)"); err != nil {
+		return "", err
+	}
+	report, err := audit()
+	_, gone := db.Exec(ctx, "DROP INDEX learning.for_the_audit")
+	return report, errors.Join(err, gone)
+}
+
+// signIn returns an access token for each of the first learners of the seed.
+//
+// It is the login of the shop itself, before the warm-up, because the tokens of the stages differ. So
+// Argon2, which is slow by design, and the limits for logins and registrations are not in the numbers.
+func signIn(ctx context.Context, people int) ([]string, error) {
+	tokens, errs := make([]string, people), make([]error, people)
+	var wait sync.WaitGroup
+	turns := make(chan struct{}, 4)
+	for i := range people {
+		wait.Go(func() {
+			turns <- struct{}{}
+			defer func() { <-turns }()
+			if ctx.Err() != nil {
+				return
+			}
+			body := fmt.Sprintf(`{"email": "user%d@load.example.com", "password": "load-test-only"}`, 51+i)
+			answer, err := http.Post("http://127.0.0.1:"+port+"/v1/auth/login", "application/json", strings.NewReader(body))
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer func() { _ = answer.Body.Close() }()
+			var session struct {
+				AccessToken string `json:"access_token"`
+			}
+			errs[i] = json.NewDecoder(answer.Body).Decode(&session)
+			if session.AccessToken == "" {
+				errs[i] = fmt.Errorf("the login of learner %d answers %d", 51+i, answer.StatusCode)
+			}
+			tokens[i] = session.AccessToken
+		})
+	}
+	wait.Wait()
+	return tokens, errors.Join(append(errs, ctx.Err())...)
+}
+
+// prepare builds the stages and makes the seeds, unless they are there already. It returns which code
+// each stage runs, so that a result can name it.
+func prepare(ctx context.Context) (code map[int]string, err error) {
+	if err := os.MkdirAll(filepath.Join(folder, "routes"), 0o755); err != nil {
+		return nil, err
+	}
+	env := filepath.Join(folder, "env")
+	if _, err := os.Stat(env); errors.Is(err, os.ErrNotExist) {
+		secrets, err := command(ctx, os.Environ(), "scripts/stage3-env.sh")
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(env, []byte(secrets), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	code = map[int]string{}
+	for stage := 1; stage <= 3; stage++ {
+		fmt.Printf("stage %d: code and images\n", stage)
+		if _, err := command(ctx, os.Environ(), "scripts/source.sh", fmt.Sprint(stage)); err != nil {
+			return nil, err
+		}
+		commit, err := os.ReadFile(filepath.Join(folder, fmt.Sprint(stage), "commit"))
+		if err != nil {
+			return nil, err
+		}
+		if code[stage], err = codeOf(ctx, strings.TrimSpace(string(commit)), stage); err != nil {
+			return nil, err
+		}
+		shop, err := newShop(stage)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := shop.compose(ctx, "build", "--quiet"); err != nil {
+			return nil, err
+		}
+	}
+	sql, err := os.ReadFile("load/seed.sql")
+	if err != nil {
+		return nil, err
+	}
+	made := map[string]string{}
+	path := filepath.Join(folder, "seeds.json")
+	if content, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(content, &made); err != nil {
+			return nil, err
+		}
+	}
+	first := fmt.Sprintf("%s %x", code[1], sha256.Sum256(append(sql, secret("CORE_DB_PASSWORD")...)))
+	const third = " 2" // count up when seedStage3 changes
+	for _, seed := range []struct {
+		name, key string
+		make      func(context.Context) error
+	}{
+		{"1", first, func(ctx context.Context) error { return seedStage1(ctx, string(sql)) }},
+		{"2", first + code[2], seedStage2},
+		{"3", first + code[3] + third, seedStage3},
+	} {
+		if made[seed.name] == seed.key {
+			continue
+		}
+		fmt.Printf("stage %s: 5,000 courses, 50,000 users and 200,000 orders\n", seed.name)
+		if err := seed.make(ctx); err != nil {
+			return nil, fmt.Errorf("the seed of stage %s: %w", seed.name, err)
+		}
+		made[seed.name] = seed.key
+		content, _ := json.Marshal(made)
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	for stage := range code { // other rows are another experiment too
+		code[stage] = fmt.Sprintf("%.12s, seed %.12x", code[stage], sha256.Sum256([]byte(made[fmt.Sprint(stage)])))
+	}
+	return code, nil
+}
+
+// codeOf names what a stage runs. For stage 3 it is not the commit, because one that changes a text or
+// adds results changes nothing that is measured.
+func codeOf(ctx context.Context, commit string, stage int) (string, error) {
+	if stage < 3 {
+		return commit, nil
+	}
+	parts, err := command(ctx, os.Environ(), "git", "rev-parse", commit+":cmd", commit+":internal", commit+":contracts", commit+":deploy", commit+":go.sum", commit+":web/src")
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(parts)))[:40], err
+}
+
+func seedStage1(ctx context.Context, sql string) error {
+	shop, err := newShop(1)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shop.remove(context.WithoutCancel(ctx)) }()
+	if err := shop.remove(ctx); err != nil {
+		return err
+	}
+	if _, err := shop.compose(ctx, "run", "--rm", "migrate"); err != nil {
+		return err
+	}
+	db, err := shop.connect(ctx, "db")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
+	rows, vacuum, _ := strings.Cut(sql, "VACUUM") // which has to run alone
+	for _, part := range []string{rows, "VACUUM" + vacuum} {
+		if _, err := db.PgConn().Exec(ctx, part).ReadAll(); err != nil {
+			return err
+		}
+	}
+	return shop.save(ctx, "1")
+}
+
+// seedStage2 lets the migration of stage 2 turn the rows of stage 1 into its own.
+func seedStage2(ctx context.Context) error {
+	shop, err := newShop(2)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shop.remove(context.WithoutCancel(ctx)) }()
+	if _, err := shop.start(ctx, "1"); err != nil {
+		return err
+	}
+	if err := shop.tidy(ctx, "db"); err != nil {
+		return err
+	}
+	return shop.save(ctx, "2")
+}
+
+// seedStage3 does the same, keeps the shop from before the cut-overs for L5, and then moves both
+// modules into their services.
+func seedStage3(ctx context.Context) error {
+	shop, err := newShop(3)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shop.remove(context.WithoutCancel(ctx)) }()
+	if err := shop.remove(ctx); err != nil {
+		return err
+	}
+	if err := errors.Join(os.RemoveAll(routesOf("3")), os.RemoveAll(routesOf("3-core"))); err != nil {
+		return err
+	}
+	for _, name := range []string{"payments.yaml", "recommendations.yaml"} {
+		if err := os.Remove(filepath.Join(folder, "routes", name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	route, err := os.ReadFile("deploy/traefik/routes/core.yaml")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(folder, "routes", "core.yaml"), route, 0o644); err != nil {
+		return err
+	}
+	if _, err := shop.compose(ctx, "up", "--no-start", "--no-build"); err != nil {
+		return err
+	}
+	if _, err := docker(ctx, "run", "--rm", "--network", "none", "--volume", seedVolumes("1")+"db:/from:ro",
+		"--volume", shop.project()+"_core-db:/to", "--entrypoint", "cp", helper, "-a", "/from/.", "/to/"); err != nil {
+		return err
+	}
+	if _, err := shop.up(ctx); err != nil {
+		return err
+	}
+	if err := shop.tidy(ctx, "core-db"); err != nil {
+		return err
+	}
+	if err := shop.save(ctx, "3-core"); err != nil {
+		return err
+	}
+	if _, err := shop.up(ctx); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"payments"}, {"recommendations", "100"}} {
+		if _, err := shop.compose(ctx, append([]string{"run", "--rm", "operator", "cutover"}, args...)...); err != nil {
+			return err
+		}
+	}
+	if err := shop.tidy(ctx, "payments-db", "recommendations-db"); err != nil {
+		return err
+	}
+	return shop.save(ctx, "3")
+}
+
+// tidy audits the new rows, and does what PostgreSQL would do by itself within the next minutes.
+func (s *Shop) tidy(ctx context.Context, databases ...string) error {
+	if report, err := s.audit(ctx); err != nil {
+		return fmt.Errorf("%w\n%s", err, report)
+	}
+	for _, name := range databases {
+		db, err := s.connect(ctx, name)
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(ctx, "VACUUM ANALYZE")
+		if err := errors.Join(err, db.Close(ctx)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

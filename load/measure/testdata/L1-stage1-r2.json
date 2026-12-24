@@ -1,0 +1,10 @@
+{
+ "test": "L1",
+ "stage": 1,
+ "repeat": 2,
+ "measures": {
+  "browse_ms.p(95)": 50
+ },
+ "problems": [],
+ "code": "abc"
+}

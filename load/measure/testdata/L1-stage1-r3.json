@@ -1,0 +1,12 @@
+{
+ "test": "L1",
+ "stage": 1,
+ "repeat": 3,
+ "measures": {
+  "browse_ms.p(95)": 999
+ },
+ "problems": [
+  "the laptop ran on its battery"
+ ],
+ "code": "abc"
+}

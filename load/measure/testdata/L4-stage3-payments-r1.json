@@ -1,0 +1,13 @@
+{
+ "test": "L4",
+ "stage": 3,
+ "target": "payments",
+ "repeat": 1,
+ "measures": {
+  "checkout_failed.rate": 0.125,
+  "checkout_failed_at_s.max": 123,
+  "started_at_s": 120
+ },
+ "problems": [],
+ "code": "abc"
+}

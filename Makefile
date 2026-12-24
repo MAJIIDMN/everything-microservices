@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e test-load measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
 # Which stage `make up` starts. Stages 1 and 2 run the code of their tags, stage 3 the code in this folder.
@@ -80,6 +80,28 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 3.
 
 test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
 	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v ./tests/stage3
+
+# Pinned in load/measure/shop.go.
+K6_IMAGE = $(shell sed -n 's/.*k6 *= "\(.*\)"/\1/p' load/measure/shop.go)
+PROTOCOL := load/protocol.json
+
+test-load: ## Reads the k6 scripts without sending anything
+	for script in mixed checkout saturation; do \
+		docker run --rm --volume $(CURDIR)/load:/load:ro --volume $(CURDIR)/load/measure/testdata/visitors:/run:ro $(K6_IMAGE) \
+			inspect --env RATE=40 --env WARMUP=60 --env MEASURE=300 --env STEPS=15 /load/$$script.js >/dev/null || exit 1; done
+
+measure-plan: ## What a measurement of all stages runs, and how long it takes. PROTOCOL=load/protocol-night.json is shorter
+	go run ./load/measure plan -protocol $(PROTOCOL)
+
+measure: ## Measures all stages, unattended. It goes on where it stopped. See load/README.md first
+	go build -o bin/measure ./load/measure
+	$(shell command -v systemd-inhibit >/dev/null && echo systemd-inhibit --what=idle:sleep --why=measuring) bin/measure run -protocol $(PROTOCOL)
+
+measure-dry: ## Every test for 20 seconds. Proves that the tools work, and its numbers are no results
+	go run ./load/measure run -protocol load/protocol-dry.json -results .stages/dry
+
+comparison: ## docs/COMPARISON.md from the results
+	go run ./load/measure report -protocol $(PROTOCOL)
 
 deploy/.env:
 	scripts/stage3-env.sh > $@

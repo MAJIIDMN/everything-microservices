@@ -1,0 +1,10 @@
+{
+ "test": "L2",
+ "stage": 2,
+ "repeat": 1,
+ "measures": {
+  "held_rate": 120
+ },
+ "problems": [],
+ "code": "abc"
+}

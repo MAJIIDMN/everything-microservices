@@ -1,0 +1,16 @@
+{
+  "dry": true,
+  "seed": 1,
+  "warmup": "5s",
+  "rest": "5s",
+  "tests": [
+    { "id": "L1", "stages": [1, 2, 3], "repeats": 1, "measure": "20s", "rate": 40, "people": 200 },
+    { "id": "L2", "stages": [1, 2, 3], "repeats": 1, "measure": "20s", "rate": 40, "steps": 4, "people": 300 },
+    { "id": "L3", "stages": [1, 2, 3], "repeats": 1, "measure": "20s", "rate": 5, "people": 50 },
+    { "id": "L4", "stages": [1, 2, 3], "repeats": 1, "measure": "20s", "rate": 40, "people": 200, "after": "4s", "outage": "4s" },
+    { "id": "L5", "stages": [3], "repeats": 1, "measure": "25s", "rate": 40, "people": 200, "after": "3s" },
+    { "id": "L6", "stages": [3], "repeats": 1, "measure": "20s", "rate": 40, "people": 200, "after": "4s" },
+    { "id": "L7", "stages": [1, 2, 3], "repeats": 1 },
+    { "id": "L8", "stages": [1, 2, 3], "repeats": 1 }
+  ]
+}
