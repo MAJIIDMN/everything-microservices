@@ -118,6 +118,7 @@ a:hover {
 .button,
 button {
   font: inherit;
+  overflow-wrap: normal;
   cursor: pointer;
 }
 .button {
