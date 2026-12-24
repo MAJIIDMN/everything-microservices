@@ -231,6 +231,7 @@ func TestAnEventDeliveredTwiceIsHandledOnce(t *testing.T) {
 
 func TestAListenerThatFailsIsAskedAgainAlone(t *testing.T) {
 	p := newWorld(t).process()
+	p.bus.Retry = 300 * time.Millisecond // on a busy computer too, the others come before the third try
 	failing, fine := 0, 0
 	var behind []string
 	p.listen("learning", func(ctx context.Context, tx *messaging.Tx, data noted) error {

@@ -48,7 +48,7 @@ The way back is the same table with the places swapped. A command does not remem
 ## Consequences
 
 - The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
-- A command that died should not wait until tomorrow. The provider reports each change six times within 31 seconds, and the worker finds what it missed only for payments that are open or being refunded. If the provider gives money back that nobody asked for while payments stands still, the shop does not hear of it. A longer outage of payments has the same limit.
+- A command that died should not wait until tomorrow. The provider reports each change six times within 31 seconds, and the worker finds what it missed only for payments that are open or being refunded. If the provider gives money back that nobody asked for, and the move died before the routes had moved, the shop does not hear of it. A longer outage of payments has the same limit.
 - The command holds one checksum per row in memory. That is fine for some million payments.
 - The old place keeps its rows as they were. They are overwritten when payments comes back. When the old code goes, a migration has to drop them.
 - The command needs the rights of both database owners, so only the container `operator` gets them, and it only runs when somebody starts it.
