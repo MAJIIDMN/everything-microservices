@@ -210,3 +210,19 @@ func TestRechecksMoveWithThePayments(t *testing.T) {
 	wantState(ada, returned, "refunded", "refunded")
 	s.isBalanced()
 }
+
+// A backup of payments knows nothing of what came after it. The provider then reports a payment a second
+// time, in a new event. The learner has the course already and keeps it.
+func TestARestoredPaymentDoesNotEndAPurchase(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	course := s.addCourse(course{})
+	order := s.own(ada, course)
+	s.exec("UPDATE payments SET status = 'processing', next_check_at = now() - interval '1 day' WHERE order_id = $1", order.at("id"))
+	s.work()
+	s.wait(time.Second)
+	s.work()
+	wantState(ada, order, "completed", "captured")
+	equal(t, s.count("SELECT count(*) FROM payments WHERE status = 'captured' AND refund_requested_at IS NULL"), 1)
+	equal(t, s.sales(course), 1)
+}

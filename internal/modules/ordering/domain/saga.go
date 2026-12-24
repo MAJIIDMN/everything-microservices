@@ -55,8 +55,10 @@ func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e payme
 		return err
 	}
 	isLatest := order.PaymentID != nil && *order.PaymentID == e.PaymentID
-	if isLatest && order.PaymentStatus != nil && *order.PaymentStatus == "refunded" {
-		return nil // the refund was faster than this event, so nothing is paid
+	if isLatest && order.PaymentStatus != nil && (*order.PaymentStatus == "refunded" || *order.PaymentStatus == "captured") {
+		// The refund was faster than this event, so nothing is paid. Or the news is old: payments
+		// tells it again after a backup of its database was restored.
+		return nil
 	}
 	if order.Status != "pending_payment" {
 		// It expired while the payment was running. Nobody waits for the courses any more.
