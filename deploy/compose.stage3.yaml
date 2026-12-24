@@ -64,7 +64,7 @@ x-once: &once # a command that ends
   cpus: 1
 
 x-database: &database
-  image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+  image: postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
   restart: unless-stopped
   shm_size: 128m
   healthcheck: # over TCP, because the server of the first start listens on a socket only

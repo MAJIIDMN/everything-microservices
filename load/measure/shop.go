@@ -22,7 +22,7 @@ const (
 	folder = ".stages" // everything that the measurements make, except for their results
 	port   = "18096"
 	k6     = "grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276"
-	helper = "postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5"
+	helper = "postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 )
 
 // Shop is one running stage that belongs to the measurements. Its containers have names of their own,

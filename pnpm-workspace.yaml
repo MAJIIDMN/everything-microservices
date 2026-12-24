@@ -1,3 +1,8 @@
 packages:
   - web
   - tests/e2e
+# A new version waits a day before it is installed, and one that is published with weaker proof than
+# the version before is refused. Both are signs of a stolen account.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
