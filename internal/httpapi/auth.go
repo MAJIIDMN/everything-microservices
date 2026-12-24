@@ -14,7 +14,7 @@ type SignedInFunc func(w http.ResponseWriter, r *http.Request, caller auth.Ident
 
 // Callers finds out who is calling.
 type Callers struct {
-	Tokens auth.Tokens
+	Tokens auth.Reader
 }
 
 // SignedIn refuses guests before anything else happens.

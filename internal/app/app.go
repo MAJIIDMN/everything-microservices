@@ -151,10 +151,11 @@ func (a *App) Jobs() []worker.Job {
 }
 
 func (a *App) routes() httpapi.Routes {
-	callers := httpapi.Callers{Tokens: auth.Tokens{Secret: []byte(a.options.TokenSecret), Now: a.options.Now}}
+	tokens := auth.Tokens{Secret: []byte(a.options.TokenSecret), Now: a.options.Now}
+	callers := httpapi.Callers{Tokens: tokens.Reader()}
 	routes := httpapi.HealthRoutes(a.Ready)
 	routes["GET /openapi.yaml"] = a.contract
-	maps.Copy(routes, identityapi.Routes(a.Identity, callers))
+	maps.Copy(routes, identityapi.Routes(a.Identity, callers, tokens))
 	maps.Copy(routes, catalogapi.Routes(a.Catalog, callers))
 	maps.Copy(routes, orderingapi.Routes(a.Ordering, callers))
 	maps.Copy(routes, paymentsapi.Routes(a.Payments))

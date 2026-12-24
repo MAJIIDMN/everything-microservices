@@ -16,8 +16,8 @@ type api struct {
 }
 
 // Routes lists what this module answers.
-func Routes(service *domain.Service, callers httpapi.Callers) httpapi.Routes {
-	a := &api{service: service, tokens: callers.Tokens}
+func Routes(service *domain.Service, callers httpapi.Callers, tokens auth.Tokens) httpapi.Routes {
+	a := &api{service: service, tokens: tokens}
 	return httpapi.Routes{
 		"POST /v1/auth/register": a.register,
 		"POST /v1/auth/login":    a.login,

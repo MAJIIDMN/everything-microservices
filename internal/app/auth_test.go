@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -240,18 +242,24 @@ func TestForeignTokensAreRefused(t *testing.T) {
 		}
 		return token
 	}
-	secret := []byte(tokenSecret)
+	// The private key is made from the secret, as in the application.
+	key := func(secret string) ed25519.PrivateKey {
+		seed := sha256.Sum256([]byte("access tokens of the market\n" + secret))
+		return ed25519.NewKeyFromSeed(seed[:])
+	}
+	right := key(tokenSecret)
 	guest := s.guest()
-	guest.token = sign(jwt.SigningMethodHS256, claims(nil), secret)
+	guest.token = sign(jwt.SigningMethodEdDSA, claims(nil), right)
 	guest.get("/v1/me").want(200) // the claims are right, only the changes below are wrong
 	for name, token := range map[string]string{
-		"other secret":    sign(jwt.SigningMethodHS256, claims(nil), []byte("another secret, also 32 bytes long")),
-		"no signature":    sign(jwt.SigningMethodNone, claims(nil), jwt.UnsafeAllowNoneSignatureType),
-		"other algorithm": sign(jwt.SigningMethodHS512, claims(nil), secret),
-		"other issuer":    sign(jwt.SigningMethodHS256, claims(jwt.MapClaims{"iss": "elsewhere"}), secret),
-		"no user":         sign(jwt.SigningMethodHS256, claims(jwt.MapClaims{"sub": "ada"}), secret),
-		"no expiry":       sign(jwt.SigningMethodHS256, claims(jwt.MapClaims{"exp": nil}), secret),
-		"no token":        "not.a.token",
+		"other secret":   sign(jwt.SigningMethodEdDSA, claims(nil), key("another secret, also 32 bytes long")),
+		"no signature":   sign(jwt.SigningMethodNone, claims(nil), jwt.UnsafeAllowNoneSignatureType),
+		"the secret":     sign(jwt.SigningMethodHS256, claims(nil), []byte(tokenSecret)),
+		"the public key": sign(jwt.SigningMethodHS256, claims(nil), []byte(right.Public().(ed25519.PublicKey))),
+		"other issuer":   sign(jwt.SigningMethodEdDSA, claims(jwt.MapClaims{"iss": "elsewhere"}), right),
+		"no user":        sign(jwt.SigningMethodEdDSA, claims(jwt.MapClaims{"sub": "ada"}), right),
+		"no expiry":      sign(jwt.SigningMethodEdDSA, claims(jwt.MapClaims{"exp": nil}), right),
+		"no token":       "not.a.token",
 	} {
 		guest.token = token
 		if answer := guest.get("/v1/me"); answer.Code != 401 {

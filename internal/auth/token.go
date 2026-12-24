@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"time"
@@ -24,11 +25,31 @@ type Identity struct {
 	Name   string // modules store it next to what the user writes. It never changes
 }
 
-// Tokens issues and reads access tokens: JWTs with HMAC-SHA256.
+// Tokens issues access tokens: JWTs with an Ed25519 signature. Only the core can do that. A service
+// that has to know who is calling gets a Reader. If somebody breaks into it, they can read tokens
+// and still not make any.
 type Tokens struct {
 	Secret []byte
 	Now    func() time.Time
 }
+
+// Reader checks access tokens with the public key.
+type Reader struct {
+	Key ed25519.PublicKey
+	Now func() time.Time
+}
+
+func (t Tokens) privateKey() ed25519.PrivateKey {
+	seed := sha256.Sum256(append([]byte("access tokens of the market\n"), t.Secret...))
+	return ed25519.NewKeyFromSeed(seed[:])
+}
+
+// PublicKey is what a Reader needs. It is no secret.
+func (t Tokens) PublicKey() ed25519.PublicKey {
+	return t.privateKey().Public().(ed25519.PublicKey)
+}
+
+func (t Tokens) Reader() Reader { return Reader{Key: t.PublicKey(), Now: t.Now} }
 
 type claims struct {
 	jwt.RegisteredClaims
@@ -38,7 +59,7 @@ type claims struct {
 
 func (t Tokens) Issue(identity Identity) (string, error) {
 	now := t.Now()
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
+	return jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   identity.UserID.String(),
@@ -47,16 +68,16 @@ func (t Tokens) Issue(identity Identity) (string, error) {
 		},
 		Role: identity.Role,
 		Name: identity.Name,
-	}).SignedString(t.Secret)
+	}).SignedString(t.privateKey())
 }
 
 // Read returns false for every token that this application did not issue or that is too old.
-func (t Tokens) Read(token string) (Identity, bool) {
+func (t Reader) Read(token string) (Identity, bool) {
 	var found claims
 	_, err := jwt.ParseWithClaims(token, &found,
-		func(*jwt.Token) (any, error) { return t.Secret, nil },
+		func(*jwt.Token) (any, error) { return t.Key, nil },
 		// The token names an algorithm itself. Only ours counts, or "none" would be accepted.
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(t.Now),
