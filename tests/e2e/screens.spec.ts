@@ -57,6 +57,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await other.sees(paid, 'completed', 'captured')
         await page.getByRole('button', { name: 'Account' }).click()
         await page.getByRole('button', { name: 'Sign out' }).click()
+        // Opening the next page at once would cut off the sign out.
+        await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
         await signIn(page, other)
         await visit(`/orders/${paid.id}/pay`, 'This course is yours.')
         await visit('/orders', 'Completed')
@@ -91,8 +93,10 @@ test('the choice of a theme stays after a reload', async ({ page }) => {
 test('a course can be found, opened and left with the keyboard alone', async ({ page, course }) => {
   const { course: knots } = await course()
   await page.goto('/')
+  const skip = page.getByRole('link', { name: 'Skip to content' })
+  await expect(skip).toBeAttached() // the page may load before React has drawn it
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+  await expect(skip).toBeFocused()
   await page.getByRole('searchbox').focus()
   await page.keyboard.type(knots.title)
   await page.keyboard.press('Enter')
