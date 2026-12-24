@@ -9,7 +9,8 @@ NATS_IMAGE := nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457
 export GOTOOLCHAIN := local
 export MARKET_TEST_DATABASE_URL ?= postgres://market:throwaway@127.0.0.1:$(PG_PORT)/market
 export MARKET_TEST_NATS_URL ?= nats://127.0.0.1:$(NATS_PORT)
-export MARKET_TEST_NATS_IMAGE ?= $(NATS_IMAGE) # for the test that kills its own broker
+# For the test that kills its own broker. A comment behind the value would leave a space in it.
+export MARKET_TEST_NATS_IMAGE ?= $(NATS_IMAGE)
 
 setup: ## Download the modules and packages, build the pinned tools into bin/
 	go mod download
