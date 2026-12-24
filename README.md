@@ -7,7 +7,12 @@ The HTTP contract, the frontend and the end-to-end tests stay the same in all th
 > [!NOTE]
 > Stage 1, the monolith, works: the backend, the frontend and the end-to-end tests. Stages 2 and 3 are plans in the [design](docs/DESIGN.md).
 
-This is a purchase over HTTP, with a payment provider that moves no money ([examples/buy.sh](examples/buy.sh)):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
+  <img src="docs/images/lesson-light.png" alt="A lesson of the course Git without fear. One of three lessons is marked as done, and a form asks for a review.">
+</picture>
+
+A learner can search, buy, study, review and ask for a refund. This is a purchase over HTTP, with a payment provider that moves no money ([examples/buy.sh](examples/buy.sh)):
 
 ```text
 The card is declined
@@ -45,8 +50,10 @@ make seed          # ten courses, a learner and an instructor. Prints their pass
 
 ```mermaid
 flowchart LR
-  C[Client] -->|HTTP| A
+  B[Browser] -->|pages| P[web]
+  B -->|/v1| A
   subgraph M[one process, cmd/market]
+    P
     A[api] --> S[service]
     W[worker] --> S
     S --> Q[store]
@@ -58,7 +65,9 @@ flowchart LR
 
 A payment is stored before the provider is called, and its result arrives later. If the webhook is lost, the worker asks. If the course cannot be delivered, the worker sends the money back. [ADR 0013](docs/adr/0013-provider-calls.md) explains why.
 
-Start reading at [internal/service/payments.go](internal/service/payments.go). The packages are listed in the [design](docs/DESIGN.md#stage-1-as-built).
+The pages are a static React build that only knows the contract, so the later stages keep it as it is. All tabs share one session, see [ADR 0016](docs/adr/0016-one-session-for-all-tabs.md).
+
+Start reading at [internal/service/payments.go](internal/service/payments.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-1-as-built).
 
 ## Use the API
 
@@ -106,13 +115,17 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions, all run with the race detector | 149 | `make test-pg` |
+| Test functions, all run with the race detector | 153 | `make test-pg` |
+| Component and unit tests of the frontend | 96 | `make test-web` |
+| End-to-end tests, with ten journeys and axe on every screen | 21 | `make e2e` |
+| JavaScript of the first page, compressed | 159 KB, the limit is 200 | `make web` |
 | Statements covered, without generated code | 92 % | `go test -coverpkg=./internal/...,./cmd/market -coverprofile=cover.out ./...` |
 | Latency, throughput, memory | To be determined | Measured at the end, on all three stages, with the same load and limits |
 
 ## Limitations
 
 - The provider is fake and keeps its charges in memory. Real payments are not planned.
+- There are no pages for instructors, and the pages are tested in Chromium only.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
 - An access token stays valid for up to 15 minutes after a logout.
 - Behind a proxy all clients share one address, so the limits for login and registration count them together.
