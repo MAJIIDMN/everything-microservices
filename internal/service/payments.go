@@ -20,7 +20,8 @@ import (
 // payment is stored. And whatever the provider reports goes through apply, which locks the order
 // first and only moves a payment forward.
 //
-// Every transaction takes its locks in the same order: the order, the learner, the courses.
+// Every transaction locks the order first and then its courses by id, so none waits for another
+// in a circle.
 
 // Pay starts a payment. Its result comes later, by a webhook or because the worker asks.
 func (s *Service) Pay(ctx context.Context, userID, orderID uuid.UUID, token string) (Order, error) {
