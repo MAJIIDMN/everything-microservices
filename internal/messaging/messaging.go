@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -113,7 +114,12 @@ func (m *Module) InSnapshot(ctx context.Context, read func(tx pgx.Tx) error) err
 
 // Subscribe makes a module listen to one type of event. handle changes data with the
 // transaction it gets, so that the change and the note that the event was handled belong together.
+// A second listener of the same module for a type would never hear of it: the inbox knows the
+// event by then.
 func Subscribe[D any](m *Module, eventType string, handle func(ctx context.Context, tx *Tx, data D) error) {
+	if slices.ContainsFunc(m.bus.subscribers[eventType], func(s subscriber) bool { return s.module.Name == m.Name }) {
+		panic(m.Name + " listens to " + eventType + " twice")
+	}
 	m.bus.subscribers[eventType] = append(m.bus.subscribers[eventType], subscriber{
 		module: m,
 		data:   reflect.TypeFor[D](),

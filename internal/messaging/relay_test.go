@@ -269,3 +269,17 @@ func TestTheOutboxHoldsTheWholeEvent(t *testing.T) {
 		t.Errorf("got %+v", event)
 	}
 }
+
+func TestAModuleListensOnceToAType(t *testing.T) {
+	module := messaging.NewBus(time.Now, slog.New(slog.DiscardHandler)).Module("learning", nil)
+	listen := func() {
+		messaging.Subscribe(module, "Noted", func(context.Context, *messaging.Tx, noted) error { return nil })
+	}
+	listen()
+	defer func() {
+		if recover() == nil {
+			t.Error("the inbox would hide the event from the second listener")
+		}
+	}()
+	listen()
+}
