@@ -119,12 +119,16 @@ func TestGuessingAtManyAccountsIsLimited(t *testing.T) {
 	s := newShop(t)
 	s.signUp("ada@example.com", "learner")
 	guest := s.guest()
-	guesses := parallel(99, func(n int) int { return login(guest, fmt.Sprintf("nobody%d@example.com", n), "a common password").Code })
-	equal(t, guesses, map[int]int{401: 99})
+	for round := range 9 { // hashing them all at once would take longer than a request may
+		guesses := parallel(11, func(n int) int {
+			return login(guest, fmt.Sprintf("nobody%d@example.com", 100*round+n), "a common password").Code
+		})
+		equal(t, guesses, map[int]int{401: 11})
+	}
 	login(guest, "ada@example.com", password).want(200)
 	login(guest, "ada@example.com", password).want(200)
 	login(guest, "nobody@example.com", "a common password").wantProblem(401, "invalid_credentials") // the 100th
-	refused := login(guest, "nobody100@example.com", "a common password").wantProblem(429, "rate_limited")
+	refused := login(guest, "somebody@example.com", "a common password").wantProblem(429, "rate_limited")
 	if refused.Header().Get("Retry-After") == "" {
 		t.Error("it does not say when to try again")
 	}
