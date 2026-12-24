@@ -9,3 +9,4 @@ node_modules/
 /tests/e2e/playwright-report/
 /deploy/traefik/routes/payments.yaml
 /deploy/traefik/routes/recommendations.yaml
+/.stages/

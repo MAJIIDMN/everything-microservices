@@ -1,0 +1,21 @@
+# Stage 2 on one computer. Seen from outside, a modular monolith is a monolith: the same containers
+# with the same limits, and other code inside. That comes from the tag stage-2-modular.
+name: ${STAGE2_NAME:-everything-ms-2}
+
+services:
+  market:
+    extends: { file: compose.stage1.yaml, service: market }
+    image: everything-ms-market:stage-2
+  migrate:
+    extends: { file: compose.stage1.yaml, service: migrate }
+    image: everything-ms-market:stage-2
+  db:
+    extends: { file: compose.stage1.yaml, service: db }
+  fakepay:
+    extends: { file: compose.stage1.yaml, service: fakepay }
+
+networks:
+  front:
+  data: { internal: true }
+volumes:
+  db:

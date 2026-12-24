@@ -1,6 +1,8 @@
 .PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
+# Which stage `make up` starts. Stages 1 and 2 run the code of their tags, stage 3 the code in this folder.
+STAGE := 3
 # Stage 3, and with OBSERVE=1 also Jaeger and Prometheus.
 COMPOSE := docker compose --file deploy/compose.stage3.yaml $(if $(OBSERVE),--file deploy/compose.observe.yaml)
 SHARE := 100
@@ -82,8 +84,12 @@ test-stage3: web ## What only a running stage 3 can show: the gateway, the netwo
 deploy/.env:
 	scripts/stage3-env.sh > $@
 
-up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080. OBSERVE=1 adds Jaeger and Prometheus
+up: deploy/.env $(if $(filter 3,$(STAGE)),web) ## STAGE=1, 2 or 3 in containers, on http://127.0.0.1:18080. OBSERVE=1 adds Jaeger and Prometheus to stage 3
+ifeq ($(STAGE),3)
 	$(COMPOSE) up --build --detach --wait
+else
+	STAGE_SOURCE=$$(scripts/source.sh $(STAGE)) docker compose --file deploy/compose.stage$(STAGE).yaml up --build --detach --wait
+endif
 
 cutover: ## Moves payments into its service, while the shop goes on. `make rollback` moves it back
 	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) run --rm operator cutover payments
@@ -94,8 +100,8 @@ cutover-recommendations: ## Sends SHARE % of the requests for recommendations to
 rollback:
 	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) run --rm operator cutover payments rollback
 
-down: ## Stops it. The data stays, `docker compose -f deploy/compose.stage3.yaml down -v` removes it too
-	docker compose --file deploy/compose.stage3.yaml down --remove-orphans
+down: ## Stops all stages. Their data stays, `docker volume ls --filter name=everything-ms` lists it
+	for stage in 1 2 3; do STAGE_SOURCE=. docker compose --file deploy/compose.stage$$stage.yaml down --remove-orphans; done
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker

@@ -1,4 +1,5 @@
-# Stage 3 on one computer. Only the gateway and the payment provider, which plays the outside
+# Stage 3 on one computer. The limits of the containers that serve the shop add up to 4 CPUs and 4 GB, as in
+# the other stages, see docs/adr/0025. Only the gateway and the payment provider, which plays the outside
 # world, are published, and only on 127.0.0.1. `make up` fills deploy/.env with secrets and starts it.
 name: ${STAGE3_NAME:-everything-ms}
 
@@ -17,7 +18,7 @@ x-program: &program
 x-core: &core
   <<: *program
   image: everything-ms-market
-  build: { context: .., dockerfile: deploy/Dockerfile, target: market }
+  build: { context: "${STAGE_SOURCE:-..}", dockerfile: deploy/Dockerfile, target: market }
   environment: &core-settings
     MARKET_ADDRESS: 0.0.0.0:8080
     MARKET_DATABASE_URL: postgres://market:${CORE_DB_PASSWORD:?}@core-db:5432/market
@@ -36,7 +37,7 @@ x-core: &core
 x-payments: &payments
   <<: *program
   image: everything-ms-payments
-  build: { context: .., dockerfile: deploy/Dockerfile, target: payments }
+  build: { context: "${STAGE_SOURCE:-..}", dockerfile: deploy/Dockerfile, target: payments }
   environment:
     PAYMENTS_ADDRESS: 0.0.0.0:8080
     PAYMENTS_DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD:?}@payments-db:5432/payments
@@ -49,7 +50,7 @@ x-payments: &payments
 x-recommendations: &recommendations
   <<: *program
   image: everything-ms-recommendations
-  build: { context: .., dockerfile: deploy/Dockerfile, target: recommendations }
+  build: { context: "${STAGE_SOURCE:-..}", dockerfile: deploy/Dockerfile, target: recommendations }
   environment:
     RECOMMENDATIONS_ADDRESS: 0.0.0.0:8080
     RECOMMENDATIONS_DATABASE_URL: postgres://recommendations:${RECOMMENDATIONS_DB_PASSWORD:?}@recommendations-db:5432/recommendations
@@ -66,8 +67,6 @@ x-database: &database
   image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
   restart: unless-stopped
   shm_size: 128m
-  mem_limit: 384m
-  cpus: 1
   healthcheck: # over TCP, because the server of the first start listens on a socket only
     test: [CMD-SHELL, 'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER"']
     interval: 1s
@@ -81,8 +80,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    mem_limit: 128m
-    cpus: 0.5
+    mem_limit: 256m
+    cpus: 0.4
     ports: ["127.0.0.1:${STAGE3_PORT:-18080}:8080"]
     volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes:ro"]
     # What it does not trust is what matters most: it has no list of trusted proxies in front of it,
@@ -106,9 +105,9 @@ services:
 
   core:
     <<: *core
-    mem_limit: 256m
+    mem_limit: 512m
     cpus: 1
-    volumes: ["../web/dist:/web:ro"]
+    volumes: ["${STAGE_SOURCE:-..}/web/dist:/web:ro"]
     networks: [front, core-data, broker]
     depends_on:
       core-migrate: { condition: service_completed_successfully }
@@ -135,8 +134,8 @@ services:
 
   payments:
     <<: *payments
-    mem_limit: 128m
-    cpus: 0.5
+    mem_limit: 256m
+    cpus: 0.3
     networks: [front, payments-data, broker]
     depends_on:
       payments-migrate: { condition: service_completed_successfully }
@@ -149,8 +148,8 @@ services:
 
   recommendations:
     <<: *recommendations
-    mem_limit: 128m
-    cpus: 0.5
+    mem_limit: 256m
+    cpus: 0.25
     networks: [front, recommendations-data, broker]
     depends_on:
       recommendations-migrate: { condition: service_completed_successfully }
@@ -163,16 +162,22 @@ services:
 
   core-db:
     <<: *database
+    mem_limit: 1536m
+    cpus: 1.25
     environment: { POSTGRES_USER: market, POSTGRES_DB: market, POSTGRES_PASSWORD: "${CORE_DB_PASSWORD:?}" }
     volumes: ["core-db:/var/lib/postgresql/data"]
     networks: [core-data]
   payments-db:
     <<: *database
+    mem_limit: 640m
+    cpus: 0.3
     environment: { POSTGRES_USER: payments, POSTGRES_DB: payments, POSTGRES_PASSWORD: "${PAYMENTS_DB_PASSWORD:?}" }
     volumes: ["payments-db:/var/lib/postgresql/data"]
     networks: [payments-data]
   recommendations-db:
     <<: *database
+    mem_limit: 384m
+    cpus: 0.2
     environment: { POSTGRES_USER: recommendations, POSTGRES_DB: recommendations, POSTGRES_PASSWORD: "${RECOMMENDATIONS_DB_PASSWORD:?}" }
     volumes: ["recommendations-db:/var/lib/postgresql/data"]
     networks: [recommendations-data]
@@ -181,8 +186,8 @@ services:
     image: nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
     command: [--config, /etc/nats/nats.conf]
     restart: unless-stopped
-    mem_limit: 128m
-    cpus: 0.5
+    mem_limit: 256m
+    cpus: 0.3
     environment:
       NATS_CORE_PASSWORD: ${NATS_CORE_PASSWORD:?}
       NATS_PAYMENTS_PASSWORD: ${NATS_PAYMENTS_PASSWORD:?}
@@ -198,7 +203,7 @@ services:
   fakepay: # the payment provider, which is somebody else's computer in real life
     <<: *program
     image: everything-ms-fakepay
-    build: { context: .., dockerfile: deploy/Dockerfile, target: fakepay }
+    build: { context: "${STAGE_SOURCE:-..}", dockerfile: deploy/Dockerfile, target: fakepay }
     mem_limit: 64m
     cpus: 0.25
     ports: ["127.0.0.1:${STAGE3_PROVIDER_PORT:-18081}:8080"]

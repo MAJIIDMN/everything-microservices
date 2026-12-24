@@ -1,11 +1,11 @@
-# The four programs of stage 3, one image for each. They share the build.
+# The programs of a stage, one image for each. They share the build. Stages 1 and 2 have only market.
 FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go build -trimpath -ldflags=-s -o /out/ ./cmd/market ./cmd/payments ./cmd/recommendations ./cmd/fakepay
+RUN go build -trimpath -ldflags=-s -o /out/ ./cmd/...
 
 # Alpine and not an empty image, because the health checks need its wget.
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base

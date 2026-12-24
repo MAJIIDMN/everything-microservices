@@ -199,7 +199,7 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
 | `tests/stage3` | What only a running stage 3 can show |
 
-`make up` starts it. Only the gateway is published, and the fake provider, which plays the outside world. The gateway tells the core the address of each client, see [ADR 0020](adr/0020-gateway.md).
+`make up` starts it, and `make up STAGE=1` or `STAGE=2` the stages before from their tags. All three have the same 4 CPUs and 4 GB, see [ADR 0025](adr/0025-a-fair-comparison.md). Only the gateway is published, and the fake provider, which plays the outside world. The gateway tells the core the address of each client, see [ADR 0020](adr/0020-gateway.md).
 
 The module payments exists in both programs until the core gives it up for good. Exactly one of them owns the rows, and a trigger refuses the writes of the other, see [ADR 0007](adr/0007-payments-leaves-first.md).
 
@@ -376,7 +376,7 @@ tools/              go.mod that pins the development tools
 web/                React app
 tests/              e2e/, stage3/, upgrade/. Unit, database and contract tests sit next to the code
 load/               k6 scripts and result files
-deploy/             Dockerfile, compose.stage3.yaml, compose.observe.yaml, traefik/, nats/, jaeger/
+deploy/             Dockerfile, one Compose file per stage, compose.observe.yaml, traefik/, nats/, jaeger/
 examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ```

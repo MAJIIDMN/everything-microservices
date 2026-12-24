@@ -1,0 +1,84 @@
+# Stage 1 on one computer: one program and one database. It runs the code of the tag
+# stage-1-monolith, which scripts/source.sh puts into STAGE_SOURCE. `make up STAGE=1` does both.
+#
+# The limits of market and db add up to 4 CPUs and 4 GB, as in the other stages, see docs/adr/0025.
+name: ${STAGE1_NAME:-everything-ms-1}
+
+services:
+  market: &market
+    image: everything-ms-market:stage-1
+    build: { context: "${STAGE_SOURCE:?}", dockerfile: deploy/Dockerfile, target: market }
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 2
+    ports: ["127.0.0.1:${STAGE_PORT:-18080}:8080"]
+    volumes: ["${STAGE_SOURCE:?}/web/dist:/web:ro"]
+    environment:
+      MARKET_ADDRESS: 0.0.0.0:8080
+      MARKET_DATABASE_URL: postgres://market:${CORE_DB_PASSWORD:?}@db:5432/market
+      MARKET_TOKEN_SECRET: ${MARKET_TOKEN_SECRET:?}
+      MARKET_WEB_DIR: /web
+      MARKET_PROVIDER_URL: http://fakepay:8080
+      MARKET_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+      MARKET_TIME_TO_PAY: ${TIME_TO_PAY:-30m}
+      MARKET_CHECK_PAYMENTS_AFTER: ${CHECK_PAYMENTS_AFTER:-2m}
+      MARKET_REGISTRATIONS_PER_ADDRESS: ${REGISTRATIONS_PER_ADDRESS:-20}
+    networks: [front, data]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD, wget, --quiet, --output-document=/dev/null, http://127.0.0.1:8080/healthz]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  migrate:
+    <<: *market
+    command: [migrate]
+    restart: "no"
+    healthcheck: { disable: true }
+    ports: []
+    mem_limit: 64m
+    cpus: 1
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+
+  db:
+    image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+    restart: unless-stopped
+    shm_size: 128m
+    mem_limit: 3g
+    cpus: 2
+    environment: { POSTGRES_USER: market, POSTGRES_DB: market, POSTGRES_PASSWORD: "${CORE_DB_PASSWORD:?}" }
+    volumes: ["db:/var/lib/postgresql/data"]
+    networks: [data]
+    healthcheck: # over TCP, because the server of the first start listens on a socket only
+      test: [CMD-SHELL, 'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER"']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  fakepay: # the payment provider, which is somebody else's computer. The same in every stage
+    image: everything-ms-fakepay
+    build: { context: .., dockerfile: deploy/Dockerfile, target: fakepay }
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    ports: ["127.0.0.1:${STAGE_PROVIDER_PORT:-18081}:8080"]
+    environment:
+      FAKEPAY_ADDRESS: 0.0.0.0:8080
+      FAKEPAY_WEBHOOK_URL: http://market:8080/v1/payments/webhook
+      FAKEPAY_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+    networks: [front]
+
+networks:
+  front:
+  data: { internal: true }
+volumes:
+  db:
