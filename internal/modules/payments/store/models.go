@@ -19,7 +19,7 @@ type Payment struct {
 	ProviderRef       *string
 	FailureCode       *string
 	RefundRequestedAt *time.Time
-	NextCheckAt       time.Time
+	NextCheckAt       *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }

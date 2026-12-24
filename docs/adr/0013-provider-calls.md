@@ -13,6 +13,7 @@ A payment touches two systems, the database and the provider, and either can fai
 3. "Not reached" and "no answer" are different. In the first case the connection failed and there is no charge, so the attempt fails and the learner may try again. In the second case there may be one, so the attempt stays open.
 4. Every report of the provider, from a webhook or from asking, goes through one function, `apply`. It locks the payment first, then moves it forward or does nothing. An event tells ordering, see [ADR 0009](0009-checkout-choreography.md).
 5. The worker asks about payments that are open for more than 2 minutes and sends all refunds. It claims one payment at a time with `SKIP LOCKED` and sets the time of the next check before it calls the provider, so a crash only delays the work.
+6. The worker also asks about payments that have ended, at growing intervals and for 30 days, see [ADR 0022](0022-rechecks.md).
 
 ## Consequences
 

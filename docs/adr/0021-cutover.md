@@ -34,7 +34,7 @@ The way back is the same table with the places swapped. A command does not remem
 **During the move nobody gets an error who does not have to.**
 
 - A new payment waits in the core for up to 5 seconds and then starts in the new place. Nothing has started before that, so asking again is safe.
-- A webhook gets 503, and the provider sends it again. If all six reports get lost, the worker of the new place asks the provider.
+- A webhook gets 503, and the provider sends it again. If all six reports get lost, the worker of the new place asks the provider, also about payments that have ended.
 - An event for payments stays at the broker, which has one consumer for both places.
 - Unsent events move with the outbox and leave from the new place. What was sent from both places is dropped by its id.
 - `market audit` refuses to judge while payments moves, and reports two owners as the worst mistake.
@@ -48,7 +48,7 @@ The way back is the same table with the places swapped. A command does not remem
 ## Consequences
 
 - The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
-- A command that died should not wait until tomorrow. The provider reports each change six times within 31 seconds, and the worker finds what it missed only for payments that are open or being refunded. If the provider gives money back that nobody asked for, and the move died before the routes had moved, the shop does not hear of it. A longer outage of payments has the same limit.
+- A command that died loses no report for good. The provider reports each change six times within 31 seconds, and the worker finds what was missed once payments works again, see [ADR 0022](0022-rechecks.md). Until then nobody can pay.
 - The command holds one checksum per row in memory. That is fine for some million payments.
 - The old place keeps its rows as they were. They are overwritten when payments comes back. When the old code goes, a migration has to drop them.
 - The command needs the rights of both database owners, so only the container `operator` gets them, and it only runs when somebody starts it.

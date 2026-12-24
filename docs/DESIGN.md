@@ -76,13 +76,13 @@ This is the code at the tag `stage-1-monolith`.
 
 `config`, `logging`, `problem` and `testdb` are small packages next to them.
 
-The worker runs in each process and gives every job its own goroutine. Every second it expires orders, and it asks the provider about open payments and sends refunds. Every 10 minutes it deletes old tokens and login attempts. On SIGTERM the process takes no new requests, finishes the open ones and the current round of each job, and stops after 20 seconds at the latest.
+The worker runs in each process and gives every job its own goroutine. Every second it expires orders, and it asks the provider about open payments, sends refunds, and asks again about some payments that have ended. Every 10 minutes it deletes old tokens and login attempts. On SIGTERM the process takes no new requests, finishes the open ones and the current round of each job, and stops after 20 seconds at the latest.
 
 All tables live in one schema without the prefixes of section 5. These differ from section 5:
 
 - `courses` also has `sales`, `updated_at` and a stored `search` vector. `sales` counts completed orders and makes the popular list cheap.
 - `orders` also has `completed_at` and `refund_reason`.
-- `payments` also has `refund_requested_at` and `next_check_at`, which is the queue of the worker, see [ADR 0013](adr/0013-provider-calls.md).
+- `payments` also has `refund_requested_at` and `next_check_at`, which is the queue of the worker, see [ADR 0013](adr/0013-provider-calls.md) and [ADR 0022](adr/0022-rechecks.md).
 - `rate_limit_hits` counts login and registration attempts under a hash of the email and address.
 - There are no `recommendations` tables. Pairs come from a join over the order lines of completed orders.
 - Lists sort by the id where they can, because a UUIDv7 sorts by creation time.
@@ -112,7 +112,6 @@ Known limits:
 - An access token stays valid for up to 15 minutes after a logout.
 - Behind a proxy all clients share one address, so the limits per address count all of them together. Stage 3 reads the address from its gateway.
 - The worker settles one payment after the other. While the provider hangs, that is two or three per round.
-- A charge that starts at the provider after the worker asked for it and got "none" stays unknown, and nobody pays it back. The request would have to arrive minutes late.
 - A page that is loaded again while its refresh is still running can sign the learner out.
 - A course page knows the first 50 courses of a library. Later ones show "Add to cart", and the server refuses.
 
@@ -160,7 +159,7 @@ Each module that publishes has an `outbox`, and each that listens an `inbox`, se
 
 Known limits of stage 2, next to those of stage 1:
 
-- After a payment has failed or was captured, nobody asks the provider about it again. If the provider then takes or returns the money by itself and all six reports get lost, the shop does not notice, and neither does `market audit`. Stage 1 has the same limit. In stage 3 an outage of payments of more than 31 seconds is enough for it.
+- When all six reports about a change get lost, the shop learns of it with the next recheck. A change more than 30 days after the end of a payment stays unknown then, and `market audit` does not see it either, see [ADR 0022](adr/0022-rechecks.md). The tags of stage 1 and stage 2 have no rechecks.
 - Sent events and the notes in the inboxes are never deleted.
 - Both stages cannot serve at the same time. The switch needs a restart.
 - After a crash, the events that were on their way wait for up to 30 seconds.
@@ -234,6 +233,7 @@ sequenceDiagram
 | No payment for 30 minutes | Order `cancelled`. A capture that arrives later is refunded |
 | Enrolment is impossible (course withdrawn) | `EnrolmentRejected`, then `RefundRequested`, then order `refunded` |
 | Webhook is lost | Reconciliation asks the provider about payments `processing` for more than 2 minutes |
+| The provider changes a payment that has ended, and its reports are lost | Rechecks find it. A captured payment that went back ends the order as `refunded`, and money for a failed one is returned |
 | Event is delivered twice | The inbox table drops the second one |
 | Refund arrives before the order that it belongs to | `EnrolmentRejected` with `payment_refunded`, then order `refunded` |
 | Process dies between ordering and payments | The attempt ends as `failed` after a minute, and the learner may try again |

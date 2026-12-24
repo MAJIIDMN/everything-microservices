@@ -1,6 +1,6 @@
 -- name: CreatePayment :one
 INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'processing', $5, sqlc.arg(now), sqlc.arg(now))
+VALUES ($1, $2, $3, $4, 'processing', sqlc.arg(next_check)::timestamptz, sqlc.arg(now), sqlc.arg(now))
 RETURNING *;
 
 -- name: LockPayment :one
@@ -19,13 +19,14 @@ UPDATE payments.payments SET provider_ref = $2 WHERE id = $1;
 -- name: SetPaymentStatus :exec
 -- A refund keeps the reason why the attempt failed.
 UPDATE payments.payments
-SET status = $2, failure_code = COALESCE(sqlc.narg(failure_code), failure_code), updated_at = sqlc.arg(now)
+SET status = $2, failure_code = COALESCE(sqlc.narg(failure_code), failure_code), updated_at = sqlc.arg(now),
+    next_check_at = sqlc.arg(next_check)::timestamptz
 WHERE id = $1;
 
 -- name: RequestRefund :exec
 -- The worker sends it to the provider.
 UPDATE payments.payments
-SET refund_requested_at = sqlc.arg(now)::timestamptz, next_check_at = sqlc.arg(now), updated_at = sqlc.arg(now)
+SET refund_requested_at = sqlc.arg(now)::timestamptz, next_check_at = sqlc.arg(now)::timestamptz, updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
 -- name: RecordEvent :execrows
@@ -43,13 +44,36 @@ SELECT payload FROM payments.provider_events WHERE charge_id = $1 ORDER BY recei
 WITH due AS MATERIALIZED (
     SELECT p.id FROM payments.payments AS p
     WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
-      AND p.next_check_at <= sqlc.arg(now)
+      AND p.next_check_at <= sqlc.arg(now)::timestamptz
     ORDER BY p.next_check_at
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-UPDATE payments.payments SET next_check_at = sqlc.arg(next_check) FROM due WHERE payments.id = due.id
+UPDATE payments.payments SET next_check_at = sqlc.arg(next_check)::timestamptz FROM due WHERE payments.id = due.id
 RETURNING payments.*;
+
+-- name: ClaimEnded :one
+-- A payment that has ended, to ask the provider once more. The next time comes after as long as it
+-- has been over by now, so the intervals double. The last time is when it ended at last_end.
+WITH due AS MATERIALIZED (
+    SELECT p.id FROM payments.payments AS p
+    WHERE p.status IN ('captured', 'failed') AND p.refund_requested_at IS NULL
+      AND p.next_check_at <= sqlc.arg(now)::timestamptz
+    ORDER BY p.next_check_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE payments.payments
+SET next_check_at = GREATEST(sqlc.arg(soonest)::timestamptz,
+    sqlc.arg(now)::timestamptz + LEAST(sqlc.arg(now)::timestamptz - updated_at, updated_at - sqlc.arg(last_end)::timestamptz))
+FROM due WHERE payments.id = due.id
+RETURNING payments.*;
+
+-- name: EndChecks :exec
+-- Runs after an answer. Without one the last question is asked again.
+UPDATE payments.payments SET next_check_at = NULL
+WHERE id = $1 AND status IN ('captured', 'failed') AND refund_requested_at IS NULL
+  AND updated_at <= sqlc.arg(last_end);
 
 -- name: Place :one
 SELECT state FROM payments.ownership;

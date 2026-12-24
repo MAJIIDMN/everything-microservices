@@ -156,7 +156,11 @@ func randomRun(t *testing.T, seed uint64) {
 	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
 	x.reconnect()
-	x.cutover(x.chance(50)) // whatever the moves before have left behind
+	x.cutover(x.chance(50))     // whatever the moves before have left behind
+	x.wait(31 * 24 * time.Hour) // nothing that the provider did is reported again, but the last recheck is due
+	for range 10 {
+		x.background()
+	}
 	report := x.audit()
 	for range 60 {
 		if len(report.Moving) == 0 && report.Err() == nil {
@@ -173,7 +177,8 @@ func randomRun(t *testing.T, seed uint64) {
 	x.compareWithProvider(seed)
 }
 
-// surprise lets the provider do something that nobody asked for with one of its charges.
+// surprise lets the provider do something that nobody asked for with one of its charges. Its reports
+// may get lost: payments may be stopped, moving or unable to write. Then only the rechecks find it.
 func (x *trouble) surprise(step int) {
 	charges := x.fakepay.Charges()
 	if len(charges) == 0 {
@@ -181,23 +186,23 @@ func (x *trouble) surprise(step int) {
 	}
 	number := x.random.IntN(len(charges))
 	charge := charges[number]
-	// What follows has to be heard. Nobody asks again about a payment that has failed or was
-	// captured, which is a known limit in docs/DESIGN.md.
-	x.everywhere("TRUNCATE faults.broken_writes")
-	x.webhooksWork.Store(true)
-	x.service.stopped.Store(false)
-	x.cutover(!x.isMoved()) // finishes a move that died, also when only the route is missing
 	if charge.Status == "processing" {
-		x.webhook(event(charge.ID, "charge.failed", step))
+		x.tell(event(charge.ID, "charge.failed", step))
 		x.wait(10 * time.Second)
 		if charge = x.fakepay.Charges()[number]; charge.Status == "captured" { // and yet it took the money
-			x.webhook(event(charge.ID, "charge.captured", 100+step))
+			x.tell(event(charge.ID, "charge.captured", 100+step))
 		}
 		return
 	}
 	defer x.wait(10 * time.Second)
 	// Somebody pays the money back at the provider.
 	x.fakepay.Handler().ServeHTTP(discard{}, httptest.NewRequest("POST", "/charges/"+charge.ID+"/refund", nil))
+}
+
+func (x *trouble) tell(event map[string]any) {
+	if x.webhooksArrive() {
+		x.webhook(event)
+	}
 }
 
 func (x *trouble) reconnect() {

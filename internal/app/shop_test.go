@@ -91,7 +91,7 @@ func newShop(t *testing.T) *shop {
 	}
 	// Both sides talk over real connections. The provider only works while the test waits.
 	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.webhooksWork.Load() || s.webhooksMoved() && s.service.stopped.Load() {
+		if !s.webhooksArrive() {
 			w.WriteHeader(500)
 			return
 		}
@@ -240,6 +240,11 @@ func (s *shop) webhooks() http.Handler {
 		return s.andDeliver(s.service.handler)
 	}
 	return s.handler
+}
+
+// webhooksArrive tells whether a report reaches a program at all.
+func (s *shop) webhooksArrive() bool {
+	return s.webhooksWork.Load() && !(s.webhooksMoved() && s.service.stopped.Load())
 }
 
 func (s *shop) webhooksMoved() bool {

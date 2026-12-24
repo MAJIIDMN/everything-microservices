@@ -12,16 +12,59 @@ import (
 	"github.com/google/uuid"
 )
 
-const claimUnsettled = `-- name: ClaimUnsettled :one
+const claimEnded = `-- name: ClaimEnded :one
 WITH due AS MATERIALIZED (
     SELECT p.id FROM payments.payments AS p
-    WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
-      AND p.next_check_at <= $2
+    WHERE p.status IN ('captured', 'failed') AND p.refund_requested_at IS NULL
+      AND p.next_check_at <= $2::timestamptz
     ORDER BY p.next_check_at
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-UPDATE payments.payments SET next_check_at = $1 FROM due WHERE payments.id = due.id
+UPDATE payments.payments
+SET next_check_at = GREATEST($1::timestamptz,
+    $2::timestamptz + LEAST($2::timestamptz - updated_at, updated_at - $3::timestamptz))
+FROM due WHERE payments.id = due.id
+RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
+`
+
+type ClaimEndedParams struct {
+	Soonest time.Time
+	Now     time.Time
+	LastEnd time.Time
+}
+
+// A payment that has ended, to ask the provider once more. The next time comes after as long as it
+// has been over by now, so the intervals double. The last time is when it ended at last_end.
+func (q *Queries) ClaimEnded(ctx context.Context, arg ClaimEndedParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, claimEnded, arg.Soonest, arg.Now, arg.LastEnd)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.ProviderRef,
+		&i.FailureCode,
+		&i.RefundRequestedAt,
+		&i.NextCheckAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const claimUnsettled = `-- name: ClaimUnsettled :one
+WITH due AS MATERIALIZED (
+    SELECT p.id FROM payments.payments AS p
+    WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
+      AND p.next_check_at <= $2::timestamptz
+    ORDER BY p.next_check_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE payments.payments SET next_check_at = $1::timestamptz FROM due WHERE payments.id = due.id
 RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
 `
 
@@ -53,7 +96,7 @@ func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) 
 
 const createPayment = `-- name: CreatePayment :one
 INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'processing', $5, $6, $6)
+VALUES ($1, $2, $3, $4, 'processing', $5::timestamptz, $6, $6)
 RETURNING id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at
 `
 
@@ -62,7 +105,7 @@ type CreatePaymentParams struct {
 	OrderID     uuid.UUID
 	AmountMinor int64
 	Currency    string
-	NextCheckAt time.Time
+	NextCheck   time.Time
 	Now         time.Time
 }
 
@@ -72,7 +115,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		arg.OrderID,
 		arg.AmountMinor,
 		arg.Currency,
-		arg.NextCheckAt,
+		arg.NextCheck,
 		arg.Now,
 	)
 	var i Payment
@@ -90,6 +133,23 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const endChecks = `-- name: EndChecks :exec
+UPDATE payments.payments SET next_check_at = NULL
+WHERE id = $1 AND status IN ('captured', 'failed') AND refund_requested_at IS NULL
+  AND updated_at <= $2
+`
+
+type EndChecksParams struct {
+	ID      uuid.UUID
+	LastEnd time.Time
+}
+
+// Runs after an answer. Without one the last question is asked again.
+func (q *Queries) EndChecks(ctx context.Context, arg EndChecksParams) error {
+	_, err := q.db.Exec(ctx, endChecks, arg.ID, arg.LastEnd)
+	return err
 }
 
 const eventsOfCharge = `-- name: EventsOfCharge :many
@@ -229,7 +289,7 @@ func (q *Queries) RecordEvent(ctx context.Context, arg RecordEventParams) (int64
 
 const requestRefund = `-- name: RequestRefund :exec
 UPDATE payments.payments
-SET refund_requested_at = $1::timestamptz, next_check_at = $1, updated_at = $1
+SET refund_requested_at = $1::timestamptz, next_check_at = $1::timestamptz, updated_at = $1
 WHERE id = $2
 `
 
@@ -260,7 +320,8 @@ func (q *Queries) SetCharge(ctx context.Context, arg SetChargeParams) error {
 
 const setPaymentStatus = `-- name: SetPaymentStatus :exec
 UPDATE payments.payments
-SET status = $2, failure_code = COALESCE($3, failure_code), updated_at = $4
+SET status = $2, failure_code = COALESCE($3, failure_code), updated_at = $4,
+    next_check_at = $5::timestamptz
 WHERE id = $1
 `
 
@@ -269,6 +330,7 @@ type SetPaymentStatusParams struct {
 	Status      string
 	FailureCode *string
 	Now         time.Time
+	NextCheck   time.Time
 }
 
 // A refund keeps the reason why the attempt failed.
@@ -278,6 +340,7 @@ func (q *Queries) SetPaymentStatus(ctx context.Context, arg SetPaymentStatusPara
 		arg.Status,
 		arg.FailureCode,
 		arg.Now,
+		arg.NextCheck,
 	)
 	return err
 }

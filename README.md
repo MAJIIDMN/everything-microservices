@@ -143,7 +143,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions, all run with the race detector | 225 | `make test-pg test-stage3` |
+| Test functions, all run with the race detector | 233 | `make test-pg test-stage3` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 96 | `make test-web` |

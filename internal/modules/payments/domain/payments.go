@@ -69,7 +69,7 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 		OrderID:     start.OrderID,
 		AmountMinor: start.AmountMinor,
 		Currency:    start.Currency,
-		NextCheckAt: now.Add(s.options.CheckAfter),
+		NextCheck:   now.Add(s.options.CheckAfter),
 		Now:         now,
 	})
 	var pg *pgconn.PgError
@@ -153,11 +153,8 @@ func (s *Service) HandleEvent(ctx context.Context, event ProviderEvent) error {
 		payment, err := q.PaymentOfCharge(ctx, &event.ChargeID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The answer that names the charge is still on its way, see storeCharge. If both
-			// commit at the same moment, neither sees the other, and the worker asks later.
-			//
-			// shortcut: a charge that starts after the worker asked for it and got "none" stays
-			// unknown, and its money is not paid back. Refund unknown charges once a provider
-			// can deliver a request minutes late.
+			// commit at the same moment, neither sees the other, and the worker asks later. It also
+			// finds a charge that starts after the provider has said that there is none.
 			s.options.Log.WarnContext(ctx, "event for an unknown charge", "event", event.ID)
 			return nil
 		}
@@ -204,8 +201,9 @@ func (s *Service) apply(ctx context.Context, tx *messaging.Tx, q *store.Queries,
 	default:
 		return nil
 	}
+	now := s.module.Now()
 	err = q.SetPaymentStatus(ctx, store.SetPaymentStatusParams{
-		ID: payment.ID, Status: report.status, FailureCode: report.failureCode, Now: s.module.Now()})
+		ID: payment.ID, Status: report.status, FailureCode: report.failureCode, Now: now, NextCheck: now.Add(s.options.CheckAfter)})
 	if err != nil {
 		return err
 	}
@@ -217,9 +215,16 @@ func refunded(payment store.Payment) public.PaymentRefunded {
 		AmountMinor: payment.AmountMinor, Currency: payment.Currency}
 }
 
-// Settle sends the refunds, and asks about payments that the provider did not report. It
-// takes one payment after the other and stops after a while, so that a stop of the process does
-// not have to wait for a long round.
+// A payment that has ended can still change at the provider, and the reports about it can get lost.
+// So the worker keeps asking: after CheckAfter, and then each time after twice as long.
+const (
+	keepAsking = 30 * 24 * time.Hour // after the end of a payment, see docs/adr/0022-rechecks.md
+	rechecks   = 10                  // per round, which bounds what a long queue asks of the provider
+)
+
+// Settle sends the refunds, and asks about payments that the provider did not report. After those
+// it asks about some that have ended. It takes one payment after the other and stops after a while,
+// so that a stop of the process does not have to wait for a long round.
 //
 // shortcut: with a provider that needs seconds for an answer, one process settles only a few
 // payments per round. Ask in parallel once the queue grows.
@@ -227,10 +232,16 @@ func (s *Service) Settle(ctx context.Context) error {
 	if here, err := s.Here(ctx); err != nil || !here {
 		return err
 	}
+	rechecked := 0
 	for started := time.Now(); time.Since(started) < 10*time.Second; {
 		now := s.module.Now()
-		payment, err := s.queries.ClaimUnsettled(ctx, store.ClaimUnsettledParams{
-			Now: now, NextCheck: now.Add(s.options.CheckAfter)})
+		soonest := now.Add(s.options.CheckAfter)
+		payment, err := s.queries.ClaimUnsettled(ctx, store.ClaimUnsettledParams{Now: now, NextCheck: soonest})
+		isOpen := err == nil
+		if errors.Is(err, pgx.ErrNoRows) && rechecked < rechecks {
+			rechecked++
+			payment, err = s.queries.ClaimEnded(ctx, store.ClaimEndedParams{Now: now, Soonest: soonest, LastEnd: now.Add(-keepAsking)})
+		}
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(moved(err), public.ErrMoved) {
 			return nil
 		}
@@ -243,7 +254,10 @@ func (s *Service) Settle(ctx context.Context) error {
 		}
 		if errors.Is(err, provider.ErrNoAnswer) {
 			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
-			continue
+			if isOpen {
+				continue
+			}
+			return nil // a recheck can wait until the provider answers again
 		}
 		if err != nil {
 			return fmt.Errorf("payment %s: %w", payment.ID, err) // the next round goes on with the others
@@ -263,19 +277,25 @@ func (s *Service) settle(ctx context.Context, payment store.Payment) error {
 		})
 	}
 	charge, err := s.options.Provider.FindCharge(ctx, payment.ID.String())
-	if errors.Is(err, provider.ErrNoCharge) {
-		return s.closeUnsent(ctx, payment, "not_received")
-	}
-	if err != nil {
+	hasCharge := !errors.Is(err, provider.ErrNoCharge)
+	if err != nil && hasCharge {
 		return err
 	}
 	return s.inTx(ctx, func(tx *messaging.Tx, q *store.Queries) error {
 		if _, err := q.LockPayment(ctx, payment.ID); err != nil {
 			return err
 		}
-		if err := q.SetCharge(ctx, store.SetChargeParams{ID: payment.ID, ProviderRef: &charge.ID}); err != nil {
+		notReceived := "not_received"
+		says := report{status: "failed", failureCode: &notReceived}
+		if hasCharge {
+			if err := q.SetCharge(ctx, store.SetChargeParams{ID: payment.ID, ProviderRef: &charge.ID}); err != nil {
+				return err
+			}
+			says = report{status: charge.Status, failureCode: charge.FailureCode}
+		}
+		if err := s.apply(ctx, tx, q, payment, says); err != nil {
 			return err
 		}
-		return s.apply(ctx, tx, q, payment, report{status: charge.Status, failureCode: charge.FailureCode})
+		return q.EndChecks(ctx, store.EndChecksParams{ID: payment.ID, LastEnd: s.module.Now().Add(-keepAsking)})
 	})
 }
