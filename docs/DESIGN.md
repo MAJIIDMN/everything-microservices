@@ -110,7 +110,7 @@ A transaction that pays, delivers or refunds locks the order first and then its 
 Known limits:
 
 - An access token stays valid for up to 15 minutes after a logout.
-- Behind a proxy all clients share one address, so the limits per address count all of them together.
+- Behind a proxy all clients share one address, so the limits per address count all of them together. Stage 3 reads the address from its gateway.
 - The worker settles one payment after the other. While the provider hangs, that is two or three per round.
 - A charge that starts at the provider after the worker asked for it and got "none" stays unknown, and nobody pays it back. The request would have to arrive minutes late.
 - A page that is loaded again while its refresh is still running can sign the learner out.
@@ -195,6 +195,10 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `internal/database/payments` | The migrations of the service |
 | `internal/serve` | Starts and stops a program. The core and the service share it |
 | `internal/contracttest` | Compares answers with a contract, for the tests of both |
+| `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
+| `tests/stage3` | What only a running stage 3 can show |
+
+`make up` starts it. Only the gateway is published, and the fake provider, which plays the outside world. The gateway tells the core the address of each client, see [ADR 0020](adr/0020-gateway.md).
 
 The module payments exists in both programs until the core gives it up for good. Exactly one of them owns the rows, and a trigger refuses the writes of the other, see [ADR 0007](adr/0007-payments-leaves-first.md).
 
@@ -342,7 +346,9 @@ Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentR
 | Reading other people's orders | Ownership check in the query. A foreign id answers 404 |
 | Price tampering | The client never sends a price |
 | Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
-| Service called directly | Services are not published outside the Compose network. Core calls payments with a signed token that is valid for 30 seconds and for payments only |
+| Service called directly | Only the gateway is published, and it does not route the internal calls. Core calls payments with a signed token that is valid for 30 seconds and for payments only |
+| A made-up client address | The gateway replaces the header, and the core reads it on connections from the gateway only |
+| A service that is broken into | It has its own database, network and user at the broker, and can send only its own events |
 | Script injection in course text | Markdown is rendered without raw HTML and images. The policy allows scripts and styles from the same origin only, and nothing inline |
 | Other sites that send or frame requests | `SameSite=Strict` cookie, the access token in a header, `frame-ancestors 'none'` |
 | Secrets in git | `.env.example` only, gitleaks in CI |
@@ -356,9 +362,9 @@ internal/           modules/<name>/{api,public,domain,store}, app/ puts them tog
 scripts/            starts a stage for the end-to-end tests
 tools/              go.mod that pins the development tools
 web/                React app
-tests/              e2e/. Unit, database and contract tests sit next to the code
+tests/              e2e/, stage3/, upgrade/. Unit, database and contract tests sit next to the code
 load/               k6 scripts and result files
-deploy/             compose.stage1.yaml, compose.stage2.yaml, compose.stage3.yaml, traefik/
+deploy/             Dockerfile, compose.stage3.yaml, traefik/, nats/
 examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ```

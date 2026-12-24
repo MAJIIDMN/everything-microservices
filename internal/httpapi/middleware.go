@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +25,7 @@ func (s *Server) middleware(mux *http.ServeMux) http.Handler {
 		ctx, cancel := context.WithTimeout(logging.WithRequestID(r.Context(), id), s.timeout())
 		defer cancel()
 		r = r.WithContext(ctx)
+		s.findClient(r)
 		w := &statusWriter{ResponseWriter: rw}
 		w.Header().Set("X-Request-Id", id)
 
@@ -43,6 +47,19 @@ func (s *Server) middleware(mux *http.ServeMux) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// findClient puts the address of the client in the place of the gateway's. Everybody can send the
+// header, so it only counts on a connection from the gateway. The gateway writes the address that it
+// sees behind what a client has sent, so only the last one is true.
+func (s *Server) findClient(r *http.Request) {
+	if s.Gateway == "" || ClientAddress(r) != s.Gateway {
+		return
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	if client, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-1])); err == nil {
+		r.RemoteAddr = net.JoinHostPort(client.String(), "0")
+	}
 }
 
 func (s *Server) timeout() time.Duration {

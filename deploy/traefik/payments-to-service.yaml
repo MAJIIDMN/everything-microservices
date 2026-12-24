@@ -1,0 +1,7 @@
+# In the folder routes this file sends the routes of payments to the service.
+http:
+  routers:
+    payments:
+      rule: PathPrefix(`/v1/payments`)
+      priority: 10
+      service: payments

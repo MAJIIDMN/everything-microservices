@@ -1,0 +1,8 @@
+# Only what the Go programs are built from.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!contracts
+**/*_test.go

@@ -29,12 +29,12 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestEveryMistakeIsReportedAtOnce(t *testing.T) {
-	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0", "MARKET_TOKEN_SECRET": "short", "MARKET_TIME_TO_PAY": "30", "MARKET_CHECK_PAYMENTS_AFTER": "9s"}))
+	_, err := config.Load(getenv(map[string]string{"MARKET_DB_POOL_SIZE": "0", "MARKET_TOKEN_SECRET": "short", "MARKET_TIME_TO_PAY": "30", "MARKET_CHECK_PAYMENTS_AFTER": "9s", "MARKET_GATEWAY_ADDRESS": "gateway"}))
 	if err == nil {
 		t.Fatal("a broken configuration was accepted")
 	}
 	for _, name := range []string{"MARKET_DATABASE_URL", "MARKET_BROKER_URL", "MARKET_DB_POOL_SIZE", "MARKET_TOKEN_SECRET", "MARKET_TIME_TO_PAY",
-		"MARKET_PROVIDER_URL", "MARKET_WEBHOOK_SECRET", "MARKET_CHECK_PAYMENTS_AFTER"} {
+		"MARKET_PROVIDER_URL", "MARKET_WEBHOOK_SECRET", "MARKET_CHECK_PAYMENTS_AFTER", "MARKET_GATEWAY_ADDRESS"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is missing in %q", name, err)
 		}

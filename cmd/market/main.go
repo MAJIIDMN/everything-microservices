@@ -70,6 +70,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		BrokerURL:               cfg.BrokerURL,
 		Stream:                  cfg.Stream,
 		Log:                     log,
+		Gateway:                 cfg.Gateway,
 		TokenSecret:             cfg.TokenSecret,
 		RegistrationsPerAddress: cfg.RegistrationsPerAddress,
 		TimeToPay:               cfg.TimeToPay,

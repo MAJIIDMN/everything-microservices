@@ -47,8 +47,8 @@ func (c Callers) Caller(r *http.Request) (auth.Identity, bool) {
 	return c.Tokens.Read(token)
 }
 
-// ClientAddress is the address of the connection. shortcut: behind a proxy all clients share its
-// address, read a header of the proxy once there is one.
+// ClientAddress is where a request comes from: the other end of the connection, or what the gateway
+// says about it.
 func ClientAddress(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

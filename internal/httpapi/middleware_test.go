@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,5 +88,34 @@ func TestRetryAfterIsNeverTooEarly(t *testing.T) {
 	writeProblem(answer, httptest.NewRequest("GET", "/", nil), &problem.Error{Code: problem.RateLimited, RetryAfter: 59100 * time.Millisecond})
 	if got := answer.Header().Get("Retry-After"); got != "60" {
 		t.Errorf("got %s", got)
+	}
+}
+
+func TestOnlyTheGatewayNamesTheClient(t *testing.T) {
+	const gateway = "10.0.0.2"
+	for name, test := range map[string]struct {
+		gateway, peer string
+		header        []string
+		want          string
+	}{
+		"through the gateway":       {gateway, "10.0.0.2:4000", []string{"203.0.113.7"}, "203.0.113.7"},
+		"a client that made one up": {gateway, "10.0.0.2:4000", []string{"1.1.1.1, 203.0.113.7"}, "203.0.113.7"},
+		"in a header of its own":    {gateway, "10.0.0.2:4000", []string{"1.1.1.1", "203.0.113.7"}, "203.0.113.7"},
+		"IPv6":                      {gateway, "10.0.0.2:4000", []string{"2001:db8::7"}, "2001:db8::7"},
+		"not through the gateway":   {gateway, "10.0.0.3:4000", []string{"203.0.113.7"}, "10.0.0.3"},
+		"no gateway at all":         {"", "10.0.0.2:4000", []string{"203.0.113.7"}, "10.0.0.2"},
+		"no header":                 {gateway, "10.0.0.2:4000", nil, "10.0.0.2"},
+		"no address":                {gateway, "10.0.0.2:4000", []string{"unknown"}, "10.0.0.2"},
+	} {
+		got := ""
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /", func(_ http.ResponseWriter, r *http.Request) { got = ClientAddress(r) })
+		server := &Server{Log: logging.New(io.Discard), Gateway: test.gateway}
+		request := httptest.NewRequest("GET", "/", nil)
+		request.RemoteAddr, request.Header["X-Forwarded-For"] = test.peer, test.header
+		server.middleware(mux).ServeHTTP(httptest.NewRecorder(), request)
+		if got != test.want {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
 	}
 }

@@ -46,6 +46,18 @@ make seed          # ten courses, a learner and an instructor. Prints their pass
 
 `make db-down` removes the database and the broker with their data.
 
+### All of stage 3 in containers
+
+This needs Docker, and `make setup` for the pages. It builds the images, makes secrets in `deploy/.env` and starts the core, the payments service, their databases, the broker and the gateway:
+
+```bash
+make up     # http://127.0.0.1:18080, then `make seed` as above
+make down
+```
+
+> [!WARNING]
+> HTTPS is not part of this local setup, so the ports are open on `127.0.0.1` only. Passwords and tokens would travel in the open anywhere else.
+
 ## How it works
 
 ```mermaid
@@ -133,7 +145,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 - There are no pages for instructors, and the pages are tested in Chromium only.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
 - An access token stays valid for up to 15 minutes after a logout.
-- Behind a proxy all clients share one address, so the limits for login and registration count them together.
+- There is no HTTPS. A real deployment needs a certificate at the gateway.
 
 More limits, and what changes with more load, are in the [design](docs/DESIGN.md#14-what-changes-with-more-load).
 
@@ -151,7 +163,8 @@ make test-service  # the application again, with payments in its own service
 make test-faults   # 200 random runs with faults
 make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well
-make e2e           # journeys against a fresh stage 2
+make e2e           # journeys against a fresh stage 3, with payments in both places
+make test-stage3   # the gateway and the networks of a fresh stage 3
 make generate      # after a change in the SQL of a module
 ```
 

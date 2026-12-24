@@ -11,7 +11,7 @@ The same journeys have to judge three stages with different processes, databases
 The suite in `tests/e2e/` runs with Playwright. It knows `BASE_URL` and `PROVIDER_URL`, the address of the fake payment provider, where it checks what was really charged. It never looks into a database, a log or a process.
 
 - Every test makes its own users and courses with random names. So tests run side by side, and the suite can run again on the same data.
-- `scripts/stage2.sh` starts stage 2 with random secrets and runs a command against it. Each stage has a script of its own, the one of stage 1 is at its tag, and the suite stays as it is.
+- `scripts/stage3.sh` starts stage 3 with random secrets and runs a command against it. Each stage has a script of its own, those of the stages before are at their tags, and the suite stays as it is.
 - A stage under test needs shorter times: `MARKET_TIME_TO_PAY` of 60 seconds or less, `MARKET_CHECK_PAYMENTS_AFTER` of about 10 seconds, and a high `MARKET_REGISTRATIONS_PER_ADDRESS`. The script sets them. J5 reads the time to pay from the order and fails with an explanation when it is too long.
 - Journeys that a learner makes go through the pages, those of an instructor through the API. The API also prepares what a test is not about.
 - Every test fails on an error in the browser console. axe checks every screen in both themes at 360 and 1280 px.

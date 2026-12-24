@@ -1,0 +1,18 @@
+# The gateway of stage 3. What it does not trust is what matters most: it has no list of trusted
+# proxies in front of it, so it drops every X-Forwarded-* header of a client and writes its own.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+entryPoints:
+  web:
+    address: ":8080"
+  health: # inside of the container only
+    address: "127.0.0.1:8082"
+ping:
+  entryPoint: health
+providers:
+  file:
+    directory: /routes # it notices new files by itself
+    watch: true
+log:
+  level: WARN

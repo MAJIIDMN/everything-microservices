@@ -1,0 +1,175 @@
+# Stage 3 on one computer. Only the gateway and the payment provider, which plays the outside
+# world, are published, and only on 127.0.0.1. `make up` fills deploy/.env with secrets and starts it.
+name: ${STAGE3_NAME:-everything-ms}
+
+x-program: &program
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  healthcheck: # not /readyz: requests go on without a broker, so its absence is no reason to act
+    test: [CMD, wget, --quiet, --output-document=/dev/null, http://127.0.0.1:8080/healthz]
+    interval: 2s
+    timeout: 3s
+    retries: 15
+
+x-core: &core
+  <<: *program
+  image: everything-ms-market
+  build: { context: .., dockerfile: deploy/Dockerfile, target: market }
+  environment: &core-settings
+    MARKET_ADDRESS: 0.0.0.0:8080
+    MARKET_DATABASE_URL: postgres://market:${CORE_DB_PASSWORD:?}@core-db:5432/market
+    MARKET_BROKER_URL: nats://core:${NATS_CORE_PASSWORD:?}@nats:4222
+    MARKET_TOKEN_SECRET: ${MARKET_TOKEN_SECRET:?}
+    MARKET_WEB_DIR: /web
+    MARKET_GATEWAY_ADDRESS: ${STAGE3_SUBNET:-10.231.18}.2
+    MARKET_PROVIDER_URL: http://fakepay:8080
+    MARKET_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+    MARKET_PAYMENTS_URL: http://payments:8080
+    MARKET_PAYMENTS_SECRET: ${PAYMENTS_SERVICE_SECRET:?}
+    MARKET_TIME_TO_PAY: ${TIME_TO_PAY:-30m}
+    MARKET_CHECK_PAYMENTS_AFTER: ${CHECK_PAYMENTS_AFTER:-2m}
+    MARKET_REGISTRATIONS_PER_ADDRESS: ${REGISTRATIONS_PER_ADDRESS:-20}
+
+x-payments: &payments
+  <<: *program
+  image: everything-ms-payments
+  build: { context: .., dockerfile: deploy/Dockerfile, target: payments }
+  environment:
+    PAYMENTS_ADDRESS: 0.0.0.0:8080
+    PAYMENTS_DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD:?}@payments-db:5432/payments
+    PAYMENTS_BROKER_URL: nats://payments:${NATS_PAYMENTS_PASSWORD:?}@nats:4222
+    PAYMENTS_SERVICE_SECRET: ${PAYMENTS_SERVICE_SECRET:?}
+    PAYMENTS_PROVIDER_URL: http://fakepay:8080
+    PAYMENTS_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+    PAYMENTS_CHECK_AFTER: ${CHECK_PAYMENTS_AFTER:-2m}
+
+x-once: &once # a command that ends
+  restart: "no"
+  healthcheck: { disable: true }
+  mem_limit: 64m
+  cpus: 1
+
+x-database: &database
+  image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+  restart: unless-stopped
+  shm_size: 128m
+  mem_limit: 384m
+  cpus: 1
+  healthcheck: # over TCP, because the server of the first start listens on a socket only
+    test: [CMD-SHELL, 'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER"']
+    interval: 1s
+    timeout: 3s
+    retries: 60
+
+services:
+  gateway:
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    ports: ["127.0.0.1:${STAGE3_PORT:-18080}:8080"]
+    volumes:
+      - ./traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ${STAGE3_ROUTES:-./traefik/routes}:/routes:ro
+    networks:
+      front: { ipv4_address: "${STAGE3_SUBNET:-10.231.18}.2" } # the core trusts this address alone
+    healthcheck:
+      test: [CMD, traefik, healthcheck]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  core:
+    <<: *core
+    mem_limit: 256m
+    cpus: 1
+    volumes: ["../web/dist:/web:ro"]
+    networks: [front, core-data, broker]
+    depends_on:
+      core-migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+  core-migrate:
+    <<: [*once, *core]
+    command: [migrate]
+    networks: [core-data]
+    depends_on: { core-db: { condition: service_healthy } }
+
+  payments:
+    <<: *payments
+    mem_limit: 128m
+    cpus: 0.5
+    networks: [front, payments-data, broker]
+    depends_on:
+      payments-migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+  payments-migrate:
+    <<: [*once, *payments]
+    command: [migrate]
+    networks: [payments-data]
+    depends_on: { payments-db: { condition: service_healthy } }
+
+  core-db:
+    <<: *database
+    environment: { POSTGRES_USER: market, POSTGRES_DB: market, POSTGRES_PASSWORD: "${CORE_DB_PASSWORD:?}" }
+    volumes: ["core-db:/var/lib/postgresql/data"]
+    networks: [core-data]
+  payments-db:
+    <<: *database
+    environment: { POSTGRES_USER: payments, POSTGRES_DB: payments, POSTGRES_PASSWORD: "${PAYMENTS_DB_PASSWORD:?}" }
+    volumes: ["payments-db:/var/lib/postgresql/data"]
+    networks: [payments-data]
+
+  nats:
+    image: nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    command: [--config, /etc/nats/nats.conf]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    environment:
+      NATS_CORE_PASSWORD: ${NATS_CORE_PASSWORD:?}
+      NATS_PAYMENTS_PASSWORD: ${NATS_PAYMENTS_PASSWORD:?}
+    volumes: ["./nats/nats.conf:/etc/nats/nats.conf:ro", "nats:/data"]
+    networks: [broker]
+    healthcheck:
+      test: [CMD, wget, --quiet, --output-document=/dev/null, http://127.0.0.1:8222/healthz]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  fakepay: # the payment provider, which is somebody else's computer in real life
+    <<: *program
+    image: everything-ms-fakepay
+    build: { context: .., dockerfile: deploy/Dockerfile, target: fakepay }
+    mem_limit: 64m
+    cpus: 0.25
+    ports: ["127.0.0.1:${STAGE3_PROVIDER_PORT:-18081}:8080"]
+    environment:
+      FAKEPAY_ADDRESS: 0.0.0.0:8080
+      FAKEPAY_WEBHOOK_URL: http://gateway:8080/v1/payments/webhook
+      FAKEPAY_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+    networks: [front]
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "8080"]
+      interval: 1s
+      retries: 15
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: "${STAGE3_SUBNET:-10.231.18}.0/24"
+          ip_range: "${STAGE3_SUBNET:-10.231.18}.128/25" # so that nobody else gets the address of the gateway
+  core-data: { internal: true }
+  payments-data: { internal: true }
+  broker: { internal: true }
+
+volumes:
+  core-db:
+  payments-db:
+  nats:

@@ -1,0 +1,24 @@
+# Everything goes to the core. A cut-over adds the file payments.yaml next to this one, and that sends
+# the routes of payments to the service.
+http:
+  routers:
+    core:
+      rule: PathPrefix(`/`)
+      priority: 1
+      service: core
+  services:
+    core:
+      loadBalancer:
+        serversTransport: neighbours
+        servers:
+          - url: http://core:8080
+    payments:
+      loadBalancer:
+        serversTransport: neighbours
+        servers:
+          - url: http://payments:8080
+  serversTransports:
+    neighbours:
+      forwardingTimeouts:
+        dialTimeout: 1s # a program that is stopped should be noticed quickly
+        responseHeaderTimeout: 15s # longer than the 10 seconds that a request may take

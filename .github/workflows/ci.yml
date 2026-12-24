@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 8
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
         env:
           POSTGRES_USER: market
           POSTGRES_PASSWORD: throwaway
@@ -69,17 +69,6 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    env:
-      E2E_DATABASE_URL: postgres://market:throwaway@127.0.0.1:18433/market
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: market
-          POSTGRES_PASSWORD: throwaway
-          POSTGRES_DB: market
-        ports: ["127.0.0.1:18433:5432"]
-        options: --health-cmd "pg_isready -U market" --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,8 +84,8 @@ jobs:
           node-version: 24.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: make broker-up
       - run: make e2e
+      - run: make test-stage3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

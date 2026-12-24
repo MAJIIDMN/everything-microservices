@@ -1,7 +1,8 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
+PG_IMAGE := postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
 NATS_CONTAINER := everything-ms-go-nats
 NATS_PORT := 18422
 NATS_IMAGE := nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
@@ -67,18 +68,29 @@ fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build
 
-e2e: web ## The journeys of a learner and an instructor against a fresh stage 2. Needs `make db-up`
+e2e: web ## The journeys of a learner and an instructor against a fresh stage 3. Needs Docker only
 	pnpm --filter e2e exec playwright install --only-shell chromium
-	scripts/stage2.sh pnpm --filter e2e test
+	scripts/stage3.sh scripts/journeys.sh
+
+test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
+	scripts/stage3.sh go test -race -count=1 -v ./tests/stage3
+
+deploy/.env:
+	scripts/stage3-env.sh > $@
+
+up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080
+	docker compose --file deploy/compose.stage3.yaml up --build --detach --wait
+
+down: ## Stops it. The data stays, `docker compose -f deploy/compose.stage3.yaml down -v` removes it too
+	docker compose --file deploy/compose.stage3.yaml down
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker
 	docker run --detach --rm --name $(PG_CONTAINER) --memory 1536m \
 		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=1200m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
-		postgres:17-alpine -c fsync=off -c max_connections=300 -c max_wal_size=128MB
+		$(PG_IMAGE) -c fsync=off -c max_connections=300 -c max_wal_size=128MB
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
-	docker exec $(PG_CONTAINER) createdb -U market e2e
 	docker exec $(PG_CONTAINER) createdb -U market payments
 
 broker-up: ## Throwaway NATS with JetStream on 127.0.0.1:18422

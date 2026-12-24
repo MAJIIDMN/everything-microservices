@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 )
@@ -16,6 +17,7 @@ type Config struct {
 	Stream      string // the name of this shop at the broker
 	TokenSecret string // signs the access tokens
 	WebDir      string // the build of the frontend, "" serves the API alone
+	Gateway     string // the address of the proxy in front, "" without one
 
 	RegistrationsPerAddress int           // in 15 minutes
 	TimeToPay               time.Duration // an order without a payment is cancelled after it
@@ -103,6 +105,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Stream:      r.optional("MARKET_BROKER_STREAM", "market"),
 		TokenSecret: r.secret("MARKET_TOKEN_SECRET"),
 		WebDir:      getenv("MARKET_WEB_DIR"),
+		Gateway:     getenv("MARKET_GATEWAY_ADDRESS"),
 
 		RegistrationsPerAddress: int(r.positive("MARKET_REGISTRATIONS_PER_ADDRESS", "20")),
 		TimeToPay:               r.duration("MARKET_TIME_TO_PAY", "30m", time.Second),
@@ -110,6 +113,9 @@ func Load(getenv func(string) string) (Config, error) {
 		ProviderURL:        r.required("MARKET_PROVIDER_URL"),
 		WebhookSecret:      r.secret("MARKET_WEBHOOK_SECRET"),
 		CheckPaymentsAfter: r.duration("MARKET_CHECK_PAYMENTS_AFTER", "2m", shortestCheck),
+	}
+	if _, err := netip.ParseAddr(config.Gateway); config.Gateway != "" && err != nil {
+		r.errs = append(r.errs, errors.New("MARKET_GATEWAY_ADDRESS has to be an IP address"))
 	}
 	if config.PaymentsURL = getenv("MARKET_PAYMENTS_URL"); config.PaymentsURL != "" {
 		config.PaymentsSecret = r.secret("MARKET_PAYMENTS_SECRET")

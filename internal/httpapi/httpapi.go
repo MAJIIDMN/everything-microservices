@@ -24,6 +24,7 @@ type Server struct {
 	Routes  Routes
 	Log     *slog.Logger
 	Timeout time.Duration // of one request, 10 seconds when it is 0
+	Gateway string        // the address of the proxy in front, "" without one
 }
 
 // Handler returns the server as one http.Handler.

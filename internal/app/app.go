@@ -44,6 +44,7 @@ type Options struct {
 	Log            *slog.Logger
 	TokenSecret    string        // signs the access tokens
 	RequestTimeout time.Duration // 10 seconds when it is 0
+	Gateway        string        // the address of the proxy in front, "" without one
 
 	RegistrationsPerAddress int           // in 15 minutes
 	TimeToPay               time.Duration // an order without a payment is cancelled after it
@@ -169,6 +170,6 @@ func (a *App) Patterns() []string {
 
 // Handler returns the whole API as one http.Handler.
 func (a *App) Handler() http.Handler {
-	server := httpapi.Server{Routes: a.routes(), Log: a.options.Log, Timeout: a.options.RequestTimeout}
+	server := httpapi.Server{Routes: a.routes(), Log: a.options.Log, Timeout: a.options.RequestTimeout, Gateway: a.options.Gateway}
 	return server.Handler()
 }
