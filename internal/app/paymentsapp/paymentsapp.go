@@ -86,18 +86,7 @@ func (a *App) Jobs() []worker.Job {
 }
 
 func (a *App) routes() httpapi.Routes {
-	ok := func(w http.ResponseWriter) error {
-		return httpapi.Reply(w, http.StatusOK, map[string]string{"status": "ok"})
-	}
-	routes := httpapi.Routes{
-		"GET /healthz": func(w http.ResponseWriter, _ *http.Request) error { return ok(w) },
-		"GET /readyz": func(w http.ResponseWriter, r *http.Request) error {
-			if err := a.Ready(r.Context()); err != nil {
-				return err
-			}
-			return ok(w)
-		},
-	}
+	routes := httpapi.HealthRoutes(a.Ready)
 	maps.Copy(routes, api.Routes(a.Payments))
 	maps.Copy(routes, api.InternalRoutes(a.Payments, auth.ServiceTokens{Secret: []byte(a.options.ServiceSecret), Now: a.options.Now}))
 	return routes

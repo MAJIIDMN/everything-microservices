@@ -54,6 +54,9 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &p):
 	case errors.Is(r.Context().Err(), context.Canceled):
 		p = problem.New(problem.ServiceUnavailable) // the client is gone, nobody reads this
+	case errors.Is(err, errNotReady):
+		s.Log.ErrorContext(r.Context(), "not ready", logging.Error(err))
+		p = &problem.Error{Code: problem.ServiceUnavailable, RetryAfter: 5 * time.Second}
 	case database.Unavailable(err):
 		s.Log.ErrorContext(r.Context(), "database unavailable", logging.Error(err))
 		p = &problem.Error{Code: problem.ServiceUnavailable, RetryAfter: 5 * time.Second}

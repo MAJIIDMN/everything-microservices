@@ -3,7 +3,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -50,4 +52,21 @@ func Reply(w http.ResponseWriter, status int, body any) error {
 	w.WriteHeader(status)
 	_, _ = w.Write(content) // it fails only when the client is gone
 	return nil
+}
+
+var errNotReady = errors.New("not ready")
+
+// HealthRoutes are the two answers that every program has: /healthz while the process runs, and
+// /readyz while ready returns nil.
+func HealthRoutes(ready func(ctx context.Context) error) Routes {
+	ok := map[string]string{"status": "ok"}
+	return Routes{
+		"GET /healthz": func(w http.ResponseWriter, _ *http.Request) error { return Reply(w, http.StatusOK, ok) },
+		"GET /readyz": func(w http.ResponseWriter, r *http.Request) error {
+			if err := ready(r.Context()); err != nil {
+				return errors.Join(errNotReady, err)
+			}
+			return Reply(w, http.StatusOK, ok)
+		},
+	}
 }

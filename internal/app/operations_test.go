@@ -34,8 +34,15 @@ func TestWrongMethodNamesTheRightOnes(t *testing.T) {
 	equal(t, answer.Header().Get("Allow"), "GET, HEAD")
 }
 
-func TestReadyWithPostgreSQL(t *testing.T) {
-	newShop(t).guest().get("/readyz").want(200)
+func TestReadyWithPostgreSQLAndTheBroker(t *testing.T) {
+	s := newShop(t)
+	guest := s.guest()
+	guest.get("/readyz").want(200)
+	s.broker.Cut()
+	guest.get("/readyz").wantProblem(503, "service_unavailable")
+	guest.get("/v1/courses").want(200) // it is a report only, requests go on
+	s.broker.Restore()
+	s.awaitBroker()
 }
 
 func TestAWaitThatIsTooLongAnswers503(t *testing.T) {
