@@ -14,6 +14,8 @@ test('J1 a visitor registers, finds a course, buys, studies and reviews it', asy
   await page.getByLabel('Password').fill(crypto.randomUUID())
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('button', { name: 'Account' })).toBeVisible()
+  // The focus moves to a new page when it appears, so typing has to wait for that.
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Written courses')
 
   await page.getByRole('searchbox').fill(knots.title)
   await page.getByRole('button', { name: 'Search', exact: true }).click()
