@@ -64,6 +64,7 @@ func (s *shop) addCourse(c course) course {
 	s.exec(`INSERT INTO recommendations.courses
 		SELECT id, slug, title, summary, category, level, price_minor, currency, status, instructor_name, published_at, 1,
 			rating_avg, rating_count, 0 FROM course_cards WHERE id = $1 AND status <> 'draft'`, c.ID)
+	s.copyCourse(c)
 	for i, title := range c.Lessons {
 		id := uuid.Must(uuid.NewV7()).String()
 		c.LessonIDs = append(c.LessonIDs, id)
@@ -77,4 +78,5 @@ func (s *shop) setStatus(c course, status string) {
 	s.t.Helper()
 	s.exec("UPDATE catalog.courses SET status = $2 WHERE id = $1", c.ID, status)
 	s.exec("UPDATE recommendations.courses SET status = $2 WHERE id = $1", c.ID, status)
+	s.copyCourse(c)
 }

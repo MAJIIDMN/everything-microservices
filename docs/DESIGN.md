@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker, and payments can move into a service of its own and back.
+Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is on `main`: events travel through a broker, and payments and recommendations can move into services of their own and back.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -183,7 +183,7 @@ flowchart LR
 
 Payments goes first: it has the clearest boundary and the strictest failure rules. Recommendations goes second: it only reads events and may fail without hurting a sale.
 
-#### Stage 3 as built so far
+#### Stage 3 as built
 
 | Package | Does |
 |---|---|
@@ -191,9 +191,10 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `internal/modules/payments/client` | How the core calls it. Ordering sees the same interface as before |
 | `internal/modules/payments/api/internal.go` | What the service answers the core, with the contract `contracts/payments-internal.yaml` |
 | `internal/app/payments_place.go` | Picks the module or the service for each call, by the owner that the database names |
-| `internal/database/payments` | The migrations of the service |
-| `internal/serve` | Starts and stops a program. The core and the service share it |
-| `internal/cutover` | Moves payments between the two databases |
+| `internal/database/payments`, `internal/database/recommendations` | The migrations of the services |
+| `cmd/recommendations`, `internal/app/recommendationsapp` | The recommendations service. It only listens, and starts with a copy from the core, see [ADR 0023](adr/0023-recommendations-as-a-service.md) |
+| `internal/serve` | Starts and stops a program. All programs share it |
+| `internal/cutover` | Moves payments between two databases, copies recommendations, and writes the routes of the gateway |
 | `internal/contracttest` | Compares answers with a contract, for the tests of both |
 | `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
 | `tests/stage3` | What only a running stage 3 can show |
@@ -202,7 +203,7 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 
 The module payments exists in both programs until the core gives it up for good. Exactly one of them owns the rows, and a trigger refuses the writes of the other, see [ADR 0007](adr/0007-payments-leaves-first.md).
 
-`market audit` reads two databases, which have no common moment. It looks at payments, then at the core, and at payments again. An order whose payments differ between the two looks is listed as moving and not judged.
+`market audit` reads two databases, which have no common moment. It looks at payments, then at the core, and at payments again. An order whose payments differ between the two looks is listed as moving and not judged. The copy of the recommendations service is read before all of that. What it lacks is then an event that the core knows of already.
 
 ## 4. Checkout as a saga
 
@@ -330,15 +331,17 @@ Payments moves with `make cutover` and comes back with `make rollback`, while th
 5. The service becomes the owner, and the gateway sends it the routes.
 6. The way back is the same with the places swapped. It keeps all payments that the service has taken, and it needs no running service.
 
-A command that dies leaves a state from which the next one goes on, in either direction, see [ADR 0021](adr/0021-cutover.md). Payments moves in one step, because two writers would break its unique index across databases. Recommendations only reads, so its traffic will move in parts.
+A command that dies leaves a state from which the next one goes on, in either direction, see [ADR 0021](adr/0021-cutover.md). Payments moves in one step, because two writers would break its unique index across databases.
 
-The code of payments stays in the core until nobody wants to go back any more. A later commit deletes it.
+Recommendations is simpler, because it only listens. `make cutover-recommendations SHARE=10` copies its rows from the core once, compares them, and sends 10 % of the requests to the service. 50 and 100 only change the weights at the gateway, and 0 brings all requests back. The module in the core goes on listening, so both places know the same at any share, see [ADR 0023](adr/0023-recommendations-as-a-service.md).
+
+The code of both modules stays in the core until nobody wants to go back any more. A later commit deletes it.
 
 ## 8. Failure rules
 
 | Broken part | Expected behaviour |
 |---|---|
-| Recommendations | Course pages load. The block is hidden after a 300 ms timeout |
+| Recommendations is stopped or hangs | Everything else works. The gateway gives up after 300 ms, and the pages hide the block. The service catches up after its return |
 | Payments is stopped | Browsing, carts and orders work. Starting a payment answers 503 `payments_unavailable` with `Retry-After`. Payments that had started finish after the restart |
 | Payments hangs | The same, but starting a payment takes 8 seconds and answers 202. Nobody knows whether it started, so the order shows it as processing until payments answers again |
 | A cut-over died | Payments answers 503 until somebody runs the command again. The rest works |
@@ -357,7 +360,7 @@ The code of payments stays in the core until nobody wants to go back any more. A
 | Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
 | Service called directly | Only the gateway is published, and it does not route the internal calls. Core calls payments with a signed token that is valid for 30 seconds and for payments only |
 | A made-up client address | The gateway replaces the header, and the core reads it on connections from the gateway only |
-| A service that is broken into | It has its own database, network and user at the broker, and can send only its own events |
+| A service that is broken into | It has its own database, network and user at the broker, and can send only its own events. Recommendations can read an access token and has no key to make one |
 | Script injection in course text | Markdown is rendered without raw HTML and images. The policy allows scripts and styles from the same origin only, and nothing inline |
 | Other sites that send or frame requests | `SameSite=Strict` cookie, the access token in a header, `frame-ancestors 'none'` |
 | Secrets in git | `.env.example` only, gitleaks in CI |
@@ -366,7 +369,7 @@ The code of payments stays in the core until nobody wants to go back any more. A
 
 ```text
 contracts/          openapi.yaml, payments-internal.yaml, events/*.json
-cmd/                one main package per program: market, payments, fakepay, later recommendations
+cmd/                one main package per program: market, payments, recommendations, fakepay
 internal/           modules/<name>/{api,public,domain,store}, app/ puts them together, small shared packages
 scripts/            starts a stage for the end-to-end tests
 tools/              go.mod that pins the development tools
@@ -400,6 +403,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
 - `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
+- `market cutover recommendations 10`: section 7. Any share from 0 to 100.
 - `market events`: lists the dead letters. `market events replay` sends them again.
 - `docs/RUNBOOK.md`, with stage 3, will cover: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
 
@@ -417,7 +421,8 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
 | Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, and with moves that die, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
-| Does payments work as a service? | The same tests run a second time with payments in its own process, database and broker connection. Others lose the question or the answer of a call, and the service runs alone in a test without any core |
+| Do the services work as services? | The same tests run a second time with payments and recommendations in their own databases and broker connections. Others lose the question or the answer of a call, and each service runs alone in a test without any core |
+| Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service |
 | Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
 | Does an outage stay where it is? | Containers are stopped and paused in a running stage 3 while a learner browses, orders and pays |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |

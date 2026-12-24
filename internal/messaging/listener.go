@@ -78,7 +78,7 @@ func (m *Module) listen(ctx context.Context, wait time.Duration) (found bool, er
 	if !here {
 		return false, errElsewhere
 	}
-	message, err := next(consumers[m.Name], wait)
+	message, err := next(consumers[m.Consumer], wait)
 	switch {
 	case errors.Is(err, nats.ErrTimeout), errors.Is(err, jetstream.ErrNoMessages):
 		return false, nil
@@ -133,7 +133,7 @@ func (m *Module) handle(ctx context.Context, message jetstream.Msg) error {
 		log.WarnContext(ctx, "event not handled")
 		return message.NakWithDelay(pause)
 	}
-	if err := m.bus.broker.bury(ctx, m.Name, about.Sequence.Stream, message.Data(), cause); err != nil {
+	if err := m.bus.broker.bury(ctx, m.Consumer, about.Sequence.Stream, message.Data(), cause); err != nil {
 		log.ErrorContext(ctx, "event not handled, and the dead letters do not take it")
 		return errors.Join(err, message.NakWithDelay(pause))
 	}

@@ -67,13 +67,19 @@ func TestTheRule(t *testing.T) {
 	}
 }
 
-// The payments service is built without the other modules, also without those that somebody else
-// imports for it.
-func TestThePaymentsServiceKnowsNoOtherModule(t *testing.T) {
+// A service is built without the other modules, also without those that somebody else imports for it.
+func TestAServiceKnowsNoOtherModule(t *testing.T) {
 	imports, err := Imports("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, own := range []string{"payments", "recommendations"} {
+		checkService(t, imports, own)
+	}
+}
+
+func checkService(t *testing.T, imports map[string][]string, own string) {
+	t.Helper()
 	seen := map[string]bool{}
 	var visit func(path string)
 	visit = func(path string) {
@@ -81,15 +87,15 @@ func TestThePaymentsServiceKnowsNoOtherModule(t *testing.T) {
 			return
 		}
 		seen[path] = true
-		if module, _ := split(path); module != "" && module != "payments" || path == root+"internal/app" {
-			t.Errorf("the payments service contains %s", strings.TrimPrefix(path, root))
+		if module, _ := split(path); module != "" && module != own || path == root+"internal/app" {
+			t.Errorf("the %s service contains %s", own, strings.TrimPrefix(path, root))
 		}
 		for _, next := range imports[path] {
 			visit(next)
 		}
 	}
-	visit(root + "cmd/payments")
-	if !seen[root+"internal/modules/payments/domain"] {
-		t.Error("the walk did not reach the module payments")
+	visit(root + "cmd/" + own)
+	if !seen[root+"internal/modules/"+own+"/domain"] {
+		t.Errorf("the walk did not reach the module %s", own)
 	}
 }

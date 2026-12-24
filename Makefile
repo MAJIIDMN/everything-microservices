@@ -1,6 +1,7 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
+SHARE := 100
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
 PG_IMAGE := postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
@@ -54,8 +55,8 @@ test-web:
 test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL and MARKET_TEST_NATS_URL
 	go test -race -count=1 ./...
 
-test-service: ## The tests of the application again, with payments in a service of its own
-	MARKET_TEST_PAYMENTS=service go test -race -count=1 ./internal/app
+test-service: ## The tests of the application again, with payments and recommendations in their services
+	MARKET_TEST_SERVICES=yes go test -race -count=1 ./internal/app
 
 test-upgrade: ## Stage 1 from its tag becomes this code while it serves. Needs `make db-up` and the tag
 	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
@@ -85,6 +86,9 @@ up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080
 cutover: ## Moves payments into its service, while the shop goes on. `make rollback` moves it back
 	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments
 
+cutover-recommendations: ## Sends SHARE % of the requests for recommendations to their service, 0 brings them back
+	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover recommendations $(SHARE)
+
 rollback:
 	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments rollback
 
@@ -99,6 +103,7 @@ db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker
 		$(PG_IMAGE) -c fsync=off -c max_connections=300 -c max_wal_size=128MB
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
 	docker exec $(PG_CONTAINER) createdb -U market payments
+	docker exec $(PG_CONTAINER) createdb -U market recommendations
 
 broker-up: ## Throwaway NATS with JetStream on 127.0.0.1:18422
 	docker run --detach --rm --name $(NATS_CONTAINER) --memory 256m --cpus 2 \
@@ -127,6 +132,9 @@ run-provider: ## The fake payment provider, next to `make run`
 
 run-payments: ## The payments service, next to `make run`. It waits until payments has moved there
 	set -a && . ./.env && set +a && go run ./cmd/payments migrate && go run ./cmd/payments
+
+run-recommendations: ## The recommendations service, next to `make run`. It waits for its copy, see `market cutover`
+	set -a && . ./.env && set +a && go run ./cmd/recommendations migrate && go run ./cmd/recommendations
 
 seed: ## Courses, a learner and an instructor for a running application. Prints their passwords
 	go run ./cmd/seed

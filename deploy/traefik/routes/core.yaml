@@ -1,5 +1,5 @@
-# Everything goes to the core. A cut-over adds the file payments.yaml next to this one, and that sends
-# the routes of payments to the service.
+# Everything goes to the core. A cut-over adds the file payments.yaml or recommendations.yaml next to
+# this one, and that sends the routes of the module to its service.
 http:
   routers:
     core:
@@ -17,8 +17,18 @@ http:
         serversTransport: neighbours
         servers:
           - url: http://payments:8080
+    recommendations:
+      loadBalancer:
+        serversTransport: optional
+        servers:
+          - url: http://recommendations:8080
   serversTransports:
     neighbours:
       forwardingTimeouts:
         dialTimeout: 1s # a program that is stopped should be noticed quickly
         responseHeaderTimeout: 15s # longer than the 10 seconds that a request may take
+    # A page is complete without recommendations, so nobody waits for them longer than 300 ms.
+    optional:
+      forwardingTimeouts:
+        dialTimeout: 100ms
+        responseHeaderTimeout: 200ms

@@ -194,11 +194,11 @@ func (m *move) finish(ctx context.Context) error {
 	m.reached("copied the rest")
 	var errs []error
 	for _, table := range tables {
-		left, err := m.from.sum(ctx, table)
+		left, err := m.from.sum(ctx, "payments."+table.name, table.key)
 		if err != nil {
 			return err
 		}
-		right, err := m.to.sum(ctx, table)
+		right, err := m.to.sum(ctx, "payments."+table.name, table.key)
 		if err != nil {
 			return err
 		}
@@ -219,15 +219,23 @@ func (m *move) moveRoute() error {
 		return nil
 	}
 	if m.back {
-		if err := os.Remove(m.RouteFile); !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+		return removeRoute(m.RouteFile)
 	}
-	// Written next to it first, so that the gateway never reads half a file.
-	unfinished := filepath.Join(filepath.Dir(m.RouteFile), ".payments.unfinished")
-	if err := os.WriteFile(unfinished, route, 0o644); err != nil {
+	return writeRoute(m.RouteFile, route)
+}
+
+func removeRoute(file string) error {
+	if err := os.Remove(file); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Rename(unfinished, m.RouteFile)
+	return nil
+}
+
+func writeRoute(file string, content []byte) error {
+	// Written next to it first, so that the gateway never reads half a file.
+	unfinished := filepath.Join(filepath.Dir(file), "."+filepath.Base(file)+".unfinished")
+	if err := os.WriteFile(unfinished, content, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(unfinished, file)
 }

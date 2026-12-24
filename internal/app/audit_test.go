@@ -20,7 +20,8 @@ func (s *shop) audit() audit.Report {
 }
 
 func (s *shop) runAudit() (audit.Report, error) {
-	return audit.Run(context.Background(), audit.Sources{DatabaseURL: s.urls.core, PaymentsDatabaseURL: s.urls.payments, Bus: s.app.Bus})
+	return audit.Run(context.Background(), audit.Sources{DatabaseURL: s.urls.core, PaymentsDatabaseURL: s.urls.payments,
+		RecommendationsDatabaseURL: s.urls.recommendations, Bus: s.app.Bus})
 }
 
 func TestTheAuditFindsWhatDoesNotFit(t *testing.T) {

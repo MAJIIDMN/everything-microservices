@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-//go:embed migrations/*.sql payments/*.sql
+//go:embed migrations/*.sql payments/*.sql recommendations/*.sql
 var migrations embed.FS
 
 // Any number works, as long as every process uses the same one.
@@ -30,6 +30,11 @@ func Migrate(ctx context.Context, url string) error {
 // MigratePayments does the same for the database of the payments service.
 func MigratePayments(ctx context.Context, url string) error {
 	return migrate(ctx, url, "payments", func(string) bool { return true })
+}
+
+// MigrateRecommendations does the same for the database of the recommendations service.
+func MigrateRecommendations(ctx context.Context, url string) error {
+	return migrate(ctx, url, "recommendations", func(string) bool { return true })
 }
 
 // Expand leaves out the files that end with ".contract.sql". They remove what the stage before

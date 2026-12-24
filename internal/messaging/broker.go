@@ -115,7 +115,45 @@ func (b *Bus) consumers(ctx context.Context) (map[string]jetstream.Consumer, err
 	if !b.broker.conn.IsConnected() {
 		return nil, ErrNoBroker
 	}
+	stream, err := b.streams(ctx)
+	if err != nil {
+		return nil, err
+	}
 	name := b.broker.name
+	subjects := map[string][]string{}
+	for eventType, listeners := range b.subscribers {
+		for _, listener := range listeners {
+			subjects[listener.module.Consumer] = append(subjects[listener.module.Consumer], name+".*."+eventType+".v1")
+		}
+	}
+	consumers := map[string]jetstream.Consumer{}
+	for module, filters := range subjects {
+		consumers[module], err = stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
+			Durable:        module,
+			FilterSubjects: filters,
+			AckPolicy:      jetstream.AckExplicitPolicy,
+			AckWait:        b.AckWait,
+			MaxDeliver:     -1, // the listener counts, see handle
+			MaxAckPending:  1000,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("consumer %s: %w", module, err)
+		}
+	}
+	b.topology.consumers = consumers
+	return consumers, nil
+}
+
+// streams makes both streams and returns the one of the events.
+func (b *Bus) streams(ctx context.Context) (jetstream.Stream, error) {
+	name := b.broker.name
+	if b.ListensOnly {
+		stream, err := b.broker.js.Stream(ctx, name)
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			return nil, ErrNoBroker // nobody has made it yet, look again later
+		}
+		return stream, err
+	}
 	stream, err := b.broker.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       name,
 		Subjects:   []string{name + ".>"},
@@ -139,28 +177,14 @@ func (b *Bus) consumers(ctx context.Context) (map[string]jetstream.Consumer, err
 	if err != nil {
 		return nil, fmt.Errorf("stream %s: %w", b.broker.deadName(), err)
 	}
-	subjects := map[string][]string{}
-	for eventType, listeners := range b.subscribers {
-		for _, listener := range listeners {
-			subjects[listener.module.Name] = append(subjects[listener.module.Name], name+".*."+eventType+".v1")
-		}
-	}
-	consumers := map[string]jetstream.Consumer{}
-	for module, filters := range subjects {
-		consumers[module], err = stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
-			Durable:        module,
-			FilterSubjects: filters,
-			AckPolicy:      jetstream.AckExplicitPolicy,
-			AckWait:        b.AckWait,
-			MaxDeliver:     -1, // the listener counts, see handle
-			MaxAckPending:  1000,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("consumer %s: %w", module, err)
-		}
-	}
-	b.topology.consumers = consumers
-	return consumers, nil
+	return stream, nil
+}
+
+// Subscribed returns nil once the consumers of this process exist. From then on the broker keeps
+// every event for them, also while nobody listens.
+func (b *Bus) Subscribed(ctx context.Context) error {
+	_, err := b.consumers(ctx)
+	return err
 }
 
 // forgetConsumers makes the next caller create everything again. Needed after the broker has lost

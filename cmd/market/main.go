@@ -8,16 +8,21 @@
 //	market events replay  send them again
 //	market cutover payments           move payments into its service
 //	market cutover payments rollback  and back into the core
+//	market cutover recommendations 10   send 10 % of these requests to the service, 0 brings them back
+//	market token-key          print the public key that checks access tokens, from MARKET_TOKEN_SECRET
 package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -50,11 +55,22 @@ func main() {
 
 // run serves until ctx ends, then finishes the open requests and the rounds of the worker.
 func run(ctx context.Context, args []string, getenv func(string) string, logs io.Writer) error {
+	command := strings.Join(args, " ")
+	if command == "token-key" { // it needs no other setting, so it can run before there are any
+		fmt.Println(base64.StdEncoding.EncodeToString(auth.Tokens{Secret: []byte(getenv("MARKET_TOKEN_SECRET"))}.PublicKey()))
+		return nil
+	}
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err
 	}
-	command := strings.Join(args, " ")
+	if share, ok := strings.CutPrefix(command, "cutover recommendations "); ok {
+		percent, err := strconv.Atoi(share)
+		if err != nil {
+			return fmt.Errorf("%q is not a share in percent", share)
+		}
+		return moveRecommendations(ctx, cfg, percent)
+	}
 	switch command {
 	case "", "audit", "events", "events replay":
 	case "cutover payments", "cutover payments rollback":
@@ -124,6 +140,35 @@ func movePayments(ctx context.Context, cfg config.Config, back bool) error {
 	}, back)
 }
 
+func moveRecommendations(ctx context.Context, cfg config.Config, share int) error {
+	if cfg.RecommendationsURL == "" || cfg.RecommendationsDatabaseURL == "" {
+		return errors.New("MARKET_RECOMMENDATIONS_URL and MARKET_RECOMMENDATIONS_DATABASE_URL are needed")
+	}
+	return cutover.Recommendations(ctx, cutover.Options{
+		CoreURL:    cfg.DatabaseURL,
+		ServiceURL: cfg.RecommendationsDatabaseURL,
+		RouteFile:  cfg.RecommendationsGatewayRoute,
+		Log:        os.Stdout,
+		Check: func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			request, err := http.NewRequestWithContext(ctx, "GET", cfg.RecommendationsURL+"/readyz", nil)
+			if err != nil {
+				return err
+			}
+			answer, err := http.DefaultClient.Do(request)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = answer.Body.Close() }()
+			if answer.StatusCode != http.StatusOK {
+				return fmt.Errorf("%s answers %d", request.URL, answer.StatusCode)
+			}
+			return nil
+		},
+	}, share)
+}
+
 // operate runs a command for the people who look after the shop.
 func operate(ctx context.Context, command string, cfg config.Config, shop *app.App) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -135,7 +180,8 @@ func operate(ctx context.Context, command string, cfg config.Config, shop *app.A
 		}
 	}
 	if command == "audit" {
-		report, err := audit.Run(ctx, audit.Sources{DatabaseURL: cfg.DatabaseURL, PaymentsDatabaseURL: cfg.PaymentsDatabaseURL, Bus: shop.Bus})
+		report, err := audit.Run(ctx, audit.Sources{DatabaseURL: cfg.DatabaseURL, PaymentsDatabaseURL: cfg.PaymentsDatabaseURL,
+			RecommendationsDatabaseURL: cfg.RecommendationsDatabaseURL, Bus: shop.Bus})
 		if err != nil {
 			return err
 		}

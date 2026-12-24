@@ -2,6 +2,8 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -32,6 +34,21 @@ type Config struct {
 	// serves requests does not get it.
 	PaymentsDatabaseURL string
 	GatewayRoute        string // the file that sends payments to the service, "" without a gateway
+
+	// The recommendations service, for the same commands. The core never calls it.
+	RecommendationsURL          string
+	RecommendationsDatabaseURL  string
+	RecommendationsGatewayRoute string
+}
+
+// Recommendations holds the settings of the recommendations service.
+type Recommendations struct {
+	Address     string
+	DatabaseURL string // its own, not that of the core
+	DBPoolSize  int32
+	BrokerURL   string
+	Stream      string            // the name of the shop at the broker
+	TokenKey    ed25519.PublicKey // checks access tokens, and cannot make any
 }
 
 // Payments holds the settings of the payments service.
@@ -126,6 +143,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	config.PaymentsDatabaseURL = getenv("MARKET_PAYMENTS_DATABASE_URL")
 	config.GatewayRoute = getenv("MARKET_GATEWAY_ROUTE")
+	config.RecommendationsURL = getenv("MARKET_RECOMMENDATIONS_URL")
+	config.RecommendationsDatabaseURL = getenv("MARKET_RECOMMENDATIONS_DATABASE_URL")
+	config.RecommendationsGatewayRoute = getenv("MARKET_RECOMMENDATIONS_GATEWAY_ROUTE")
 	return config, errors.Join(r.errs...)
 }
 
@@ -143,5 +163,23 @@ func LoadPayments(getenv func(string) string) (Payments, error) {
 		WebhookSecret: r.secret("PAYMENTS_WEBHOOK_SECRET"),
 		CheckAfter:    r.duration("PAYMENTS_CHECK_AFTER", "2m", shortestCheck),
 	}
+	return config, errors.Join(r.errs...)
+}
+
+// LoadRecommendations does the same for the recommendations service.
+func LoadRecommendations(getenv func(string) string) (Recommendations, error) {
+	r := &reader{getenv: getenv}
+	config := Recommendations{
+		Address:     r.optional("RECOMMENDATIONS_ADDRESS", "127.0.0.1:18085"),
+		DatabaseURL: r.required("RECOMMENDATIONS_DATABASE_URL"),
+		DBPoolSize:  r.positive("RECOMMENDATIONS_DB_POOL_SIZE", "10"),
+		BrokerURL:   r.required("RECOMMENDATIONS_BROKER_URL"),
+		Stream:      r.optional("RECOMMENDATIONS_BROKER_STREAM", "market"),
+	}
+	key, err := base64.StdEncoding.DecodeString(getenv("RECOMMENDATIONS_TOKEN_KEY"))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		r.errs = append(r.errs, errors.New("RECOMMENDATIONS_TOKEN_KEY has to be what `market token-key` prints"))
+	}
+	config.TokenKey = key
 	return config, errors.Join(r.errs...)
 }

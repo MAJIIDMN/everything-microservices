@@ -95,7 +95,7 @@ The six modules talk through a few calls and through events. `make lint` refuses
 
 An event is written together with the change that it tells, and a relay brings it to the broker, which gives it to the other modules. An event that a module fails on five times waits in the dead letters until `make events-replay`, see [ADR 0010](docs/adr/0010-nats-jetstream.md). No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
 
-Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built), and those that are new in stage 3 [below them](docs/DESIGN.md#stage-3-as-built-so-far).
+Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built), and those that are new in stage 3 [below them](docs/DESIGN.md#stage-3-as-built).
 
 ## Use the API
 

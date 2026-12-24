@@ -46,6 +46,16 @@ x-payments: &payments
     PAYMENTS_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
     PAYMENTS_CHECK_AFTER: ${CHECK_PAYMENTS_AFTER:-2m}
 
+x-recommendations: &recommendations
+  <<: *program
+  image: everything-ms-recommendations
+  build: { context: .., dockerfile: deploy/Dockerfile, target: recommendations }
+  environment:
+    RECOMMENDATIONS_ADDRESS: 0.0.0.0:8080
+    RECOMMENDATIONS_DATABASE_URL: postgres://recommendations:${RECOMMENDATIONS_DB_PASSWORD:?}@recommendations-db:5432/recommendations
+    RECOMMENDATIONS_BROKER_URL: nats://recommendations:${NATS_RECOMMENDATIONS_PASSWORD:?}@nats:4222
+    RECOMMENDATIONS_TOKEN_KEY: ${TOKEN_KEY:?} # the public half, so it cannot sign in as anybody
+
 x-once: &once # a command that ends
   restart: "no"
   healthcheck: { disable: true }
@@ -100,7 +110,7 @@ services:
     networks: [core-data]
     depends_on: { core-db: { condition: service_healthy } }
 
-  operator: # `docker compose run --rm operator cutover payments`. It alone reaches both databases
+  operator: # `docker compose run --rm operator cutover payments`. It alone reaches all databases
     <<: [*once, *core]
     profiles: [operator]
     user: ${STAGE3_USER:-1000:1000} # who owns the folder with the routes
@@ -108,8 +118,11 @@ services:
       <<: *core-settings
       MARKET_PAYMENTS_DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD:?}@payments-db:5432/payments
       MARKET_GATEWAY_ROUTE: /routes/payments.yaml
+      MARKET_RECOMMENDATIONS_URL: http://recommendations:8080
+      MARKET_RECOMMENDATIONS_DATABASE_URL: postgres://recommendations:${RECOMMENDATIONS_DB_PASSWORD:?}@recommendations-db:5432/recommendations
+      MARKET_RECOMMENDATIONS_GATEWAY_ROUTE: /routes/recommendations.yaml
     volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes"]
-    networks: [front, core-data, payments-data, broker]
+    networks: [front, core-data, payments-data, recommendations-data, broker]
 
   payments:
     <<: *payments
@@ -125,6 +138,20 @@ services:
     networks: [payments-data]
     depends_on: { payments-db: { condition: service_healthy } }
 
+  recommendations:
+    <<: *recommendations
+    mem_limit: 128m
+    cpus: 0.5
+    networks: [front, recommendations-data, broker]
+    depends_on:
+      recommendations-migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+  recommendations-migrate:
+    <<: [*once, *recommendations]
+    command: [migrate]
+    networks: [recommendations-data]
+    depends_on: { recommendations-db: { condition: service_healthy } }
+
   core-db:
     <<: *database
     environment: { POSTGRES_USER: market, POSTGRES_DB: market, POSTGRES_PASSWORD: "${CORE_DB_PASSWORD:?}" }
@@ -135,6 +162,11 @@ services:
     environment: { POSTGRES_USER: payments, POSTGRES_DB: payments, POSTGRES_PASSWORD: "${PAYMENTS_DB_PASSWORD:?}" }
     volumes: ["payments-db:/var/lib/postgresql/data"]
     networks: [payments-data]
+  recommendations-db:
+    <<: *database
+    environment: { POSTGRES_USER: recommendations, POSTGRES_DB: recommendations, POSTGRES_PASSWORD: "${RECOMMENDATIONS_DB_PASSWORD:?}" }
+    volumes: ["recommendations-db:/var/lib/postgresql/data"]
+    networks: [recommendations-data]
 
   nats:
     image: nats:2.15.4-alpine3.25@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
@@ -145,6 +177,7 @@ services:
     environment:
       NATS_CORE_PASSWORD: ${NATS_CORE_PASSWORD:?}
       NATS_PAYMENTS_PASSWORD: ${NATS_PAYMENTS_PASSWORD:?}
+      NATS_RECOMMENDATIONS_PASSWORD: ${NATS_RECOMMENDATIONS_PASSWORD:?}
     volumes: ["./nats/nats.conf:/etc/nats/nats.conf:ro", "nats:/data"]
     networks: [broker]
     healthcheck:
@@ -178,9 +211,11 @@ networks:
           ip_range: "${STAGE3_SUBNET:-10.231.18}.128/25" # so that nobody else gets the address of the gateway
   core-data: { internal: true }
   payments-data: { internal: true }
+  recommendations-data: { internal: true }
   broker: { internal: true }
 
 volumes:
   core-db:
   payments-db:
+  recommendations-db:
   nats:

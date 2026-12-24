@@ -34,6 +34,10 @@ type Data interface {
 
 // Bus knows who listens to what in this process, and how events travel to others.
 type Bus struct {
+	// ListensOnly is for a program that sends no events. It may not make the streams or change them, so
+	// it waits until another program has made them.
+	ListensOnly bool
+
 	Retry   time.Duration // the pause after the first failure of a listener. It doubles each time
 	AckWait time.Duration // a listener that says nothing for this long is dead, and another one gets the event
 
@@ -54,10 +58,10 @@ func NewBus(broker *Broker, now func() time.Time, log *slog.Logger) *Bus {
 	return &Bus{Retry: time.Second, AckWait: reserved, broker: broker, now: now, log: log, subscribers: map[string][]subscriber{}}
 }
 
-// Subscription tells which module listens to a type of event, and which fields it reads.
+// Subscription tells who listens to a type of event, and which fields it reads.
 type Subscription struct {
 	EventType string
-	Module    string
+	Consumer  string
 	Data      reflect.Type
 }
 
@@ -66,7 +70,7 @@ func (b *Bus) Subscriptions() []Subscription {
 	var all []Subscription
 	for eventType, listeners := range b.subscribers {
 		for _, listener := range listeners {
-			all = append(all, Subscription{eventType, listener.module.Name, listener.data})
+			all = append(all, Subscription{eventType, listener.module.Consumer, listener.data})
 		}
 	}
 	return all
@@ -74,8 +78,10 @@ func (b *Bus) Subscriptions() []Subscription {
 
 // Module is how one module reaches its data and the others.
 type Module struct {
-	Name string
+	Name string // also of its schema
 	DB   *pgxpool.Pool
+	// Consumer is its name at the broker, where two readers of the same events need two names.
+	Consumer string
 	// Here tells whether the module works in this process. Without it, it always does.
 	Here func(ctx context.Context) (bool, error)
 	bus  *Bus
@@ -83,7 +89,7 @@ type Module struct {
 }
 
 func (b *Bus) Module(name string, db *pgxpool.Pool) *Module {
-	return &Module{Name: name, DB: db, bus: b, wake: make(chan struct{}, relays)}
+	return &Module{Name: name, Consumer: name, DB: db, bus: b, wake: make(chan struct{}, relays)}
 }
 
 // Now is in UTC and as exact as PostgreSQL, so a value is the same before and after it is stored.

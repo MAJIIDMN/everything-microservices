@@ -148,7 +148,7 @@ func TestListenersReadWhatTheSchemasPromise(t *testing.T) {
 		heard[name] = true
 		sent := events.example(t, name)
 		for _, difference := range misread(t, subscription.Data, sent) {
-			t.Errorf("%s in %s: %s", name, subscription.Module, difference)
+			t.Errorf("%s in %s: %s", name, subscription.Consumer, difference)
 		}
 	}
 	var ignored []string

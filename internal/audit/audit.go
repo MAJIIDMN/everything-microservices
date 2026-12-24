@@ -6,6 +6,10 @@
 // looks at payments, then at the core, and at payments again. What is the same in both looks was
 // the same all the time in between, also when the core was read. An order whose payments differ
 // between the two looks is in motion. It is listed and not judged.
+//
+// The recommendations service has a copy that events fill. The audit looks at it before it looks at
+// the core. So whatever the copy lacks is an event that the core knows of already, and the courses
+// in these events are not compared.
 package audit
 
 import (
@@ -13,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -27,6 +32,7 @@ import (
 type Report struct {
 	Orders, Payments, Enrolments int
 	Events                       int      // that a listener has not handled yet
+	Behind                       int      // events that the recommendations service has not handled yet
 	Moving                       []string // orders that wait for a payment, an event or a refund
 	Mismatches                   []string
 }
@@ -45,6 +51,9 @@ func (r Report) String() string {
 	fmt.Fprintf(&text, "%d events on their way\n%d orders in motion\n", r.Events, len(r.Moving))
 	for _, line := range r.Moving[:min(len(r.Moving), 20)] {
 		fmt.Fprintf(&text, "  %s\n", line)
+	}
+	if r.Behind > 0 {
+		fmt.Fprintf(&text, "%d events wait for the recommendations service\n", r.Behind)
 	}
 	fmt.Fprintf(&text, "%d mismatches\n", len(r.Mismatches))
 	for _, line := range r.Mismatches {
@@ -97,8 +106,43 @@ CREATE TEMPORARY TABLE quiet_courses AS
 		AND id::text NOT IN (SELECT jsonb_array_elements_text(payload->'data'->'course_ids') FROM waiting
 			WHERE type IN ('EnrolmentGranted', 'EnrolmentRevoked'));`
 
+// The same for the copy of the recommendations service. It has its own list of events: while the
+// service is away, the other checks go on.
+const copyTables = `
+CREATE INDEX ON audit_copy_purchases (course_id);
+ANALYZE audit_copy_purchases;
+CREATE TEMPORARY TABLE behind AS
+	SELECT sent.* FROM (SELECT * FROM catalog.outbox UNION ALL SELECT * FROM learning.outbox) AS sent
+	WHERE type IN (SELECT type FROM audit_listeners WHERE module = 'recommendations')
+		AND id NOT IN (SELECT event_id FROM audit_copy_inbox);
+
+CREATE TEMPORARY TABLE copied_courses AS
+	SELECT * FROM quiet_courses
+	WHERE 'course:' || id NOT IN (SELECT payload->>'subject' FROM behind)
+		AND id::text NOT IN (SELECT jsonb_array_elements_text(payload->'data'->'course_ids') FROM behind
+			WHERE type IN ('EnrolmentGranted', 'EnrolmentRevoked'));`
+
+var copyChecks = []check{
+	{"course that the recommendations service knows differently", differentCourse("copied_courses", "audit_copy")},
+	{"course with other buyers in the recommendations service",
+		`SELECT id FROM copied_courses AS course WHERE EXISTS (
+			(SELECT user_id, order_id FROM learning.enrolments WHERE course_id = course.id AND status = 'active')
+			EXCEPT (SELECT user_id, order_id FROM audit_copy_purchases WHERE course_id = course.id AND NOT revoked))
+			OR sales <> (SELECT count(*) FROM audit_copy_purchases WHERE course_id = course.id AND NOT revoked)`},
+}
+
+// differentCourse compares the courses of the catalogue with a copy.
+func differentCourse(courses, copied string) string {
+	return `SELECT course.id FROM ` + courses + ` AS course LEFT JOIN ` + copied + ` AS copy ON copy.id = course.id
+		WHERE course.status <> 'draft' AND
+			(course.title, course.price_minor, course.status, course.version, course.sales, course.rating_count, course.rating_avg)
+			IS DISTINCT FROM (copy.title, copy.price_minor, copy.status, copy.version, copy.sales, copy.rating_count, copy.rating_avg)`
+}
+
+type check struct{ problem, sql string }
+
 // Each check selects the ids of what is wrong.
-var checks = []struct{ problem, sql string }{
+var checks = []check{
 	{"completed order without its money",
 		`SELECT id FROM settled WHERE status = 'completed' AND NOT EXISTS (SELECT FROM audit_payments AS payments
 			WHERE payments.id = settled.payment_id AND order_id = settled.id AND payments.status = 'captured'
@@ -133,18 +177,15 @@ var checks = []struct{ problem, sql string }{
 		`SELECT quiet_courses.id FROM quiet_courses CROSS JOIN LATERAL (
 				SELECT count(*) AS number, round(avg(rating), 2) AS average FROM learning.reviews WHERE course_id = quiet_courses.id) AS reviews
 			WHERE rating_count <> number OR rating_avg IS DISTINCT FROM average`},
-	{"course that recommendations knows differently",
-		`SELECT course.id FROM quiet_courses AS course LEFT JOIN recommendations.courses AS copy ON copy.id = course.id
-			WHERE course.status <> 'draft' AND
-				(course.title, course.price_minor, course.status, course.version, course.sales, course.rating_count, course.rating_avg)
-				IS DISTINCT FROM (copy.title, copy.price_minor, copy.status, copy.version, copy.sales, copy.rating_count, copy.rating_avg)`},
+	{"course that recommendations knows differently", differentCourse("quiet_courses", "recommendations.courses")},
 }
 
 // Sources says where the data is.
 type Sources struct {
-	DatabaseURL         string // of the core
-	PaymentsDatabaseURL string // of the payments service, "" without one
-	Bus                 *messaging.Bus
+	DatabaseURL                string // of the core
+	PaymentsDatabaseURL        string // of the payments service, "" without one
+	RecommendationsDatabaseURL string // of the recommendations service, "" without one
+	Bus                        *messaging.Bus
 }
 
 // Run looks at the databases and at the dead letters.
@@ -189,12 +230,16 @@ func Run(ctx context.Context, from Sources) (Report, error) {
 		return Report{}, err
 	}
 	for _, s := range from.Bus.Subscriptions() {
-		if _, err := core.Exec(ctx, "INSERT INTO audit_listeners VALUES ($1, $2)", s.EventType, s.Module); err != nil {
+		if _, err := core.Exec(ctx, "INSERT INTO audit_listeners VALUES ($1, $2)", s.EventType, s.Consumer); err != nil {
 			return Report{}, err
 		}
 	}
 	if err := look(ctx, payments, core, "audit_payments_before"); err != nil {
 		return Report{}, err
+	}
+	hasCopy, err := lookAtCopy(ctx, from.RecommendationsDatabaseURL, core)
+	if err != nil {
+		return Report{}, fmt.Errorf("the recommendations service: %w", err)
 	}
 	// The first query of this transaction fixes what it sees of the core.
 	err = pgx.BeginTxFunc(ctx, core, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
@@ -204,7 +249,7 @@ func Run(ctx context.Context, from Sources) (Report, error) {
 		if err := look(ctx, payments, tx, "audit_payments", "audit_outbox", "audit_inbox"); err != nil {
 			return err
 		}
-		return report.compare(ctx, tx)
+		return report.compare(ctx, tx, hasCopy)
 	})
 	if err != nil {
 		return Report{}, err
@@ -258,7 +303,24 @@ type querier interface {
 	CopyFrom(ctx context.Context, table pgx.Identifier, columns []string, rows pgx.CopyFromSource) (int64, error)
 }
 
-// What the audit reads of payments.
+// lookAtCopy returns false when there is no service, or when it has not got its copy yet.
+func lookAtCopy(ctx context.Context, url string, core querier) (bool, error) {
+	if url == "" {
+		return false, nil
+	}
+	service, err := database.Open(url, "", 1)
+	if err != nil {
+		return false, err
+	}
+	defer service.Close()
+	var filled bool
+	if err := service.QueryRow(ctx, "SELECT EXISTS (SELECT FROM recommendations.filled)").Scan(&filled); err != nil || !filled {
+		return false, err
+	}
+	return true, look(ctx, service, core, "audit_copy", "audit_copy_purchases", "audit_copy_inbox")
+}
+
+// What the audit reads of the services.
 var copied = map[string]struct {
 	from    string
 	columns []string
@@ -267,11 +329,14 @@ var copied = map[string]struct {
 	"audit_payments":        {"payments.payments", []string{"id", "order_id", "amount_minor", "currency", "status", "refund_requested_at"}},
 	"audit_outbox":          {"payments.outbox", []string{"id", "type", "payload", "occurred_at", "published_at", "attempts", "next_attempt_at"}},
 	"audit_inbox":           {"payments.inbox", []string{"event_id"}},
+	"audit_copy":            {"recommendations.courses", []string{"id", "title", "price_minor", "status", "version", "sales", "rating_count", "rating_avg"}},
+	"audit_copy_purchases":  {"recommendations.purchases", []string{"course_id", "user_id", "order_id", "revoked"}},
+	"audit_copy_inbox":      {"recommendations.inbox", []string{"event_id"}},
 }
 
-// look copies tables of payments, as they are at one moment, into temporary tables of the core.
-func look(ctx context.Context, payments *pgxpool.Pool, core querier, tables ...string) error {
-	return pgx.BeginTxFunc(ctx, payments, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+// look copies tables of a service, as they are at one moment, into temporary tables of the core.
+func look(ctx context.Context, service *pgxpool.Pool, core querier, tables ...string) error {
+	return pgx.BeginTxFunc(ctx, service, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		for _, table := range tables {
 			source := copied[table]
 			columns := strings.Join(source.columns, ", ")
@@ -293,7 +358,7 @@ func look(ctx context.Context, payments *pgxpool.Pool, core querier, tables ...s
 	})
 }
 
-func (r *Report) compare(ctx context.Context, tx pgx.Tx) error {
+func (r *Report) compare(ctx context.Context, tx pgx.Tx, hasCopy bool) error {
 	if _, err := tx.Conn().PgConn().Exec(ctx, tables).ReadAll(); err != nil {
 		return err
 	}
@@ -306,7 +371,17 @@ func (r *Report) compare(ctx context.Context, tx pgx.Tx) error {
 	if r.Moving, err = lines(ctx, tx, `SELECT id || ' ' || status FROM moving ORDER BY id`); err != nil {
 		return err
 	}
-	for _, check := range checks {
+	all := checks
+	if hasCopy {
+		if _, err := tx.Conn().PgConn().Exec(ctx, copyTables).ReadAll(); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM behind").Scan(&r.Behind); err != nil {
+			return err
+		}
+		all = slices.Concat(checks, copyChecks)
+	}
+	for _, check := range all {
 		found, err := lines(ctx, tx, "SELECT id::text FROM ("+check.sql+") AS wrong (id) ORDER BY 1")
 		if err != nil {
 			return fmt.Errorf("%s: %w", check.problem, err)

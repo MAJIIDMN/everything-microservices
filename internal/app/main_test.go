@@ -21,13 +21,14 @@ import (
 
 // databases holds the URLs of the databases that no test uses right now. That is how many tests
 // run at the same time. Without a PostgreSQL there are none.
-var databases = make(chan databasePair, 8)
+var databases = make(chan databaseSet, 8)
 
-// databasePair is a database for the core and one for the payments service.
-type databasePair struct{ core, payments string }
+// databaseSet is a database for the core and one for each service.
+type databaseSet struct{ core, payments, recommendations string }
 
-// inService lets all tests run while payments works in its service, see `make test-service`.
-var inService = os.Getenv("MARKET_TEST_PAYMENTS") == "service"
+// inService lets all tests run while payments and recommendations work in their services, see
+// `make test-service`.
+var inService = os.Getenv("MARKET_TEST_SERVICES") == "yes"
 
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
@@ -64,17 +65,18 @@ func createDatabases() (drop func(), err error) {
 		return url, migrate(context.Background(), url)
 	}
 	errs := make([]error, cap(databases))
-	var pairs sync.WaitGroup
+	var sets sync.WaitGroup
 	for number := range errs {
-		pairs.Go(func() {
-			core, inCore := create(2*number, database.Migrate)
-			payments, inService := create(2*number+1, database.MigratePayments)
-			if errs[number] = errors.Join(inCore, inService); errs[number] == nil && core != "" {
-				databases <- databasePair{core, payments}
+		sets.Go(func() {
+			core, inCore := create(3*number, database.Migrate)
+			payments, inPayments := create(3*number+1, database.MigratePayments)
+			recommendations, inRecommendations := create(3*number+2, database.MigrateRecommendations)
+			if errs[number] = errors.Join(inCore, inPayments, inRecommendations); errs[number] == nil && core != "" {
+				databases <- databaseSet{core, payments, recommendations}
 			}
 		})
 	}
-	pairs.Wait()
+	sets.Wait()
 	return func() {
 		for _, drop := range drops {
 			drop()
@@ -85,15 +87,15 @@ func createDatabases() (drop func(), err error) {
 var hasDatabase bool
 
 // takeDatabase lets a test run next to others, with a database of its own.
-func takeDatabase(t *testing.T) databasePair {
+func takeDatabase(t *testing.T) databaseSet {
 	t.Helper()
 	if !hasDatabase {
 		t.Skip("needs PostgreSQL, see `make test-pg`")
 	}
 	t.Parallel()
-	pair := <-databases
-	t.Cleanup(func() { databases <- pair })
-	return pair
+	set := <-databases
+	t.Cleanup(func() { databases <- set })
+	return set
 }
 
 func openPool(t *testing.T, url string, size int32) *pgxpool.Pool {

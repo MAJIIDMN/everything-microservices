@@ -69,9 +69,10 @@ type sum struct {
 	checksum string
 }
 
-func (s *side) sum(ctx context.Context, t table) (found sum, err error) {
+// sum reads a table with its schema. key is what makes a row unique.
+func (s *side) sum(ctx context.Context, table, key string) (found sum, err error) {
 	err = s.conn.QueryRow(ctx, fmt.Sprintf(`SELECT count(*), md5(coalesce(string_agg(md5(t::text), '' ORDER BY %s::text COLLATE "C"), ''))
-		FROM payments.%s AS t`, t.key, t.name)).Scan(&found.rows, &found.checksum)
+		FROM %s AS t`, key, table)).Scan(&found.rows, &found.checksum)
 	return found, err
 }
 

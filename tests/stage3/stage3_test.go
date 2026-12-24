@@ -129,7 +129,7 @@ func TestNobodyForgesTheirAddress(t *testing.T) {
 			`wget -qO- -S --header 'Content-Type: application/json' --header 'X-Forwarded-For: %s' --post-data '%s' %s 2>&1 | grep -o 'HTTP/1.1 [0-9]*' || true`,
 			address, guess, url+"/v1/auth/login"))
 	}
-	if got := fromInside("http://gateway:8080", "10.231.19.1"); !strings.Contains(got, " 401") {
+	if got := fromInside("http://gateway:8080", os.Getenv("STAGE3_SUBNET")+".1"); !strings.Contains(got, " 401") {
 		t.Errorf("another client is blocked as well: %q", got)
 	}
 	for try := 2; try <= 6; try++ { // the first one was above
@@ -140,9 +140,24 @@ func TestNobodyForgesTheirAddress(t *testing.T) {
 	}
 }
 
-// A service that is broken into cannot pretend that somebody has paid for an order.
-func TestPaymentsSendsOnlyItsOwnEvents(t *testing.T) {
+// A service that is broken into cannot pretend that somebody has paid for an order, and it cannot take
+// events away from others.
+func TestAServiceSendsOnlyItsOwnEvents(t *testing.T) {
 	gateway(t)
+	others := []string{"market.ordering.OrderPaid.v1", "market.learning.EnrolmentGranted.v1", "market-dead.learning",
+		"$JS.API.CONSUMER.MSG.NEXT.market.learning", "$JS.API.CONSUMER.DELETE.market.learning",
+		"$JS.API.STREAM.DELETE.market-dead", "$JS.API.STREAM.PURGE.market-dead", "$JS.API.STREAM.MSG.DELETE.market-dead"}
+	t.Run("payments", func(t *testing.T) { refusesToSend(t, "payments", others) })
+	t.Run("recommendations", func(t *testing.T) {
+		refusesToSend(t, "recommendations", append(others, "market.payments.PaymentCaptured.v1", "market.catalog.CourseUpdated.v1",
+			"market-dead.payments", "$JS.API.CONSUMER.MSG.NEXT.market.recommendations", "$JS.API.STREAM.UPDATE.market",
+			"$JS.API.STREAM.CREATE.other", "$JS.API.STREAM.DELETE.market", "$JS.API.STREAM.MSG.GET.market"))
+	})
+}
+
+// refusesToSend tries to send to these subjects with the password of a service.
+func refusesToSend(t *testing.T, service string, subjects []string) {
+	t.Helper()
 	address := strings.TrimSpace(compose(t, "exec", "-T", "nats", "hostname", "-i"))
 	password := ""
 	secrets, err := os.ReadFile(os.Getenv("COMPOSE_ENV_FILES"))
@@ -150,12 +165,12 @@ func TestPaymentsSendsOnlyItsOwnEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line := range strings.Lines(string(secrets)) {
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "NATS_PAYMENTS_PASSWORD="); ok {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "NATS_"+strings.ToUpper(service)+"_PASSWORD="); ok {
 			password = value
 		}
 	}
-	refused := make(chan error, 10)
-	conn, err := nats.Connect("nats://"+address+":4222", nats.UserInfo("payments", password), nats.Timeout(5*time.Second),
+	refused := make(chan error, 20)
+	conn, err := nats.Connect("nats://"+address+":4222", nats.UserInfo(service, password), nats.Timeout(5*time.Second),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) { refused <- err }))
 	if err != nil {
 		t.Fatal(err)
@@ -163,9 +178,7 @@ func TestPaymentsSendsOnlyItsOwnEvents(t *testing.T) {
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	for _, subject := range []string{"market.ordering.OrderPaid.v1", "market.learning.EnrolmentGranted.v1", "market-dead.learning",
-		"$JS.API.CONSUMER.MSG.NEXT.market.learning", "$JS.API.CONSUMER.DELETE.market.learning",
-		"$JS.API.STREAM.DELETE.market-dead", "$JS.API.STREAM.PURGE.market-dead", "$JS.API.STREAM.MSG.DELETE.market-dead"} {
+	for _, subject := range subjects {
 		if err := conn.Publish(subject, []byte("{}")); err != nil {
 			t.Fatal(err)
 		}
@@ -178,7 +191,7 @@ func TestPaymentsSendsOnlyItsOwnEvents(t *testing.T) {
 				t.Errorf("%s: %v", subject, err)
 			}
 		case <-time.After(2 * time.Second):
-			t.Errorf("payments may send to %s", subject)
+			t.Errorf("%s may send to %s", service, subject)
 		}
 	}
 	if _, err := nats.Connect("nats://"+address+":4222", nats.Timeout(5*time.Second)); err == nil {

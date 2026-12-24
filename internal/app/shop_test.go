@@ -56,7 +56,7 @@ func (c *clock) advance(d time.Duration) {
 // shop is the whole application for one test, with an empty database.
 type shop struct {
 	t       *testing.T
-	urls    databasePair
+	urls    databaseSet
 	broker  *testnats.Proxy
 	stream  string        // at the broker
 	db      *pgxpool.Pool // of the test, it sees everything
@@ -65,6 +65,7 @@ type shop struct {
 	handler http.Handler
 
 	service service // of payments. It waits until payments has moved there
+	copy    copied  // the recommendations service, for the tests that start it
 
 	fakepay  *fakepay.Provider
 	provider *provider.Client // how the application reaches fakepay
@@ -80,7 +81,8 @@ func newShop(t *testing.T) *shop {
 	s.service.db = openPool(t, s.urls.payments, 4)
 	s.broker = testnats.NewProxy(t, testnats.URL(t))
 	s.stream = testnats.Name(t, testnats.URL(t))
-	for _, db := range []*pgxpool.Pool{s.db, s.service.db} {
+	s.copy.db = openPool(t, s.urls.recommendations, 4)
+	for _, db := range []*pgxpool.Pool{s.db, s.service.db, s.copy.db} {
 		_, err := db.Exec(context.Background(), `DO $$ BEGIN
 			EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
 				WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories', 'ownership'));
@@ -105,6 +107,10 @@ func newShop(t *testing.T) *shop {
 	s.service.start(s)
 	s.move(inService)
 	s.start(app.Options{RegistrationsPerAddress: 20})
+	if inService {
+		s.startCopy()
+		s.fillCopy()
+	}
 	t.Cleanup(s.checkEvents)
 	return s
 }
@@ -136,7 +142,13 @@ func (s *shop) deliverFrom(ctx context.Context, names ...string) error {
 // Both places of payments take part. The one that payments has left does nothing.
 func (s *shop) publishers() []*messaging.Module { return s.andService(s.app.Publishers) }
 
-func (s *shop) listeners() []*messaging.Module { return s.andService(s.app.Listeners) }
+func (s *shop) listeners() []*messaging.Module {
+	listeners := s.andService(s.app.Listeners)
+	if s.copy.app != nil {
+		listeners = append(listeners, s.copy.app.Module)
+	}
+	return listeners
+}
 
 func (s *shop) andService(modules []*messaging.Module) []*messaging.Module {
 	if s.service.stopped.Load() {
@@ -227,6 +239,10 @@ func (s *shop) start(options app.Options) {
 // andDeliver is for most tests, which look at the state after all events have arrived.
 func (s *shop) andDeliver(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.copy.routed && r.URL.Path == "/v1/recommendations" {
+			s.copy.app.Handler().ServeHTTP(w, r)
+			return
+		}
 		handler.ServeHTTP(w, r)
 		if r.Method != http.MethodGet && !s.eventsWait.Load() {
 			s.deliver()

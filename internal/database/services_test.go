@@ -13,9 +13,9 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 )
 
-// definitions describes the schema payments as PostgreSQL knows it: columns, constraints, indexes,
+// definitions describes the schema of a module as PostgreSQL knows it: columns, constraints, indexes,
 // triggers, functions and rights.
-func definitions(t *testing.T, url string) []string {
+func definitions(t *testing.T, url, module string) []string {
 	t.Helper()
 	db, err := database.Open(url, "", 1)
 	if err != nil {
@@ -23,13 +23,13 @@ func definitions(t *testing.T, url string) []string {
 	}
 	defer db.Close()
 	rows, err := db.Query(context.Background(), `
-		SELECT concat_ws(' ', 'column', table_name, column_name, data_type, is_nullable, column_default) FROM information_schema.columns WHERE table_schema = 'payments'
-		UNION ALL SELECT concat_ws(' ', 'constraint', conrelid::regclass, conname, pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace = 'payments'::regnamespace
-		UNION ALL SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = 'payments'
-		UNION ALL SELECT 'trigger ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'payments'::regnamespace)
-		UNION ALL SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace = 'payments'::regnamespace
-		UNION ALL SELECT concat_ws(' ', 'right', table_name, privilege_type) FROM information_schema.role_table_grants WHERE table_schema = 'payments' AND grantee = 'market_payments'
-		ORDER BY 1`)
+		SELECT concat_ws(' ', 'column', table_name, column_name, data_type, is_nullable, column_default) FROM information_schema.columns WHERE table_schema = $1
+		UNION ALL SELECT concat_ws(' ', 'constraint', conrelid::regclass, conname, pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace = $1::text::regnamespace
+		UNION ALL SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = $1
+		UNION ALL SELECT 'trigger ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = $1::text::regnamespace)
+		UNION ALL SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace = $1::text::regnamespace
+		UNION ALL SELECT concat_ws(' ', 'right', table_name, privilege_type) FROM information_schema.role_table_grants WHERE table_schema = $1 AND grantee = 'market_' || $1
+		ORDER BY 1`, module)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,17 +40,27 @@ func definitions(t *testing.T, url string) []string {
 	return found
 }
 
-// Rows of payments move between the two databases, so its tables have to be the same in both. A
+// Rows move or are copied from the core into a service, so the tables have to be the same in both. A
 // migration of one of them has to come with one of the other.
-func TestPaymentsHasTheSameTablesInBothDatabases(t *testing.T) {
-	core, service := newDatabase(t, 0), newDatabase(t, 1)
-	if err := errors.Join(database.Migrate(context.Background(), core), database.MigratePayments(context.Background(), service)); err != nil {
+func TestAServiceHasTheSameTablesAsItsModule(t *testing.T) {
+	core := newDatabase(t, 0)
+	if err := database.Migrate(context.Background(), core); err != nil {
 		t.Fatal(err)
 	}
-	got, want := definitions(t, service), definitions(t, core)
+	payments, recommendations := newDatabase(t, 1), newDatabase(t, 4)
+	if err := errors.Join(database.MigratePayments(context.Background(), payments), database.MigrateRecommendations(context.Background(), recommendations)); err != nil {
+		t.Fatal(err)
+	}
+	compareTables(t, core, payments, "payments", 40)
+	compareTables(t, core, recommendations, "recommendations", 25, "filled") // only the service gets a copy
+}
+
+func compareTables(t *testing.T, core, service, module string, atLeast int, extra ...string) {
+	t.Helper()
+	got, want := definitions(t, service, module), definitions(t, core, module)
 	for _, definition := range got {
-		if !slices.Contains(want, definition) {
-			t.Errorf("only in the service: %s", definition)
+		if !slices.Contains(want, definition) && !slices.ContainsFunc(extra, func(table string) bool { return strings.Contains(definition, table) }) {
+			t.Errorf("only in the service %s: %s", module, definition)
 		}
 	}
 	for _, definition := range want {
@@ -58,11 +68,11 @@ func TestPaymentsHasTheSameTablesInBothDatabases(t *testing.T) {
 			t.Errorf("only in the core: %s", definition)
 		}
 	}
-	if len(got) < 40 {
+	if len(got) < atLeast {
 		t.Errorf("only %d definitions were compared", len(got))
 	}
-	for _, table := range readable(t, service, "payments") {
-		if !strings.HasPrefix(table, "payments.") {
+	for _, table := range readable(t, service, module) {
+		if !strings.HasPrefix(table, module+".") {
 			t.Errorf("the service reads %s", table)
 		}
 	}
