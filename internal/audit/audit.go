@@ -100,6 +100,11 @@ CREATE TEMPORARY TABLE moving AS
 CREATE TEMPORARY TABLE settled AS
 	SELECT * FROM ordering.orders WHERE id NOT IN (SELECT id FROM moving);
 
+-- The shop never asks who owns a course, so learning has no index for it. The checks ask for each course.
+CREATE TEMPORARY TABLE owners AS SELECT course_id, user_id, order_id FROM learning.enrolments WHERE status = 'active';
+CREATE INDEX ON owners (course_id);
+ANALYZE owners;
+
 CREATE TEMPORARY TABLE quiet_courses AS
 	SELECT * FROM catalog.courses
 	WHERE 'course:' || id NOT IN (SELECT payload->>'subject' FROM waiting)
@@ -126,7 +131,7 @@ var copyChecks = []check{
 	{"course that the recommendations service knows differently", differentCourse("copied_courses", "audit_copy")},
 	{"course with other buyers in the recommendations service",
 		`SELECT id FROM copied_courses AS course WHERE EXISTS (
-			(SELECT user_id, order_id FROM learning.enrolments WHERE course_id = course.id AND status = 'active')
+			(SELECT user_id, order_id FROM owners WHERE course_id = course.id)
 			EXCEPT (SELECT user_id, order_id FROM audit_copy_purchases WHERE course_id = course.id AND NOT revoked))
 			OR sales <> (SELECT count(*) FROM audit_copy_purchases WHERE course_id = course.id AND NOT revoked)`},
 }
@@ -171,8 +176,7 @@ var checks = []check{
 	{"order for a course that does not exist",
 		`SELECT order_id FROM ordering.order_lines WHERE course_id NOT IN (SELECT id FROM catalog.courses)`},
 	{"course with a wrong number of sales",
-		`SELECT id FROM quiet_courses WHERE sales <> (SELECT count(*) FROM learning.enrolments
-			WHERE course_id = quiet_courses.id AND status = 'active')`},
+		`SELECT id FROM quiet_courses WHERE sales <> (SELECT count(*) FROM owners WHERE course_id = quiet_courses.id)`},
 	{"course with a wrong rating",
 		`SELECT quiet_courses.id FROM quiet_courses CROSS JOIN LATERAL (
 				SELECT count(*) AS number, round(avg(rating), 2) AS average FROM learning.reviews WHERE course_id = quiet_courses.id) AS reviews
