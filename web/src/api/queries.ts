@@ -67,6 +67,38 @@ export function useRecommendationsQuery(course_id?: string) {
   })
 }
 
+export const cartQuery = queryOptions({
+  queryKey: ['getCart'],
+  queryFn: ({ signal }) => read(api.GET('/v1/cart', { signal })),
+})
+
+export const orderQuery = (order_id: string) =>
+  queryOptions({
+    queryKey: ['getOrder', order_id],
+    queryFn: ({ signal }) =>
+      read(api.GET('/v1/orders/{order_id}', { signal, params: { path: { order_id } } })),
+  })
+
+export const ordersQuery = infiniteQueryOptions({
+  ...paged,
+  queryKey: ['listOrders'],
+  queryFn: ({ signal, pageParam }) =>
+    read(api.GET('/v1/orders', { signal, params: { query: { cursor: pageParam } } })),
+})
+
+export const libraryQuery = infiniteQueryOptions({
+  ...paged,
+  queryKey: ['getLibrary'],
+  queryFn: ({ signal, pageParam }) =>
+    read(api.GET('/v1/library', { signal, params: { query: { cursor: pageParam, limit: 50 } } })),
+})
+
+/** What a payment or a refund changes. */
+export const changedByOrders = ['getOrder', 'listOrders', 'getLibrary', 'getCart', 'getRecommendations']
+
+export const invalidate = (client: QueryClient, operations: string[]) =>
+  Promise.all(operations.map((operation) => client.invalidateQueries({ queryKey: [operation] })))
+
 const everybodySeesTheSame = ['refresh', 'listCategories', 'listCourses', 'getCourse', 'listReviews']
 
 /** Forgets what belongs to a learner as soon as somebody else, or nobody, is signed in. */

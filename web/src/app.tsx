@@ -5,10 +5,15 @@ import { RouterProvider, type RouterProviderProps } from 'react-router/dom'
 import { ApiError } from './api/errors'
 import { forgetOnUserChange } from './api/queries'
 import { getSession } from './api/session'
+import { Cart } from './pages/cart'
 import { Course } from './pages/course'
 import { Courses } from './pages/courses'
 import { Home } from './pages/home'
+import { Orders } from './pages/orders'
+import { Pay } from './pages/pay'
+import { Login, Register } from './pages/sign-in'
 import { Layout } from './ui/layout'
+import { LearnersOnly } from './ui/learners-only'
 import { Broken, NotFound } from './ui/messages'
 
 export const routes: RouteObject[] = [
@@ -19,6 +24,16 @@ export const routes: RouteObject[] = [
       { path: '/', Component: Home },
       { path: '/courses', Component: Courses },
       { path: '/courses/:slug', Component: Course },
+      { path: '/login', Component: Login },
+      { path: '/register', Component: Register },
+      {
+        Component: LearnersOnly,
+        children: [
+          { path: '/cart', Component: Cart },
+          { path: '/orders', Component: Orders },
+          { path: '/orders/:id/pay', Component: Pay },
+        ],
+      },
       { path: '*', Component: NotFound },
     ],
   },

@@ -47,3 +47,20 @@ export const session = (user = learner): Schemas['Session'] => ({
   expires_in: 900,
   user,
 })
+
+export const payment = (
+  status: Schemas['Payment']['status'],
+  failure_code: string | null = null,
+): Schemas['Payment'] => ({ id: 'p1', status, failure_code })
+
+export const order = (more: Partial<Schemas['Order']> = {}): Schemas['Order'] => ({
+  id: 'o1',
+  status: 'pending_payment',
+  lines: [{ course_id: 'id-Go basics', title: 'Go basics', price: usd(4900) }],
+  total: usd(4900),
+  payment: null,
+  created_at: '2026-12-24T10:00:00Z',
+  expires_at: '2099-01-01T00:00:00Z',
+  refundable_until: null,
+  ...more,
+})

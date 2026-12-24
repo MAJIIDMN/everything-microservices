@@ -14,6 +14,7 @@ const routes = {
   register: ['post', '/v1/auth/register'],
   login: ['post', '/v1/auth/login'],
   refresh: ['post', '/v1/auth/refresh'],
+  logout: ['post', '/v1/auth/logout'],
   listCategories: ['get', '/v1/categories'],
   listCourses: ['get', '/v1/courses'],
   getCourse: ['get', '/v1/courses/:slug'],

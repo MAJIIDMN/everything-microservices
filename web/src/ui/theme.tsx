@@ -33,7 +33,7 @@ export function ThemeSwitch() {
   const other = useSyncExternalStore(subscribe, currentTheme) === 'dark' ? 'light' : 'dark'
   return (
     <button type="button" className="link" onClick={() => choose(other)}>
-      {other === 'dark' ? 'Dark theme' : 'Light theme'}
+      {other === 'dark' ? 'Dark' : 'Light'} <span className="wide-only">theme</span>
     </button>
   )
 }

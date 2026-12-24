@@ -1,14 +1,10 @@
-import { onlineManager, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { Form, Link, Outlet, ScrollRestoration, useLocation, useSearchParams } from 'react-router'
 import { refreshQuery } from '../api/queries'
+import { Account } from './account'
+import { useOnline } from './online'
 import { ThemeSwitch } from './theme'
-
-export const useOnline = () =>
-  useSyncExternalStore(
-    (listener) => onlineManager.subscribe(listener),
-    () => onlineManager.isOnline(),
-  )
 
 export function Layout() {
   const online = useOnline()
@@ -31,6 +27,7 @@ export function Layout() {
         <Search />
         <nav aria-label="Main">
           <ThemeSwitch />
+          <Account />
         </nav>
       </header>
       <main id="main" ref={main} tabIndex={-1}>

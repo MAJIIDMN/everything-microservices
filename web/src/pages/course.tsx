@@ -3,6 +3,7 @@ import { useParams } from 'react-router'
 import type { Schemas } from '../api/client'
 import { hasCode } from '../api/errors'
 import { courseQuery, reviewsQuery } from '../api/queries'
+import { Buy } from '../ui/buy'
 import { Level, useCategoryName } from '../ui/course-list'
 import { count, date, duration, money, rating } from '../ui/format'
 import { Markdown } from '../ui/markdown'
@@ -42,6 +43,7 @@ export function Course() {
         </header>
         <aside className="buy" aria-label="Buy this course">
           <p className="price">{money(course.price)}</p>
+          <Buy courseId={course.id} />
           <p className="soft">You can ask for your money back within 14 days.</p>
         </aside>
         <div className="about">
