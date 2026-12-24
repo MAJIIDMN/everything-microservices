@@ -22,4 +22,5 @@ type Payment struct {
 	NextCheckAt       *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	Traceparent       *string
 }

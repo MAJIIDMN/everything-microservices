@@ -12,6 +12,8 @@ chmod -R a+rX "$work"
 scripts/stage3-env.sh >"$work/env"
 
 export COMPOSE_FILE=$PWD/deploy/compose.stage3.yaml COMPOSE_ENV_FILES=$work/env
+if [ -n "${OBSERVE:-}" ]; then COMPOSE_FILE+=:$PWD/deploy/compose.observe.yaml; fi # traces and metrics
+export JAEGER_PORT=${JAEGER_PORT:-18088} PROMETHEUS_PORT=${PROMETHEUS_PORT:-18089}
 # Set these four to run two of them side by side.
 export STAGE3_NAME=${STAGE3_NAME:-everything-ms-test} STAGE3_SUBNET=${STAGE3_SUBNET:-10.231.19}
 export STAGE3_PORT=${STAGE3_PORT:-18082} STAGE3_PROVIDER_PORT=${STAGE3_PROVIDER_PORT:-18083}

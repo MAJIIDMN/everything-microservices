@@ -37,6 +37,11 @@
     },
     "data": {
       "type": "object"
+    },
+    "traceparent": {
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+      "description": "The trace that it belongs to, as in the W3C Trace Context. Only there when somebody records traces."
     }
   },
   "required": [

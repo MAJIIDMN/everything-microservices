@@ -25,7 +25,7 @@ UPDATE payments.payments
 SET next_check_at = GREATEST($1::timestamptz,
     $2::timestamptz + LEAST($2::timestamptz - updated_at, updated_at - $3::timestamptz))
 FROM due WHERE payments.id = due.id
-RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
+RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at, payments.traceparent
 `
 
 type ClaimEndedParams struct {
@@ -51,6 +51,7 @@ func (q *Queries) ClaimEnded(ctx context.Context, arg ClaimEndedParams) (Payment
 		&i.NextCheckAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
@@ -65,7 +66,7 @@ WITH due AS MATERIALIZED (
     FOR UPDATE SKIP LOCKED
 )
 UPDATE payments.payments SET next_check_at = $1::timestamptz FROM due WHERE payments.id = due.id
-RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
+RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at, payments.traceparent
 `
 
 type ClaimUnsettledParams struct {
@@ -90,14 +91,15 @@ func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) 
 		&i.NextCheckAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
 
 const createPayment = `-- name: CreatePayment :one
-INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'processing', $5::timestamptz, $6, $6)
-RETURNING id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at
+INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at, traceparent)
+VALUES ($1, $2, $3, $4, 'processing', $5::timestamptz, $6, $6, $7)
+RETURNING id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at, traceparent
 `
 
 type CreatePaymentParams struct {
@@ -107,6 +109,7 @@ type CreatePaymentParams struct {
 	Currency    string
 	NextCheck   time.Time
 	Now         time.Time
+	Traceparent *string
 }
 
 func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error) {
@@ -117,6 +120,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		arg.Currency,
 		arg.NextCheck,
 		arg.Now,
+		arg.Traceparent,
 	)
 	var i Payment
 	err := row.Scan(
@@ -131,6 +135,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.NextCheckAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
@@ -201,7 +206,7 @@ func (q *Queries) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, erro
 }
 
 const lockPayment = `-- name: LockPayment :one
-SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments.payments WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at, traceparent FROM payments.payments WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Every change of a payment takes this lock first, so changes of one payment take turns.
@@ -220,12 +225,13 @@ func (q *Queries) LockPayment(ctx context.Context, id uuid.UUID) (Payment, error
 		&i.NextCheckAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
 
 const paymentOfCharge = `-- name: PaymentOfCharge :one
-SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments.payments WHERE provider_ref = $1
+SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at, traceparent FROM payments.payments WHERE provider_ref = $1
 `
 
 func (q *Queries) PaymentOfCharge(ctx context.Context, providerRef *string) (Payment, error) {
@@ -243,6 +249,7 @@ func (q *Queries) PaymentOfCharge(ctx context.Context, providerRef *string) (Pay
 		&i.NextCheckAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }

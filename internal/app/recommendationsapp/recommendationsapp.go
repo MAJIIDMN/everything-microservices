@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
@@ -92,6 +93,9 @@ func (a *App) Jobs() []worker.Job { return a.Module.Listeners() }
 func (a *App) Ready(ctx context.Context) error {
 	return errors.Join(a.pool.Ping(ctx), a.broker.Ready(ctx), a.Bus.Subscribed(ctx))
 }
+
+// Observe measures the events that wait for this service. It sends none.
+func (a *App) Observe(meter metric.Meter) error { return a.Bus.Observe(meter, nil) }
 
 // Handler returns the public route as one http.Handler.
 func (a *App) Handler() http.Handler {

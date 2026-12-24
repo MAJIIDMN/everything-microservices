@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
 )
@@ -79,12 +81,15 @@ func (m *Module) Send(ctx context.Context) (found bool, err error) {
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return true, err
 	}
+	ctx, span := startSpan(ctx, "send", m.Name, event, trace.SpanKindProducer)
+	defer span.End()
 	// The id lets the broker drop the second copy when its answer to the first one got lost.
 	broker := m.bus.broker
 	if err := broker.send(ctx, broker.subject(event.Source, event.Type, event.Version), event.ID.String(), nil, payload); err != nil {
 		if errors.Is(err, jetstream.ErrNoStreamResponse) {
 			m.bus.forgetConsumers()
 		}
+		span.SetStatus(codes.Error, "")
 		_, later := m.DB.Exec(ctx, "UPDATE "+m.Name+".outbox SET next_attempt_at = $2 WHERE id = $1", event.ID, m.Now().Add(time.Second))
 		return false, errors.Join(err, later)
 	}

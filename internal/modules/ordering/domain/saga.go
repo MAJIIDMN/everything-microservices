@@ -66,7 +66,7 @@ func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e payme
 		}
 		return tx.Publish(ctx, public.RefundRequested{OrderID: order.ID, PaymentID: e.PaymentID, Reason: "order_cancelled"})
 	}
-	if err := q.MarkPaid(ctx, store.MarkPaidParams{ID: order.ID, PaymentID: e.PaymentID}); err != nil {
+	if err := q.MarkPaid(ctx, store.MarkPaidParams{ID: order.ID, PaymentID: e.PaymentID, Now: s.module.Now()}); err != nil {
 		return err
 	}
 	courseIDs, err := coursesOfOrder(ctx, q, order.ID)
@@ -102,7 +102,7 @@ func (s *Service) paymentRefunded(ctx context.Context, tx *messaging.Tx, e payme
 		return err
 	}
 	if order.Status == "refund_pending" && order.CompletedAt == nil {
-		return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded"})
+		return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded", Now: s.module.Now()})
 	}
 	return nil
 }
@@ -123,9 +123,9 @@ func (s *Service) enrolmentRejected(ctx context.Context, tx *messaging.Tx, e enr
 		return err
 	}
 	if *order.PaymentStatus == "refunded" { // the provider was faster
-		return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded"})
+		return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded", Now: s.module.Now()})
 	}
-	if err := q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refund_pending"}); err != nil {
+	if err := q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refund_pending", Now: s.module.Now()}); err != nil {
 		return err
 	}
 	return tx.Publish(ctx, public.RefundRequested{OrderID: order.ID, PaymentID: *order.PaymentID, Reason: "enrolment_rejected"})
@@ -141,7 +141,7 @@ func (s *Service) enrolmentRevoked(ctx context.Context, tx *messaging.Tx, e enro
 	if err := q.SetAttempt(ctx, store.SetAttemptParams{ID: order.ID, PaymentID: *order.PaymentID, Status: "refunded"}); err != nil {
 		return err
 	}
-	return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded"})
+	return q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: "refunded", Now: s.module.Now()})
 }
 
 func coursesOfOrder(ctx context.Context, q *store.Queries, orderID uuid.UUID) ([]uuid.UUID, error) {

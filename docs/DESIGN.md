@@ -28,7 +28,7 @@ Not goals: real payments, several currencies, free courses, video hosting, a Kub
 | Boundaries | An import rule in the linter plus a database permission test | Imports and tables are both checked |
 | Frontend | React, TypeScript, Vite, TanStack Query, `openapi-typescript` | Static build, types come from the contract |
 | Tests | `go test` with the race detector, Schemathesis, Vitest, Playwright, k6 | |
-| Traces | OpenTelemetry to Jaeger | |
+| Traces and metrics | OpenTelemetry to Jaeger and Prometheus | Optional, and off by default |
 
 Versions are pinned by the worker after checking the current releases.
 
@@ -282,7 +282,7 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 
 ## 6. Events
 
-An event goes from the outbox of its module through NATS JetStream to the inbox of each listener, see [ADR 0010](adr/0010-nats-jetstream.md). Its subject at the broker is `market.<module>.<EventName>.v1`. The envelope will get a `traceparent` with the traces. Now it is:
+An event goes from the outbox of its module through NATS JetStream to the inbox of each listener, see [ADR 0010](adr/0010-nats-jetstream.md). Its subject at the broker is `market.<module>.<EventName>.v1`. While somebody records traces, the envelope also has a `traceparent`, see [ADR 0024](adr/0024-traces-and-metrics.md):
 
 ```json
 {
@@ -376,7 +376,7 @@ tools/              go.mod that pins the development tools
 web/                React app
 tests/              e2e/, stage3/, upgrade/. Unit, database and contract tests sit next to the code
 load/               k6 scripts and result files
-deploy/             Dockerfile, compose.stage3.yaml, traefik/, nats/
+deploy/             Dockerfile, compose.stage3.yaml, compose.observe.yaml, traefik/, nats/, jaeger/
 examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ```
@@ -399,8 +399,9 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ## 12. Operations
 
 - `GET /healthz`: the process runs. `GET /readyz`: database and broker answer. It is a report for people: requests work without the broker, so nothing may stop sending them because of it.
-- Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
-- Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
+- Logs are JSON. The lines of a request have its `request_id`, and its `trace_id` when there is one. The lines of a failed event have its id, its type and the module. No emails, tokens or webhook bodies.
+- `make up OBSERVE=1` adds Jaeger and Prometheus, see [ADR 0024](adr/0024-traces-and-metrics.md). They are off by default.
+- Metrics: `http.server.request.duration` by route and status, `market.outbox.age` by module, `market.consumer.lag` by listener, `market.dead_letters`, and `market.orders.stuck` by state for orders that wait more than 5 minutes.
 - `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
 - `market cutover recommendations 10`: section 7. Any share from 0 to 100.

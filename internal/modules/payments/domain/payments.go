@@ -24,6 +24,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/store"
 	"github.com/MAJIIDMN/everything-microservices/internal/problem"
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
 // Start starts a payment. Its result comes later, by a webhook or because the worker asks.
@@ -71,12 +72,21 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 		Currency:    start.Currency,
 		NextCheck:   now.Add(s.options.CheckAfter),
 		Now:         now,
+		Traceparent: trace(ctx),
 	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == "uq_payments_active" {
 		return payment, public.ErrInProgress
 	}
 	return payment, moved(err)
+}
+
+// trace returns the present trace for the row of a payment, nil when nobody records one.
+func trace(ctx context.Context) *string {
+	if traceparent := telemetry.Traceparent(ctx); traceparent != "" {
+		return &traceparent
+	}
+	return nil
 }
 
 // closeUnsent ends a payment that the provider never accepted.
@@ -184,6 +194,13 @@ func (s *Service) apply(ctx context.Context, tx *messaging.Tx, q *store.Queries,
 	payment, err := q.LockPayment(ctx, payment.ID)
 	if err != nil {
 		return err
+	}
+	if payment.Traceparent != nil {
+		// The report comes in a request of the provider or in a round of the worker. What follows
+		// from it belongs to the purchase.
+		resumed, span := telemetry.Resume(ctx, *payment.Traceparent, "payment "+report.status)
+		defer span.End()
+		ctx = resumed
 	}
 	var news messaging.Data
 	switch payment.Status + " to " + report.status {

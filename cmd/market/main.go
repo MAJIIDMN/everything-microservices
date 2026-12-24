@@ -41,6 +41,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
 	payments "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 	"github.com/MAJIIDMN/everything-microservices/internal/serve"
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 	"github.com/MAJIIDMN/everything-microservices/internal/web"
 )
 
@@ -108,6 +109,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	defer shop.Close()
 	if command != "" {
 		return operate(ctx, command, cfg, shop)
+	}
+	stop, err := telemetry.Start(ctx, "core", getenv, log)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	if err := shop.Observe(telemetry.Meter); err != nil {
+		return err
 	}
 	handler := shop.Handler()
 	if cfg.WebDir != "" {

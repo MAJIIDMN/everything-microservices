@@ -1,6 +1,8 @@
 .PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
+# Stage 3, and with OBSERVE=1 also Jaeger and Prometheus.
+COMPOSE := docker compose --file deploy/compose.stage3.yaml $(if $(OBSERVE),--file deploy/compose.observe.yaml)
 SHARE := 100
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -75,25 +77,25 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 3.
 	scripts/stage3.sh scripts/journeys.sh
 
 test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
-	scripts/stage3.sh go test -race -count=1 -v ./tests/stage3
+	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v ./tests/stage3
 
 deploy/.env:
 	scripts/stage3-env.sh > $@
 
-up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080
-	docker compose --file deploy/compose.stage3.yaml up --build --detach --wait
+up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080. OBSERVE=1 adds Jaeger and Prometheus
+	$(COMPOSE) up --build --detach --wait
 
 cutover: ## Moves payments into its service, while the shop goes on. `make rollback` moves it back
-	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments
+	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) run --rm operator cutover payments
 
 cutover-recommendations: ## Sends SHARE % of the requests for recommendations to their service, 0 brings them back
-	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover recommendations $(SHARE)
+	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) run --rm operator cutover recommendations $(SHARE)
 
 rollback:
-	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments rollback
+	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) run --rm operator cutover payments rollback
 
 down: ## Stops it. The data stays, `docker compose -f deploy/compose.stage3.yaml down -v` removes it too
-	docker compose --file deploy/compose.stage3.yaml down
+	docker compose --file deploy/compose.stage3.yaml down --remove-orphans
 
 # The data lives in memory and is gone after `make db-down`.
 db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker

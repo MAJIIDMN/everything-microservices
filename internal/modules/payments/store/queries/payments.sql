@@ -1,6 +1,6 @@
 -- name: CreatePayment :one
-INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'processing', sqlc.arg(next_check)::timestamptz, sqlc.arg(now), sqlc.arg(now))
+INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at, traceparent)
+VALUES ($1, $2, $3, $4, 'processing', sqlc.arg(next_check)::timestamptz, sqlc.arg(now), sqlc.arg(now), sqlc.narg(traceparent))
 RETURNING *;
 
 -- name: LockPayment :one

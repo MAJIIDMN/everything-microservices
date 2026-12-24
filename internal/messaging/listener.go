@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
@@ -157,6 +159,13 @@ func (m *Module) receive(ctx context.Context, event Event) (err error) {
 		// A newer version of this process may have asked for it. It is not ours to drop.
 		return fmt.Errorf("%s does not listen to %s", m.Name, event.Type)
 	}
+	ctx, span := startSpan(ctx, "handle", m.Consumer, event, trace.SpanKindConsumer)
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "") // the log has the reason
+		}
+		span.End()
+	}()
 	return m.InTx(ctx, func(tx *Tx) error {
 		isNew, err := noteEvent(ctx, tx, event.ID)
 		if err != nil || !isNew {

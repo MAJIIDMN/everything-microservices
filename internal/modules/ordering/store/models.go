@@ -26,6 +26,7 @@ type Order struct {
 	PaymentStatus      *string
 	PaymentFailureCode *string
 	PaymentStartedAt   *time.Time
+	MovingSince        *time.Time
 }
 
 type OrderLine struct {

@@ -84,9 +84,18 @@ services:
     mem_limit: 128m
     cpus: 0.5
     ports: ["127.0.0.1:${STAGE3_PORT:-18080}:8080"]
-    volumes:
-      - ./traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
-      - ${STAGE3_ROUTES:-./traefik/routes}:/routes:ro
+    volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes:ro"]
+    # What it does not trust is what matters most: it has no list of trusted proxies in front of it,
+    # so it drops every X-Forwarded-* header of a client and writes its own.
+    environment:
+      TRAEFIK_ENTRYPOINTS_WEB_ADDRESS: ":8080"
+      TRAEFIK_ENTRYPOINTS_HEALTH_ADDRESS: 127.0.0.1:8082 # inside of the container only
+      TRAEFIK_PING_ENTRYPOINT: health
+      TRAEFIK_PROVIDERS_FILE_DIRECTORY: /routes # it notices new files by itself
+      TRAEFIK_PROVIDERS_FILE_WATCH: "true"
+      TRAEFIK_GLOBAL_CHECKNEWVERSION: "false"
+      TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE: "false"
+      TRAEFIK_LOG_LEVEL: WARN
     networks:
       front: { ipv4_address: "${STAGE3_SUBNET:-10.231.18}.2" } # the core trusts this address alone
     healthcheck:

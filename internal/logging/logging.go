@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type requestIDKey struct{}
@@ -23,7 +24,7 @@ func RequestID(ctx context.Context) string {
 	return id
 }
 
-// New returns a logger that adds the request id of the context to every line.
+// New returns a logger that adds the request id and the trace id of the context to every line.
 func New(w io.Writer) *slog.Logger {
 	return slog.New(handler{slog.NewJSONHandler(w, nil)})
 }
@@ -33,6 +34,9 @@ type handler struct{ slog.Handler }
 func (h handler) Handle(ctx context.Context, record slog.Record) error {
 	if id := RequestID(ctx); id != "" {
 		record.AddAttrs(slog.String("request_id", id))
+	}
+	if span := trace.SpanContextFromContext(ctx); span.HasTraceID() {
+		record.AddAttrs(slog.String("trace_id", span.TraceID().String()))
 	}
 	return h.Handler.Handle(ctx, record)
 }

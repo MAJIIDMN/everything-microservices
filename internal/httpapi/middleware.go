@@ -22,7 +22,9 @@ func (s *Server) middleware(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		id := uuid.Must(uuid.NewV7()).String()
-		ctx, cancel := context.WithTimeout(logging.WithRequestID(r.Context(), id), s.timeout())
+		handler, pattern := mux.Handler(r)
+		ctx, seen := observe(r, pattern)
+		ctx, cancel := context.WithTimeout(logging.WithRequestID(ctx, id), s.timeout())
 		defer cancel()
 		r = r.WithContext(ctx)
 		s.findClient(r)
@@ -39,9 +41,10 @@ func (s *Server) middleware(mux *http.ServeMux) http.Handler {
 			s.Log.InfoContext(ctx, "request",
 				"method", r.Method, "route", r.Pattern, "status", w.status,
 				slog.Float64("duration_ms", float64(time.Since(started).Microseconds())/1000))
+			seen(w.status, time.Since(started))
 		}()
 
-		if handler, pattern := mux.Handler(r); pattern == "" {
+		if pattern == "" {
 			writeUnrouted(w, r, handler)
 			return
 		}

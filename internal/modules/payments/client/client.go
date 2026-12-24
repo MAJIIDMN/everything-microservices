@@ -14,9 +14,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
 const (
@@ -73,7 +76,14 @@ func (c *Client) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error
 
 // call sends a question and returns the body of the expected answer. Everything that does not say
 // clearly that nothing happened is ErrNoAnswer.
-func (c *Client) call(ctx context.Context, path string, question any, expected int) ([]byte, error) {
+func (c *Client) call(ctx context.Context, path string, question any, expected int) (_ []byte, err error) {
+	ctx, span := telemetry.Tracer.Start(ctx, "ask payments "+path, trace.WithSpanKind(trace.SpanKindClient))
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "") // the log has the reason
+		}
+		span.End()
+	}()
 	body, err := json.Marshal(question)
 	if err != nil {
 		return nil, errors.Join(public.ErrUnavailable, err)
@@ -88,6 +98,9 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
+	if traceparent := telemetry.Traceparent(ctx); traceparent != "" {
+		request.Header.Set(telemetry.Header, traceparent)
+	}
 	response, err := c.http.Do(request)
 	var network *net.OpError
 	if errors.As(err, &network) && network.Op == "dial" {

@@ -171,7 +171,7 @@ func (s *Service) CancelOrder(ctx context.Context, userID, orderID uuid.UUID) (O
 			return problem.New(problem.PaymentInProgress)
 		default:
 			order.Status = "cancelled"
-			if err := q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: order.Status}); err != nil {
+			if err := q.SetOrderStatus(ctx, store.SetOrderStatusParams{ID: order.ID, Status: order.Status, Now: s.module.Now()}); err != nil {
 				return err
 			}
 			if err := tx.Publish(ctx, public.OrderCancelled{OrderID: order.ID, Reason: "learner"}); err != nil {
@@ -211,7 +211,7 @@ func (s *Service) askRefund(ctx context.Context, tx *messaging.Tx, q *store.Quer
 	if s.module.Now().After(order.CompletedAt.Add(refundPeriod)) {
 		return &problem.Error{Code: problem.RefundNotAllowed, Detail: "The 14 days are over."}
 	}
-	if err := q.AskRefund(ctx, store.AskRefundParams{ID: order.ID, Reason: reason}); err != nil {
+	if err := q.AskRefund(ctx, store.AskRefundParams{ID: order.ID, Reason: reason, Now: s.module.Now()}); err != nil {
 		return err
 	}
 	return tx.Publish(ctx, public.RefundRequested{OrderID: order.ID, PaymentID: *order.PaymentID, Reason: "learner"})

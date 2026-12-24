@@ -19,6 +19,7 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/serve"
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
 func main() {
@@ -55,5 +56,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return err
 	}
 	defer service.Close()
+	stop, err := telemetry.Start(ctx, "recommendations", getenv, log)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	if err := service.Observe(telemetry.Meter); err != nil {
+		return err
+	}
 	return serve.Run(ctx, log, cfg.Address, service.Handler(), service.Jobs()...)
 }

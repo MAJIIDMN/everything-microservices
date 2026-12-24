@@ -58,7 +58,7 @@ SELECT * FROM ordering.orders WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: StartAttempt :exec
 UPDATE ordering.orders SET payment_id = sqlc.arg(payment_id)::uuid, payment_status = 'processing', payment_failure_code = NULL,
-    payment_started_at = sqlc.arg(now)::timestamptz
+    payment_started_at = sqlc.arg(now)::timestamptz, moving_since = sqlc.arg(now)::timestamptz
 WHERE id = sqlc.arg(id);
 
 -- name: OldAttempts :many
@@ -69,7 +69,8 @@ LIMIT 100;
 
 -- name: MarkPaid :exec
 UPDATE ordering.orders
-SET status = 'paid', payment_id = sqlc.arg(payment_id)::uuid, payment_status = 'captured', payment_failure_code = NULL
+SET status = 'paid', payment_id = sqlc.arg(payment_id)::uuid, payment_status = 'captured', payment_failure_code = NULL,
+    moving_since = sqlc.arg(now)::timestamptz
 WHERE id = sqlc.arg(id);
 
 -- name: SetAttempt :exec
@@ -79,13 +80,14 @@ SET payment_status = sqlc.arg(status)::text, payment_failure_code = COALESCE(sql
 WHERE id = sqlc.arg(id) AND payment_id = sqlc.arg(payment_id)::uuid;
 
 -- name: SetOrderStatus :exec
-UPDATE ordering.orders SET status = $2 WHERE id = $1;
+UPDATE ordering.orders SET status = $2, moving_since = sqlc.arg(now)::timestamptz WHERE id = $1;
 
 -- name: CompleteOrder :exec
 UPDATE ordering.orders SET status = 'completed', completed_at = sqlc.arg(now)::timestamptz WHERE id = sqlc.arg(id);
 
 -- name: AskRefund :exec
-UPDATE ordering.orders SET status = 'refund_pending', refund_reason = sqlc.arg(reason)::text WHERE id = sqlc.arg(id);
+UPDATE ordering.orders SET status = 'refund_pending', refund_reason = sqlc.arg(reason)::text, moving_since = sqlc.arg(now)::timestamptz
+WHERE id = sqlc.arg(id);
 
 -- name: ExpireOrders :many
 -- Skips orders that a payment or a webhook holds. The next round finds them.
@@ -98,3 +100,11 @@ WITH expired AS MATERIALIZED (
 )
 UPDATE ordering.orders SET status = 'cancelled' FROM expired WHERE orders.id = expired.id
 RETURNING orders.id;
+
+-- name: StuckOrders :many
+-- Orders that wait for a payment, a course or a refund since before this time.
+SELECT CASE WHEN status = 'pending_payment' THEN 'processing' ELSE status END::text AS waits_in, count(*) AS number
+FROM ordering.orders
+WHERE (status IN ('paid', 'refund_pending') OR payment_status = 'processing')
+  AND COALESCE(moving_since, created_at) < sqlc.arg(before)::timestamptz
+GROUP BY 1;

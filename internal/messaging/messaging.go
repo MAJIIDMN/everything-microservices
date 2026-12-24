@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
 // Event is something that happened in a module. Its form is in contracts/events/.
@@ -25,6 +27,9 @@ type Event struct {
 	Source     string          `json:"source"`  // the module
 	Subject    string          `json:"subject"` // what it is about, for example "order:<id>"
 	Data       json.RawMessage `json:"data"`
+	// Traceparent is the trace that it belongs to, "" when nobody records one. The event may wait in
+	// the outbox or at the broker, and its trace goes on when somebody handles it.
+	Traceparent string `json:"traceparent,omitempty"`
 }
 
 // Data is what one type of event says. About returns the type and the subject.
@@ -162,6 +167,8 @@ func (tx *Tx) Publish(ctx context.Context, data Data) error {
 		Source:     tx.module.Name,
 		Subject:    subject,
 		Data:       content,
+
+		Traceparent: telemetry.Traceparent(ctx),
 	}
 	payload, err := json.Marshal(event)
 	if err != nil {

@@ -87,7 +87,8 @@ func TestOnlyTheGatewayIsPublished(t *testing.T) {
 			}
 		}
 	}
-	if fmt.Sprint(published) != "map[fakepay:true gateway:true]" { // fakepay plays the outside world
+	// fakepay plays the outside world, and the other two are for whoever looks after the shop.
+	if fmt.Sprint(published) != "map[fakepay:true gateway:true jaeger:true prometheus:true]" {
 		t.Errorf("published are %v", published)
 	}
 }

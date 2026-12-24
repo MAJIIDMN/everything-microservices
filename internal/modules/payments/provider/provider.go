@@ -16,6 +16,12 @@ import (
 	"net/url"
 	"slices"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
 var (
@@ -63,7 +69,7 @@ func (c *Client) CreateCharge(ctx context.Context, reference string, amountMinor
 	if err != nil {
 		return Charge{}, err
 	}
-	status, answer, err := c.call(ctx, "POST", "/charges", body)
+	status, answer, err := c.call(ctx, "create a charge", "POST", "/charges", body)
 	if err != nil {
 		return Charge{}, err
 	}
@@ -75,7 +81,7 @@ func (c *Client) CreateCharge(ctx context.Context, reference string, amountMinor
 
 // FindCharge returns ErrNoCharge when nothing arrived under this reference.
 func (c *Client) FindCharge(ctx context.Context, reference string) (Charge, error) {
-	status, answer, err := c.call(ctx, "GET", "/charges?reference="+url.QueryEscape(reference), nil)
+	status, answer, err := c.call(ctx, "find a charge", "GET", "/charges?reference="+url.QueryEscape(reference), nil)
 	if err != nil {
 		return Charge{}, err
 	}
@@ -87,14 +93,23 @@ func (c *Client) FindCharge(ctx context.Context, reference string) (Charge, erro
 
 // Refund does not pay back twice when it is repeated.
 func (c *Client) Refund(ctx context.Context, chargeID string) (Charge, error) {
-	status, answer, err := c.call(ctx, "POST", "/charges/"+url.PathEscape(chargeID)+"/refund", nil)
+	status, answer, err := c.call(ctx, "refund a charge", "POST", "/charges/"+url.PathEscape(chargeID)+"/refund", nil)
 	if err != nil {
 		return Charge{}, err
 	}
 	return readCharge(status, answer)
 }
 
-func (c *Client) call(ctx context.Context, method, path string, body []byte) (status int, answer []byte, err error) {
+// call does not tell the provider about the trace. It is another company, and our ids mean nothing there.
+func (c *Client) call(ctx context.Context, does, method, path string, body []byte) (status int, answer []byte, err error) {
+	ctx, span := telemetry.Tracer.Start(ctx, does, trace.WithSpanKind(trace.SpanKindClient))
+	defer func() {
+		span.SetAttributes(attribute.Int("http.response.status_code", status))
+		if err != nil {
+			span.SetStatus(codes.Error, "") // the log has the reason
+		}
+		span.End()
+	}()
 	request, err := http.NewRequestWithContext(ctx, method, c.URL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err

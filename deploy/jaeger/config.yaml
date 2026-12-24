@@ -1,0 +1,34 @@
+# Jaeger keeps the last traces in memory. The programs of the shop put nothing personal into their
+# spans. The gateway writes down who calls and what they search for, and that is deleted here, before
+# anything is kept.
+service:
+  extensions: [jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [attributes, batch]
+      exporters: [jaeger_storage_exporter]
+extensions:
+  jaeger_storage:
+    backends:
+      memory: { memory: { max_traces: 10000 } }
+  jaeger_query:
+    storage: { traces: memory }
+    http: { endpoint: 0.0.0.0:16686 }
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  batch: {}
+  attributes:
+    actions:
+      - { action: delete, key: client.address }
+      - { action: delete, key: client.port }
+      - { action: delete, key: network.peer.address }
+      - { action: delete, key: network.peer.port }
+      - { action: delete, key: user_agent.original }
+      - { action: delete, key: url.query }
+      - { action: delete, key: url.full }
+exporters:
+  jaeger_storage_exporter: { trace_storage: memory }
