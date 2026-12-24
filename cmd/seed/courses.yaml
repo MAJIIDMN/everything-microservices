@@ -1,0 +1,451 @@
+# The courses of a development shop. The last one is the newest.
+- title: Read a balance sheet
+  summary: Learn what a company owns, what it owes and what is left, from one page of numbers.
+  category: business
+  level: beginner
+  price_minor: 1900
+  description: |
+    A balance sheet is a photo of a company on one day. This course teaches you to read that photo without a course in accounting.
+
+    You need a pencil and the annual report of any company you know. Most are on the company's website under "Investors".
+
+    ## After this course you can
+
+    - say where the money in a company came from
+    - see whether it could pay its bills this year
+    - spot three signs that deserve a second look
+  lessons:
+    - title: Two sides that always match
+      duration_s: 420
+      body: |
+        The left side lists what the company **owns**: cash, stock in the warehouse, machines, money that customers still have to pay. These are the assets.
+
+        The right side says who paid for all that. Either somebody lent the money (liabilities) or it belongs to the owners (equity).
+
+        Every asset was paid for by somebody, so both sides are always equal:
+
+        ```
+        assets = liabilities + equity
+        ```
+
+        ### Try it
+
+        Find the balance sheet in your annual report. Write down the three totals and check that they add up.
+    - title: Can it pay its bills?
+      duration_s: 540
+      body: |
+        Assets that turn into cash within a year are called *current*. So are debts that are due within a year.
+
+        Divide the first by the second:
+
+        ```
+        current ratio = current assets / current liabilities
+        ```
+
+        Below 1, the company owes more this year than it will take in from what it already has. That is normal for a supermarket, where customers pay at once and suppliers wait. For a builder of ships it would be a warning.
+
+        ### Try it
+
+        Work out the ratio for your company, and for a competitor. Which one sleeps better?
+    - title: Three things that deserve a second look
+      duration_s: 480
+      body: |
+        1. **Customers owe more each year, but sales stand still.** Somebody is not paying.
+        2. **Goodwill is larger than equity.** The company paid a lot for others. If they disappoint, the value disappears.
+        3. **Short debts pay for long things.** A factory that lasts 20 years, bought with a loan for one year, needs a new loan every year.
+
+        None of these proves a problem. Each one is a question to take to the notes at the end of the report.
+
+- title: Averages that do not lie
+  summary: Mean, median and spread, and how to tell which one a headline should have used.
+  category: data-science
+  level: beginner
+  price_minor: 2400
+  description: |
+    "The average customer spends $80." Maybe nobody does. This course shows what a single number hides, with examples small enough to work out by hand.
+
+    You need a spreadsheet or a calculator. No programming.
+  lessons:
+    - title: The mean moves, the median stays
+      duration_s: 480
+      body: |
+        Five friends earn 30, 32, 35, 38 and 40 thousand a year. The mean is 35, and so is the median, the value in the middle.
+
+        Now one of them is replaced by somebody who earns 1,000. The mean jumps to 227. The median is still 35.
+
+        The mean answers "how much is there in total, shared equally?". The median answers "what is a typical one like?". Decide which question you have before you pick the number.
+
+        ### Try it
+
+        Write down your last ten card payments. Compare the two.
+    - title: How far apart?
+      duration_s: 600
+      body: |
+        Two buses take 20 minutes on average. One needs 19 to 21, the other 5 to 60. You would only plan your day around the first.
+
+        A simple way to describe this: sort the values and cut off the lowest and the highest quarter. The width of what is left is the **interquartile range**.
+
+        > Report the middle and the spread together. One without the other is half an answer.
+    - title: Reading a headline
+      duration_s: 420
+      body: |
+        Ask three questions:
+
+        - Average of *what*? Per person, per household, per purchase?
+        - Mean or median?
+        - Who is missing? An average rating leaves out everybody who gave up before rating.
+
+        ### Try it
+
+        Find a headline with an average in today's news and answer all three. If you cannot, the article left something out.
+
+- title: Layout with a grid
+  summary: Give a page order with columns, margins and one repeated distance.
+  category: design
+  level: beginner
+  price_minor: 2900
+  description: |
+    Most pages that look messy use good parts at random distances. A grid fixes that, and it takes an evening to learn.
+
+    Works for posters, slides and screens. You need paper, or any program that can draw boxes.
+  lessons:
+    - title: One distance
+      duration_s: 420
+      body: |
+        Pick one number, for example 8 millimetres. Every gap on your page is now 8, 16, 24 or 32.
+
+        This feels strict for ten minutes. Then you notice that you stopped guessing.
+
+        Use small gaps between things that belong together and large ones between things that do not. The reader sees the groups before reading a word.
+    - title: Columns
+      duration_s: 600
+      body: |
+        Divide the width into columns, with a gap between them. Six is a useful number: it splits into halves and into thirds.
+
+        Things may be one, two, three or six columns wide, but they always start on a column line. Two edges that nearly line up look like a mistake. Edges that line up exactly look like a decision.
+
+        ### Try it
+
+        Take a page you made before. Draw six columns over it and move everything to the nearest line.
+    - title: When to break it
+      duration_s: 360
+      body: |
+        One thing outside of the grid pulls the eye, because everything else is calm. A photo that runs off the page, or a title that starts in the margin.
+
+        Two things outside of the grid look like no grid. Choose the one that matters.
+
+- title: Indonesian for your first week
+  summary: Greet people, order food and ask the price, with thirty words and no verb tables.
+  category: languages
+  level: beginner
+  price_minor: 1500
+  description: |
+    Indonesian has no tenses and no genders, and it is written the way it sounds. That makes the first week pleasant.
+
+    Each lesson holds about ten words and a short conversation to say out loud.
+  lessons:
+    - title: Greetings follow the sun
+      duration_s: 480
+      body: |
+        - **Selamat pagi**: good morning, until about eleven
+        - **Selamat siang**: from then until three
+        - **Selamat sore**: until sunset
+        - **Selamat malam**: good evening
+
+        The letter *c* sounds like "ch" in "chair", so *cukup* (enough) starts with "choo".
+
+        Add *Pak* for an older man and *Bu* for an older woman: **Selamat pagi, Bu.**
+
+        ### Say it
+
+        Greet somebody at eight, at noon and at eight in the evening.
+    - title: At the food stall
+      duration_s: 540
+      body: |
+        *Saya mau* means "I want". It is polite enough for a food stall.
+
+        > Saya mau nasi goreng satu. **I want one fried rice.**
+        >
+        > Pedas? **Spicy?**
+        >
+        > Tidak pedas. **Not spicy.**
+
+        Numbers: *satu* 1, *dua* 2, *tiga* 3, *empat* 4, *lima* 5.
+
+        ### Say it
+
+        Order two fried rice, one of them not spicy.
+    - title: What does it cost?
+      duration_s: 480
+      body: |
+        **Berapa harganya?** How much is it?
+
+        Prices have many zeros, so people leave out the thousands. *Lima belas* is 15, and at a stall it means 15,000 rupiah.
+
+        *Terima kasih* is thank you. The answer is *sama-sama*, "the same to you".
+
+- title: Write a product page people finish
+  summary: Say what it is, who it is for and what it costs, in that order.
+  category: marketing
+  level: intermediate
+  price_minor: 3900
+  description: |
+    People leave product pages because they still do not know what the product does. This course is about fixing that with plain sentences.
+
+    Bring a page of your own. You will rewrite it three times.
+  lessons:
+    - title: The first sentence
+      duration_s: 480
+      body: |
+        Finish this sentence: "It is a ___ that ___."
+
+        > It is a lamp that clips to a book.
+
+        If you cannot finish it, no design will help. If you can, it is probably your headline already.
+
+        ### Try it
+
+        Read your sentence to somebody who does not know the product. Ask them what it does. Do not explain.
+    - title: Answer the questions in their order
+      duration_s: 660
+      body: |
+        A visitor asks: What is it? Is it for me? Does it work? What does it cost? What if I do not like it?
+
+        Give each question one short section, in this order. The price belongs on the page. Hiding it does not make it lower.
+    - title: Cut a third
+      duration_s: 420
+      body: |
+        Remove every sentence that would also fit your competitor's page. "We care about quality" goes first.
+
+        What is left should be facts: sizes, times, materials, names. Facts are harder to write and easier to believe.
+
+- title: Hear the chords in a song
+  summary: Find the three chords behind most pop songs by ear, on any instrument.
+  category: music
+  level: intermediate
+  price_minor: 3400
+  description: |
+    You can play a few chords, but only from a sheet. After this course you can work out simple songs by listening.
+
+    You need an instrument that plays chords. A free piano app is enough.
+  lessons:
+    - title: Find home
+      duration_s: 540
+      body: |
+        Play the song and hum the note on which it could stop. That note is home. Find it on your instrument.
+
+        Now play the major chord on it. If it sounds sad and wrong, try the minor chord.
+
+        ### Try it
+
+        Do this with three songs you know by heart. Do not look anything up.
+    - title: Two more chords
+      duration_s: 660
+      body: |
+        Count up the scale from home. The chords on steps **four** and **five** do most of the work.
+
+        In C these are F and G. In G they are C and D.
+
+        Listen for the *pull*: five wants to go home. When the music leans forward just before the chorus, it is usually on five.
+    - title: The sad one
+      duration_s: 480
+      body: |
+        If none of the three fits, try the minor chord on step **six**. In C that is A minor.
+
+        One, five, six, four, in some order, covers a surprising number of songs. Write the numbers down instead of the letters, and you can play the song in any key.
+
+- title: One lamp portraits
+  summary: Light a face well with a single lamp, a sheet of white paper and a wall.
+  category: photography
+  level: intermediate
+  price_minor: 4500
+  description: |
+    More lamps make portraits harder, not better. Learn to place one, and you will know where the second would go.
+
+    Any camera works, a phone too. You need a desk lamp and somebody patient.
+  lessons:
+    - title: Move the lamp, not the camera
+      duration_s: 600
+      body: |
+        Sit your model a metre from a wall. Put the lamp beside the camera and take a photo. The face is flat.
+
+        Now move the lamp to the side in small steps until it is level with the ear. Take a photo at each step. Somewhere on the way, a small triangle of light appears on the far cheek. Stop there. Painters liked that spot too.
+    - title: Soft and hard
+      duration_s: 480
+      body: |
+        A small light makes hard shadows, a large one makes soft shadows. Large means large *as seen from the face*.
+
+        So bring the lamp closer, or hang a sheet of white paper in front of it. Keep the paper away from a hot bulb.
+
+        ### Try it
+
+        Take the same portrait twice, with the lamp at half a metre and at three metres.
+    - title: Fill the dark side
+      duration_s: 420
+      body: |
+        Hold white paper on the dark side, just outside of the picture. It throws some light back.
+
+        Closer makes the shadow lighter. Black cloth instead of paper makes it darker. That is your second light, and it cost nothing.
+
+- title: Git without fear
+  summary: Understand commits and branches well enough to undo nearly everything.
+  category: programming
+  level: beginner
+  price_minor: 2900
+  description: |
+    Most people learn five Git commands and hope. This course explains the picture behind them, so that you know what a command will do before you run it.
+
+    You need Git and a terminal.
+  lessons:
+    - title: A commit is a snapshot
+      duration_s: 600
+      body: |
+        A commit stores how all your files looked, plus a link to the commit before it. That is all.
+
+        ```
+        A <- B <- C
+        ```
+
+        A branch is a name for one commit. When you commit, the name moves to the new one. Nothing is copied, so branches cost nothing.
+
+        ### Try it
+
+        ```
+        git log --oneline --graph --all
+        ```
+
+        Find the names in the picture.
+    - title: Undo, by situation
+      duration_s: 720
+      body: |
+        Find your situation in this list:
+
+        - You changed a file and want the old one back: `git restore file`
+        - You staged too much: `git restore --staged file`
+        - The last commit has a wrong message and nobody has it yet: `git commit --amend`
+        - A commit that others have is wrong: `git revert <commit>` adds a new one that takes it back
+    - title: Nothing is lost for a while
+      duration_s: 480
+      body: |
+        A commit without a name is still there for weeks. `git reflog` lists where you have been.
+
+        Found it? Give it a name again:
+
+        ```
+        git branch rescued 1a2b3c4
+        ```
+
+        Only work that was never committed can really get lost. So commit early. You can tidy up later.
+
+- title: SQL joins, drawn
+  summary: See what each join keeps and what it drops, then stop guessing with DISTINCT.
+  category: data-science
+  level: intermediate
+  price_minor: 4900
+  description: |
+    If a query returns too many rows, the join is usually the reason. This course uses two tiny tables that you can hold in your head.
+
+    You should know `SELECT` and `WHERE`. Any SQL database will do.
+  lessons:
+    - title: Two tiny tables
+      duration_s: 540
+      body: |
+        Three learners: Ada, Bob, Cem. Three orders: two from Ada, one from Bob.
+
+        ```sql
+        SELECT learners.name, orders.id
+        FROM learners
+        JOIN orders ON orders.learner_id = learners.id;
+        ```
+
+        You get three rows. Ada appears twice, Cem not at all. A join makes one row for each *pair* that fits.
+    - title: Keep the ones without a match
+      duration_s: 600
+      body: |
+        `LEFT JOIN` keeps every row of the first table. Cem comes back, with `NULL` where the order would be.
+
+        The classic mistake is a condition in the wrong place:
+
+        ```sql
+        LEFT JOIN orders ON orders.learner_id = learners.id
+        WHERE orders.total > 50
+        ```
+
+        `NULL > 50` is not true, so `WHERE` throws Cem out again. Move the condition into `ON`.
+    - title: Why rows multiply
+      duration_s: 660
+      body: |
+        Join two lists to one learner, for example orders and reviews, and you get every order with every review. Two orders and three reviews become six rows, and every sum is wrong.
+
+        `DISTINCT` hides this and leaves the sums wrong. Count each list on its own first, then join the counts.
+
+        ### Try it
+
+        Before you run a join, write down how many rows you expect. When you are wrong, you found something to learn.
+
+- title: Small web servers in Go
+  summary: Build a JSON API with the standard library, and test it without starting it.
+  category: programming
+  level: advanced
+  price_minor: 7900
+  description: |
+    Go's standard library holds a complete web server. In this course you write a small API with it, and find out how little else you need.
+
+    You should have written some Go. You need version 1.22 or newer.
+
+    ## What you build
+
+    An API for a reading list: add a book, list the books, mark one as read.
+  lessons:
+    - title: A handler is a function
+      duration_s: 720
+      body: |
+        ```go
+        mux := http.NewServeMux()
+        mux.HandleFunc("GET /books", func(w http.ResponseWriter, r *http.Request) {
+            json.NewEncoder(w).Encode(books)
+        })
+        http.ListenAndServe("127.0.0.1:8080", mux)
+        ```
+
+        The pattern holds the method and the path. A `POST` to `/books` gets a 405 without any code of yours.
+
+        ### Try it
+
+        Add `GET /books/{id}` and read the id with `r.PathValue("id")`.
+    - title: Errors in one place
+      duration_s: 780
+      body: |
+        Handlers cannot return an error, so error handling ends up everywhere. Change that with a type of your own:
+
+        ```go
+        type handler func(w http.ResponseWriter, r *http.Request) error
+
+        func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+            if err := h(w, r); err != nil {
+                writeError(w, err)
+            }
+        }
+        ```
+
+        Now `writeError` is the only place that decides about status codes.
+    - title: Test without a port
+      duration_s: 660
+      body: |
+        `httptest.NewRecorder` stands in for the connection:
+
+        ```go
+        recorder := httptest.NewRecorder()
+        mux.ServeHTTP(recorder, httptest.NewRequest("GET", "/books", nil))
+        if recorder.Code != 200 {
+            t.Fatalf("got %d", recorder.Code)
+        }
+        ```
+
+        It runs in microseconds, so test every status that you promise.
+    - title: Stop politely
+      duration_s: 540
+      body: |
+        When the process is told to stop, some requests are still running. `server.Shutdown` takes no new ones and waits for the rest.
+
+        Give it a deadline. A request that never ends would keep the old version alive forever.

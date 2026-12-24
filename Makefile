@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web db-up db-down migrate run run-provider
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web db-up db-down migrate run run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -70,3 +70,6 @@ run: migrate ## The application. Needs `make web` for the pages
 
 run-provider: ## The fake payment provider, next to `make run`
 	set -a && . ./.env && set +a && go run ./cmd/fakepay
+
+seed: ## Courses, a learner and an instructor for a running application. Prints their passwords
+	go run ./cmd/seed
