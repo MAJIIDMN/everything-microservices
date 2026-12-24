@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -131,6 +132,11 @@ func TestAPaymentNeedsNoCore(t *testing.T) {
 	}
 	if err := json.Unmarshal(message.Data(), &event); err != nil || event.Data.PaymentID != start.PaymentID || event.Data.AmountMinor != 4900 {
 		t.Errorf("the event says %s %v", message.Data(), err)
+	}
+	again := start
+	again.PaymentID = uuid.Must(uuid.NewV7())
+	if err := core.Start(ctx, again); !errors.Is(err, payments.ErrInProgress) {
+		t.Errorf("a second payment for a paid order: %v", err)
 	}
 	known, err := core.Known(ctx, []uuid.UUID{start.PaymentID, uuid.New()})
 	if fmt.Sprint(known) != fmt.Sprint([]uuid.UUID{start.PaymentID}) || err != nil {
