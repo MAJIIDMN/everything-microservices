@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -31,6 +32,12 @@ func Open(url, module string, size int32) (*pgxpool.Pool, error) {
 	// Plan each query for its actual values. A plan for any value could not use the indexes of the
 	// course list, because its filters are optional.
 	config.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"
+	// When a request ends early, pgx would close its connection, and a new one costs more than most
+	// queries. So a query gets a moment to end, then PostgreSQL is asked to stop it, and only when
+	// nothing helps the connection is lost.
+	config.ConnConfig.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: conn, CancelRequestDelay: 100 * time.Millisecond, DeadlineDelay: time.Second}
+	}
 	config.AfterConnect = func(_ context.Context, conn *pgx.Conn) error {
 		// All times are UTC. Without this they come back in the time zone of the machine.
 		conn.TypeMap().RegisterType(&pgtype.Type{
