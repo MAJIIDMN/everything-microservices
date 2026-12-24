@@ -389,7 +389,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 |---|---|---|
 | 0001 | Backend stack | Go. Replaces FastAPI, decided on 2026-12-24 |
 | 0002 | Stages as tags on one branch | Tags. The guideline suggests branches, which drift apart |
-| 0003 | Where PostgreSQL tests run | A local container and a CI service container |
+| 0003 | Where PostgreSQL tests run | A local container, in CI as well |
 | 0004 | Payment is asynchronous in every stage | Yes |
 | 0005 | Module list and who owns reviews | Section 2 |
 | 0006 | Outbox and inbox instead of broker transactions | Yes |
