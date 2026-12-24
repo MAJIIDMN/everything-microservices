@@ -2,10 +2,7 @@
 
 One online course shop, moved from a monolith to microservices, to show what each step costs and what it buys.
 
-The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
-
-> [!NOTE]
-> `main` is on its way from stage 2 to stage 3. The six modules start in one process. `make cutover` moves payments out of it, into a service with its own database behind a gateway. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
+Learn how a monolith becomes microservices by running all three versions of the same shop. The HTTP contract and the end-to-end tests did not change between them, so every difference you see is the architecture.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -23,44 +20,75 @@ The learner wants the money back
 {"order":"refunded","payment":"refunded"}
 ```
 
+## The three stages
+
+| | Stage 1 | Stage 2 | Stage 3 |
+|---|---|---|---|
+| Shape | One program, one database | One program of six modules, each with its own tables | Three programs with a database each, a broker and a gateway |
+| A purchase | One transaction for payment and course | Four events between modules | The same events through a broker, and one HTTP call |
+| Containers that serve the shop | 2 | 2 | 8 |
+| What it shows | How simple it was | That the borders are most of the work, and need no network | What the network adds |
+| Its code | tag `stage-1-monolith` | tag `stage-2-modular` | this branch |
+
+What got worse on the way:
+
+- Stage 1 could join orders and payments in one query. Now `market audit` has to compare databases that have no common moment.
+- A learner pays and does not see the course at once. The page asks until the events have arrived.
+- Eight containers can fail one by one, and [each case](docs/DESIGN.md#8-failure-rules) needs an answer. The [runbook](docs/RUNBOOK.md) has the six that need a person.
+- The recommendations service stores courses and purchases a second time, and both places handle every event.
+
+What got better: payments and recommendations can stop, and the learners go on browsing. A change of payments restarts one small program. How much each of these costs or saves is not measured yet, see [Results](#results).
+
 ## Quick start
 
-You need [Go](https://go.dev/dl/) 1.26.5 or newer, [Node.js](https://nodejs.org/) 24.15 or newer with [pnpm](https://pnpm.io/installation), `make`, a C compiler (for the race detector) and Docker. The example also uses `curl`, `jq` and `uuidgen`.
+You need Docker, [Go](https://go.dev/dl/) 1.26.5 or newer, [Node.js](https://nodejs.org/) 24.15 or newer with [pnpm](https://pnpm.io/installation), and `make`. Start stage 3:
 
 ```bash
-make setup               # download the modules and packages, build the pinned tools into bin/
+make setup    # download the modules and packages, build the pinned tools into bin/
+make up       # http://127.0.0.1:18080, about four minutes the first time
+make seed     # ten courses, a learner and an instructor. Prints their passwords
+```
+
+Sign in as the learner and buy a course. The payment provider is fake and moves no money.
+
+Then move two modules out of the core while the shop goes on:
+
+```bash
+make cutover                           # payments goes into its service
+make cutover-recommendations SHARE=10  # 10 % of the requests for recommendations go to theirs
+make rollback                          # payments comes back, with all payments made in the meantime
+```
+
+A cut-over compares both databases before it opens the new one. If it is interrupted, run it again: it goes on from where it was, see [ADR 0021](docs/adr/0021-cutover.md).
+
+`make down` stops everything. `make up STAGE=1` and `make up STAGE=2` start the stages before, from their tags, with the same page at the same address. Run `make down` between two stages.
+
+To see where a purchase spends its time, start with `make up OBSERVE=1` after a `make cutover` and open Jaeger on `http://127.0.0.1:18086`: one trace leads from the gateway over the core, payments and the broker to the end of the order.
+
+> [!WARNING]
+> HTTPS is not part of this local setup, so the ports are open on `127.0.0.1` only. Passwords and tokens would travel in the open anywhere else.
+
+<details>
+<summary>Run the application without containers of its own</summary>
+
+This is quicker while you change the code. It needs a C compiler for the race detector of the tests, and `openssl`.
+
+```bash
 make web                 # build the frontend into web/dist
 make db-up               # throwaway PostgreSQL on 127.0.0.1:18433, NATS on 18422
 cp .env.example .env     # then replace the secrets
 ```
 
-`openssl rand -hex 32` makes a secret. `MARKET_WEBHOOK_SECRET` and `FAKEPAY_WEBHOOK_SECRET` have to be equal.
-
-Start both processes, each in its own terminal, and fill the shop in a third one:
+`openssl rand -hex 32` makes a secret. `MARKET_WEBHOOK_SECRET` and `FAKEPAY_WEBHOOK_SECRET` have to be equal. Start both processes, each in its own terminal:
 
 ```bash
 make run-provider  # the fake payment provider on 127.0.0.1:18081
 make run           # migrations, then the application on http://127.0.0.1:18080
-make seed          # ten courses, a learner and an instructor. Prints their passwords
 ```
 
 `make db-down` removes the database and the broker with their data.
 
-### All of stage 3 in containers
-
-This needs Docker, and `make setup` for the pages. It builds the images, makes secrets in `deploy/.env` and starts the core, the payments service, their databases, the broker and the gateway:
-
-```bash
-make up        # http://127.0.0.1:18080, then `make seed` as above
-make cutover   # payments moves into its service while the shop goes on
-make rollback  # and back into the core, with all payments that were made in the meantime
-make down
-```
-
-A cut-over compares both databases before it opens the new one. If it is interrupted, run it again: it goes on from where it was, see [ADR 0021](docs/adr/0021-cutover.md).
-
-> [!WARNING]
-> HTTPS is not part of this local setup, so the ports are open on `127.0.0.1` only. Passwords and tokens would travel in the open anywhere else.
+</details>
 
 ## How it works
 
@@ -69,8 +97,9 @@ flowchart LR
   B[Browser] -->|pages, /v1| G[Traefik]
   G --> C
   G -->|webhook| P[payments service]
+  G -->|recommendations| R[recommendations service]
   subgraph C[core, one process]
-    ID[identity] ~~~ CA[catalog] ~~~ LE[learning] ~~~ RE[recommendations]
+    ID[identity] ~~~ CA[catalog] ~~~ LE[learning]
     OR[ordering] --> CA
     LE --> CA
   end
@@ -79,21 +108,23 @@ flowchart LR
   P --> PD[(payments)]
   C <-->|events| N([NATS JetStream])
   P <-->|events| N
+  R --> RD[(recommendations)]
+  N -->|events| R
   P -->|charge, refund| F[fakepay]
   F -->|signed webhook| G
 ```
 
-This is stage 3 after `make cutover`. Before it, and with `make run`, the core does the payments itself with the same code.
+This is stage 3 after both cut-overs. Before them, and with `make run`, the core does all of it with the same code.
 
 A payment is stored before the provider is called, and its result arrives later. If the webhook is lost, the worker asks. If the course cannot be delivered, the worker sends the money back. [ADR 0013](docs/adr/0013-provider-calls.md) explains why.
 
-The pages are a static React build that only knows the contract, so the later stages keep it as it is. All tabs share one session, see [ADR 0016](docs/adr/0016-one-session-for-all-tabs.md).
+The pages are a static React build that only knows the contract, so every stage can serve them. All tabs share one session, see [ADR 0016](docs/adr/0016-one-session-for-all-tabs.md).
 
-If payments does not answer, browsing and carts go on. A call without an answer may still have taken the money, so the order stays open until payments can tell, see [ADR 0007](docs/adr/0007-payments-leaves-first.md).
+If recommendations does not answer within 300 ms, the page leaves them out. If payments does not answer, browsing and carts go on. A call without an answer may still have taken the money, so the order stays open until payments can tell, see [ADR 0007](docs/adr/0007-payments-leaves-first.md).
 
 The six modules talk through a few calls and through events. `make lint` refuses any other import between them, and PostgreSQL refuses a query on the tables of another module.
 
-An event is written together with the change that it tells, and a relay brings it to the broker, which gives it to the other modules. An event that a module fails on five times waits in the dead letters until `make events-replay`, see [ADR 0010](docs/adr/0010-nats-jetstream.md). No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
+An event is written together with the change that it tells, and a relay brings it to the broker, which gives it to the other modules. An event that a module fails on five times waits in the dead letters until `make events-replay`, see [ADR 0010](docs/adr/0010-nats-jetstream.md). No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `market audit` compares what the modules know about every purchase.
 
 Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built), and those that are new in stage 3 [below them](docs/DESIGN.md#stage-3-as-built).
 
@@ -110,7 +141,7 @@ Everything is under `/v1`. Sign in with `POST /v1/auth/register` or `/v1/auth/lo
 
 ### Write and publish a course
 
-There are no pages for instructors. These calls work in `bash` against `make run`, and need `curl` and `jq`:
+There are no pages for instructors. These calls work in `bash` against `make up` or `make run`, and need `curl` and `jq`:
 
 ```bash
 api=http://127.0.0.1:18080/v1
@@ -143,14 +174,14 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions, all run with the race detector | 233 | `make test-pg test-stage3` |
+| Test functions in Go, all run with the race detector | 258 | `make test-pg test-stage3` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
-| Component and unit tests of the frontend | 96 | `make test-web` |
+| Component and unit tests of the frontend | 104 | `make test-web` |
 | End-to-end tests, with ten journeys and axe on every screen | 21 | `make e2e` |
 | JavaScript of the first page, compressed | 159 KB, the limit is 200 | `make web` |
-| Statements covered, without generated code | 90 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments -coverprofile=cover.out ./...` |
-| Latency, throughput, memory | To be determined | Measured at the end, on all three stages, with the same load and limits |
+| Statements covered, without generated code | 89 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
+| Latency, throughput, memory | To be determined | Measured at the end, on all three stages, see [the comparison](docs/COMPARISON.md) |
 
 ## Limitations
 
@@ -162,23 +193,23 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 
 More limits, and what changes with more load, are in the [design](docs/DESIGN.md#14-what-changes-with-more-load).
 
-## Roadmap
+## Compare the stages yourself
 
-1. Stage 3: payments and recommendations as services behind a gateway.
-2. The same load test on every stage, and a comparison.
+Every stage gets 4 CPUs and 4 GB for all of its containers, the same 200,000 orders and the same visitors. One command measures them over a night and writes [the comparison](docs/COMPARISON.md). [load/README.md](load/README.md) tells how, and [ADR 0025](docs/adr/0025-a-fair-comparison.md) what is fair about it and what is not.
 
 ## Develop
 
 ```bash
 make lint test     # needs no database
 make test-pg       # all tests, needs `make db-up`
-make test-service  # the application again, with payments in its own service
+make test-service  # the application again, with payments and recommendations in their services
 make test-faults   # 200 random runs with faults
 make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well
 make e2e           # journeys against a fresh stage 3, with payments in both places
-make test-stage3   # the gateway, the networks and an outage of payments in a fresh stage 3
+make test-stage3   # the gateway, the networks, traces and outages in a fresh stage 3
+make test-load     # reads the load scripts without sending anything
 make generate      # after a change in the SQL of a module
 ```
 
-The decisions and their consequences are in [docs/adr/](docs/adr/).
+The decisions and their consequences are in [docs/adr/](docs/adr/). Two to start with: [which service leaves first](docs/adr/0007-payments-leaves-first.md) and [why there is no transaction over a purchase](docs/adr/0009-checkout-choreography.md).
