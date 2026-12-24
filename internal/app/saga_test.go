@@ -28,14 +28,14 @@ func (s *shop) deliverFrom(modules ...string) {
 // hold keeps the waiting events of one type back until release.
 func (s *shop) hold(eventType string) {
 	s.t.Helper()
-	for _, module := range []string{"ordering", "payments", "learning"} {
+	for _, module := range []string{"catalog", "ordering", "payments", "learning"} {
 		s.exec("UPDATE "+module+".outbox SET next_attempt_at = 'infinity' WHERE published_at IS NULL AND type = $1", eventType)
 	}
 }
 
 func (s *shop) release() {
 	s.t.Helper()
-	for _, module := range []string{"ordering", "payments", "learning"} {
+	for _, module := range []string{"catalog", "ordering", "payments", "learning"} {
 		s.exec("UPDATE " + module + ".outbox SET next_attempt_at = occurred_at WHERE published_at IS NULL")
 	}
 	s.deliver()
@@ -247,4 +247,32 @@ func TestALongPaymentIsNotTakenForLost(t *testing.T) {
 		t.Error(err)
 	}
 	wantState(ada, order, "pending_payment", "processing")
+}
+
+func TestOlderNewsAboutACourseChangesNothing(t *testing.T) {
+	s := newSlowShop(t)
+	grace, ada, bob := s.signedIn("grace", "instructor"), s.signedIn("ada", "learner"), s.signedIn("bob", "learner")
+	written := draft(grace, nil)
+	python := course{ID: written.at("id").(string)}
+	published := grace.do("POST", ownURL(written)+"/publish", nil).want(200)
+	s.deliver()
+	for _, learner := range []*client{ada, bob} {
+		s.paid(learner, python)
+		s.deliver()
+	}
+	changed := grace.do("PUT", ownURL(written), updateBody(published, map[string]any{"title": "Second"})).want(200)
+	review(ada, python, 1, "Bad").want(201)
+	s.hold("CourseUpdated")
+	s.hold("ReviewPosted")
+	grace.do("PUT", ownURL(written), updateBody(changed, map[string]any{"title": "Third"})).want(200)
+	review(bob, python, 5, "Good").want(201)
+	s.deliver()
+	for range 2 {
+		for _, list := range []string{"/v1/courses", "/v1/recommendations"} {
+			card := s.guest().get(list).at("items.0")
+			equal(t, []any{dig(t, card, "title"), dig(t, card, "rating.average"), dig(t, card, "rating.count")}, []any{"Third", 3.0, 2.0})
+		}
+		s.release()
+	}
+	equal(t, s.count("SELECT count(*) FROM learning.outbox WHERE published_at IS NULL"), 0)
 }
