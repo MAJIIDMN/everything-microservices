@@ -22,7 +22,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.TimeToPay != 30*time.Minute || loaded.CheckPaymentsAfter != 2*time.Minute || loaded.DBPoolSize != 20 || loaded.Address != "127.0.0.1:18080" {
+	if loaded.TimeToPay != 30*time.Minute || loaded.CheckPaymentsAfter != 2*time.Minute || loaded.DBPoolSize != 10 || loaded.Address != "127.0.0.1:18080" {
 		t.Errorf("unexpected defaults: %+v", loaded)
 	}
 }

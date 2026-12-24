@@ -17,13 +17,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MAJIIDMN/everything-microservices/internal/api"
-	"github.com/MAJIIDMN/everything-microservices/internal/auth"
+	"github.com/MAJIIDMN/everything-microservices/internal/app"
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
+	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
-	"github.com/MAJIIDMN/everything-microservices/internal/provider"
-	"github.com/MAJIIDMN/everything-microservices/internal/service"
-	"github.com/MAJIIDMN/everything-microservices/internal/store"
+	"github.com/MAJIIDMN/everything-microservices/internal/modules/payments/provider"
 	"github.com/MAJIIDMN/everything-microservices/internal/web"
 	"github.com/MAJIIDMN/everything-microservices/internal/worker"
 )
@@ -50,29 +48,25 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		if len(args) > 1 || args[0] != "migrate" {
 			return fmt.Errorf("unknown arguments %q", args)
 		}
-		return store.Migrate(ctx, cfg.DatabaseURL)
+		return database.Migrate(ctx, cfg.DatabaseURL)
 	}
 	log := logging.New(logs)
-	db, err := store.Open(cfg.DatabaseURL, cfg.DBPoolSize)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	shop := service.New(db, service.Options{
+	shop, err := app.New(app.Options{
+		DatabaseURL:             cfg.DatabaseURL,
+		PoolSize:                cfg.DBPoolSize,
+		Log:                     log,
+		TokenSecret:             cfg.TokenSecret,
 		RegistrationsPerAddress: cfg.RegistrationsPerAddress,
 		TimeToPay:               cfg.TimeToPay,
 		Provider:                provider.New(cfg.ProviderURL),
 		WebhookSecret:           cfg.WebhookSecret,
 		CheckPaymentsAfter:      cfg.CheckPaymentsAfter,
-		Log:                     log,
 	})
-	app := &api.API{
-		Service: shop,
-		Tokens:  auth.Tokens{Secret: []byte(cfg.TokenSecret), Now: time.Now},
-		Log:     log,
+	if err != nil {
+		return err
 	}
-	handler := app.Handler()
+	defer shop.Close()
+	handler := shop.Handler()
 	if cfg.WebDir != "" {
 		if _, err := os.Stat(filepath.Join(cfg.WebDir, "index.html")); err != nil {
 			return fmt.Errorf("MARKET_WEB_DIR holds no build of the frontend: %w", err)
@@ -91,11 +85,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	}
 	log.Info("listening", "address", listener.Addr().String())
 
-	background := worker.Start(log,
-		worker.Job{Name: "expire orders", Pause: time.Second, Run: shop.ExpireOrders},
-		worker.Job{Name: "settle payments", Pause: time.Second, Run: shop.SettlePayments},
-		worker.Job{Name: "delete expired rows", Pause: 10 * time.Minute, Run: shop.DeleteExpired},
-	)
+	background := worker.Start(log, shop.Jobs()...)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {

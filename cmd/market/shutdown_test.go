@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
-	"github.com/MAJIIDMN/everything-microservices/internal/store"
+	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/testdb"
 )
 
@@ -50,10 +50,10 @@ func TestAStopFinishesTheOpenRequestAndTheCurrentRound(t *testing.T) {
 	if url == "" {
 		t.Skip("needs PostgreSQL, see `make test-pg`")
 	}
-	if err := store.Migrate(ctx, url); err != nil {
+	if err := database.Migrate(ctx, url); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(url, 2)
+	db, err := database.Open(url, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +70,15 @@ func TestAStopFinishesTheOpenRequestAndTheCurrentRound(t *testing.T) {
 	exec(`INSERT INTO users (id, email, password_hash, display_name, role, created_at) VALUES
 		($1, 'ada@example.com', '-', 'Ada', 'learner', now()), ($2, 'grace@example.com', '-', 'Grace', 'instructor', now())`,
 		learner, instructor)
-	exec(`INSERT INTO courses (id, slug, instructor_id, category_id, title, summary, description, level, price_minor,
+	exec(`INSERT INTO courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level, price_minor,
 			currency, status, published_at, updated_at)
-		VALUES ($1, 'go', $2, 1, 'Go', 's', 'd', 'beginner', 100, 'USD', 'published', now(), now())`, course, instructor)
+		VALUES ($1, 'go', $2, 'Grace', 1, 'Go', 's', 'd', 'beginner', 100, 'USD', 'published', now(), now())`, course, instructor)
 	exec(`INSERT INTO orders (id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at)
 		SELECT unnest($1::uuid[]), $2, 'pending_payment', 100, 'USD', gen_random_uuid(), '', now(), now() + interval '1 hour'`,
 		[]uuid.UUID{unpaid, forgotten}, learner)
 	exec(`INSERT INTO order_lines (order_id, course_id, title, price_minor) SELECT unnest($1::uuid[]), $2, 'Go', 100`,
 		[]uuid.UUID{unpaid, forgotten}, course)
+	exec(`UPDATE orders SET payment_id = $1, payment_status = 'processing' WHERE id = $2`, payment, forgotten)
 	exec(`INSERT INTO payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
 		VALUES ($1, $2, 100, 'USD', 'processing', now(), now(), now())`, payment, forgotten)
 
@@ -106,7 +107,7 @@ func TestAStopFinishesTheOpenRequestAndTheCurrentRound(t *testing.T) {
 	for address.FindStringSubmatch(logs.String()) == nil {
 		time.Sleep(10 * time.Millisecond)
 	}
-	token, err := auth.Tokens{Secret: []byte(tokenSecret), Now: time.Now}.Issue(auth.Identity{UserID: learner, Role: "learner"})
+	token, err := auth.Tokens{Secret: []byte(tokenSecret), Now: time.Now}.Issue(auth.Identity{UserID: learner, Role: "learner", Name: "Ada"})
 	if err != nil {
 		t.Fatal(err)
 	}

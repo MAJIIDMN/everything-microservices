@@ -1,28 +1,70 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: internal/store/migrations
-    queries: internal/store/queries
+    schema: internal/database/migrations
+    queries: internal/modules/identity/store/queries
     gen:
       go:
         package: store
-        out: internal/store
-        sql_package: pgx/v5
-        emit_empty_slices: true
-        emit_pointers_for_null_types: true
-        overrides:
-          - db_type: uuid
-            go_type: github.com/google/uuid.UUID
-          - db_type: uuid
-            nullable: true
-            go_type: {import: github.com/google/uuid, type: UUID, pointer: true}
-          - db_type: timestamptz
-            go_type: time.Time
-          - db_type: timestamptz
-            nullable: true
-            go_type: {import: time, type: Time, pointer: true}
-          - db_type: pg_catalog.numeric
-            go_type: float64
-          - db_type: pg_catalog.numeric
-            nullable: true
-            go_type: {type: float64, pointer: true}
+        out: internal/modules/identity/store
+        <<: &options
+          sql_package: pgx/v5
+          emit_empty_slices: true
+          omit_unused_structs: true
+          emit_pointers_for_null_types: true
+          overrides:
+            - db_type: uuid
+              go_type: github.com/google/uuid.UUID
+            - db_type: uuid
+              nullable: true
+              go_type: {import: github.com/google/uuid, type: UUID, pointer: true}
+            - db_type: timestamptz
+              go_type: time.Time
+            - db_type: timestamptz
+              nullable: true
+              go_type: {import: time, type: Time, pointer: true}
+            - db_type: pg_catalog.numeric
+              go_type: float64
+            - db_type: pg_catalog.numeric
+              nullable: true
+              go_type: {type: float64, pointer: true}
+  - engine: postgresql
+    schema: internal/database/migrations
+    queries: internal/modules/catalog/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/modules/catalog/store
+        <<: *options
+  - engine: postgresql
+    schema: internal/database/migrations
+    queries: internal/modules/ordering/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/modules/ordering/store
+        <<: *options
+  - engine: postgresql
+    schema: internal/database/migrations
+    queries: internal/modules/payments/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/modules/payments/store
+        <<: *options
+  - engine: postgresql
+    schema: internal/database/migrations
+    queries: internal/modules/learning/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/modules/learning/store
+        <<: *options
+  - engine: postgresql
+    schema: internal/database/migrations
+    queries: internal/modules/recommendations/store/queries
+    gen:
+      go:
+        package: store
+        out: internal/modules/recommendations/store
+        <<: *options

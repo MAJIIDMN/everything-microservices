@@ -11,7 +11,7 @@ import (
 type Config struct {
 	Address     string
 	DatabaseURL string
-	DBPoolSize  int32
+	DBPoolSize  int32  // connections of each module
 	TokenSecret string // signs the access tokens
 	WebDir      string // the build of the frontend, "" serves the API alone
 
@@ -65,7 +65,7 @@ func Load(getenv func(string) string) (Config, error) {
 	config := Config{
 		Address:     optional("MARKET_ADDRESS", "127.0.0.1:18080"),
 		DatabaseURL: required("MARKET_DATABASE_URL"),
-		DBPoolSize:  positive("MARKET_DB_POOL_SIZE", "20"),
+		DBPoolSize:  positive("MARKET_DB_POOL_SIZE", "10"),
 		TokenSecret: secret("MARKET_TOKEN_SECRET"),
 		WebDir:      getenv("MARKET_WEB_DIR"),
 

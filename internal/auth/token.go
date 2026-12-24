@@ -1,3 +1,4 @@
+// Package auth issues and reads access tokens. Every module that serves requests needs it.
 package auth
 
 import (
@@ -20,6 +21,7 @@ const (
 type Identity struct {
 	UserID uuid.UUID
 	Role   string
+	Name   string // modules store it next to what the user writes. It never changes
 }
 
 // Tokens issues and reads access tokens: JWTs with HMAC-SHA256.
@@ -31,6 +33,7 @@ type Tokens struct {
 type claims struct {
 	jwt.RegisteredClaims
 	Role string `json:"role"`
+	Name string `json:"name"`
 }
 
 func (t Tokens) Issue(identity Identity) (string, error) {
@@ -43,6 +46,7 @@ func (t Tokens) Issue(identity Identity) (string, error) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenLife)),
 		},
 		Role: identity.Role,
+		Name: identity.Name,
 	}).SignedString(t.Secret)
 }
 
@@ -64,7 +68,8 @@ func (t Tokens) Read(token string) (Identity, bool) {
 	if err != nil {
 		return Identity{}, false
 	}
-	return Identity{UserID: userID, Role: found.Role}, true
+	// Tokens of stage 1 have no name. Their owners refresh, as after any token that ran out.
+	return Identity{UserID: userID, Role: found.Role, Name: found.Name}, found.Name != ""
 }
 
 // NewRefreshToken returns a random token with 130 bits. It means nothing by itself.

@@ -11,7 +11,7 @@ setup: ## Download the modules and packages, build the pinned tools into bin/
 	go build -C tools -o ../bin/ tool
 	pnpm install --frozen-lockfile
 
-lint: lint-go lint-web ## Formatting, suspicious code, types, an untidy go.mod and stale generated code
+lint: lint-go lint-web ## Formatting, suspicious code, types, imports between modules, stale generated code
 
 lint-go:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
@@ -19,11 +19,12 @@ lint-go:
 	go vet ./...
 	bin/staticcheck ./...
 	bin/sqlc diff
+	go test ./internal/arch # which module may import which
 
 lint-web:
 	pnpm --filter web --filter e2e lint
 
-generate: ## Go code from the SQL in internal/store/queries, TypeScript types from the contract
+generate: ## Go code from the SQL of each module, TypeScript types from the contract
 	bin/sqlc generate
 	pnpm --filter web types
 
@@ -46,7 +47,7 @@ test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
 	go test -race -count=1 ./...
 
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
-	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/api
+	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/app
 
 web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build

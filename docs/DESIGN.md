@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 works, with its frontend and end-to-end tests. Stages 2 and 3 are plans.
+Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules exist, their schemas and the outbox are plans. Stage 3 is a plan.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -34,16 +34,16 @@ Versions are pinned by the worker after checking the current releases.
 
 ## 2. Modules
 
-| Module | Owns | Public interface | Publishes | Listens to |
+| Module | Owns | Answers other modules | Publishes | Listens to |
 |---|---|---|---|---|
-| identity | users, refresh tokens | `verify(token)`, `get_user(id)` | | |
-| catalog | courses, lessons, categories, rating summary | `get_prices(ids)`, `get_course(id)` | `CoursePublished`, `CourseUpdated` | `ReviewPosted` |
-| ordering | carts, orders, order lines | `get_order(id)` | `OrderPlaced`, `OrderPaid`, `OrderCancelled`, `RefundRequested` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded`, `EnrolmentGranted`, `EnrolmentRejected` |
-| payments | payments, provider events | `start(order_id, amount)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested`, `OrderCancelled` |
-| learning | enrolments, progress, reviews | `is_enrolled(user, course)` | `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked`, `ReviewPosted` | `OrderPaid`, `PaymentRefunded` |
-| recommendations | co-purchase counts, popularity | `for_user(id)`, `for_course(id)` | | `OrderPaid`, `CoursePublished`, `CourseUpdated` |
+| identity | users, refresh tokens, login attempts | | | |
+| catalog | courses, lessons, categories, rating and sales of a course | `Courses(ids)`, `LessonIDs(courses)`, `Lessons(course)` | `CoursePublished`, `CourseUpdated` | `ReviewPosted`, `EnrolmentGranted`, `EnrolmentRevoked` |
+| ordering | carts, orders, order lines | | `OrderPlaced`, `OrderPaid`, `OrderCancelled`, `RefundRequested` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded`, `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked` |
+| payments | payments, provider events | `Start(payment)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested` |
+| learning | enrolments, progress, reviews | | `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked`, `ReviewPosted` | `OrderPaid`, `PaymentRefunded` |
+| recommendations | nothing yet | | | |
 
-Allowed synchronous dependencies: ordering → catalog, ordering → payments, learning → catalog. Everything else goes through events. Reviews live in learning because only enrolled learners may write one. That keeps catalog free of a cycle.
+Allowed synchronous dependencies: ordering → catalog, ordering → payments, learning → catalog. Everything else goes through events. Reviews live in learning because only enrolled learners may write one. That keeps catalog free of a cycle, see [ADR 0005](adr/0005-modules.md). [ADR 0008](adr/0008-calls-or-events.md) explains what is a call and what is an event. `make lint` checks the imports.
 
 ## 3. Stages
 
@@ -58,6 +58,8 @@ flowchart LR
 Layers (HTTP, rules, database), one schema, foreign keys across features, joins where they help, one transaction for "order paid and enrolment granted". A worker in the app expires unpaid orders and settles payments.
 
 #### Stage 1 as built
+
+This is the code at the tag `stage-1-monolith`.
 
 | Package | Does |
 |---|---|
@@ -138,6 +140,21 @@ flowchart LR
 - One PostgreSQL schema and role per module. No foreign keys across schemas.
 - Events are written to the module's outbox in the same transaction. A relay in the process delivers them.
 - Migration steps from stage 1: copy tables into schemas, drop cross-module foreign keys, replace joins with calls or local copies. Each step is one SQL migration that can run while the app serves traffic.
+
+#### Stage 2 as built
+
+| Package | Does |
+|---|---|
+| `internal/modules/<name>` | One module: `api`, `domain`, `store`, and `public` where others may ask or listen |
+| `internal/app` | Puts the modules together: connections, who may call whom, routes, background jobs |
+| `internal/messaging` | Transactions of a module and the events between modules |
+| `internal/httpapi` | What all routes share: reading and checking requests, errors, who is calling |
+| `internal/database` | Connection pools and all migrations |
+| `internal/arch` | The import rule between the modules, as a test |
+
+`auth`, `config`, `logging`, `money`, `page`, `problem`, `worker`, `web` and `testdb` are small packages next to them. The payment provider's client moved to `modules/payments/provider`.
+
+Events are delivered in the transaction that publishes them for now, so a purchase is still all or nothing. The outbox replaces that.
 
 ### Stage 3: microservices
 
@@ -245,16 +262,15 @@ Subject: `market.<module>.<EventName>.v1`. Envelope:
 
 | Event | `data` |
 |---|---|
-| `CoursePublished`, `CourseUpdated` | course_id, slug, title, category, price_minor, currency, status, course_version |
+| `CoursePublished`, `CourseUpdated` | course_id, slug, title, summary, category, level, price_minor, currency, status, instructor_name, published_at, course_version |
 | `OrderPlaced` | order_id, user_id, lines [{course_id, price_minor}], total_minor, currency |
-| `OrderPaid` | order_id, user_id, course_ids |
+| `OrderPaid` | order_id, payment_id, user_id, course_ids |
 | `OrderCancelled` | order_id, reason (`learner`, `expired`) |
-| `RefundRequested` | order_id, payment_id, reason (`learner`, `enrolment_rejected`) |
-| `PaymentCaptured` | payment_id, order_id, amount_minor, currency |
+| `RefundRequested` | order_id, payment_id, reason (`learner`, `enrolment_rejected`, `order_cancelled`) |
+| `PaymentCaptured`, `PaymentRefunded` | payment_id, order_id, amount_minor, currency |
 | `PaymentFailed` | payment_id, order_id, failure_code |
-| `PaymentRefunded` | payment_id, order_id, user_id, course_ids, amount_minor, currency |
 | `EnrolmentGranted`, `EnrolmentRevoked` | user_id, order_id, course_ids |
-| `EnrolmentRejected` | user_id, order_id, reason |
+| `EnrolmentRejected` | user_id, order_id, reason (`course_unavailable`, `already_enrolled`) |
 | `ReviewPosted` | course_id, rating_avg, rating_count |
 
 Rules:
@@ -265,7 +281,7 @@ Rules:
 - JSON Schemas live in `contracts/events/`. Producer and consumer tests both validate against them.
 - After 5 failed attempts with backoff an event goes to the dead-letter stream. `market events replay` sends it again.
 
-`payments` stores `user_id` and `course_ids` when a payment starts, so `PaymentRefunded` can carry them without a call back to ordering.
+Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentRefunded` needs neither the learner nor the courses.
 
 ## 7. Strangler cut-over
 
@@ -305,7 +321,7 @@ Rules:
 ```text
 contracts/          openapi.yaml, events/*.json
 cmd/                one main package per program: market, fakepay, later payments, recommendations
-internal/           stage 1 layers, later modules/<name>/{api,public,domain,store} and messaging/
+internal/           modules/<name>/{api,public,domain,store}, app/ puts them together, small shared packages
 scripts/            starts a stage for the end-to-end tests
 tools/              go.mod that pins the development tools
 web/                React app
