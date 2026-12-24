@@ -186,10 +186,10 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 ## Limitations
 
 - The provider is fake and keeps its charges in memory. Real payments are not planned.
-- There are no pages for instructors, and the pages are tested in Chromium only.
+- There are no pages for instructors, and CI tests the pages in Chromium only. `make e2e-browsers` runs the same tests in Firefox and WebKit.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
 - An access token stays valid for up to 15 minutes after a logout.
-- There is no HTTPS. A real deployment needs a certificate at the gateway.
+- There is no HTTPS. A real deployment needs a certificate at the gateway. Without one, Safari signs you out when you reload a page, because it does not keep the cookie.
 
 More limits, and what changes with more load, are in the [design](docs/DESIGN.md#14-what-changes-with-more-load).
 
@@ -208,6 +208,9 @@ make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well
 make e2e           # journeys against a fresh stage 3, with payments in both places
 make test-stage3   # the gateway, the networks, traces and outages in a fresh stage 3
+make test-failures # servers restart or die while a crowd buys courses
+make fuzz-parsers  # random bytes for everything that reads input
+make scan          # scanners for packages, containers and code
 make test-load     # reads the load scripts without sending anything
 make generate      # after a change in the SQL of a module
 ```

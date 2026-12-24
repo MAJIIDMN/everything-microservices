@@ -355,13 +355,14 @@ The code of both modules stays in the core until nobody wants to go back any mor
 | Threat | Control |
 |---|---|
 | Stolen refresh token | HttpOnly, Secure, SameSite=Strict cookie, rotation, reuse detection |
-| Password guessing | Argon2id, 5 attempts per account and address in 15 minutes, same answer for unknown emails |
-| Reading other people's orders | Ownership check in the query. A foreign id answers 404 |
+| Password guessing | Argon2id, 5 attempts per account and address and 100 wrong passwords per address in 15 minutes, same answer for unknown emails |
+| Reading other people's orders | Ownership check in the query. A foreign id answers 404. One test calls every route as seven kinds of callers |
+| One client that uses up the memory, the connections or the broker | Limits for bodies, pages, carts and slow connections, and a gate in front of large courses, see [ADR 0026](adr/0026-limits-per-client.md) |
 | Price tampering | The client never sends a price |
 | Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
 | Service called directly | Only the gateway is published, and it does not route the internal calls. Core calls payments with a signed token that is valid for 30 seconds and for payments only |
 | A made-up client address | The gateway replaces the header, and the core reads it on connections from the gateway only |
-| A service that is broken into | It has its own database, network and user at the broker, and can send only its own events. Recommendations can read an access token and has no key to make one |
+| A service that is broken into | It has its own database, network and user at the broker. It can send only its own events, and cannot change the streams. Recommendations can read an access token and has no key to make one |
 | Script injection in course text | Markdown is rendered without raw HTML and images. The policy allows scripts and styles from the same origin only, and nothing inline |
 | Other sites that send or frame requests | `SameSite=Strict` cookie, the access token in a header, `frame-ancestors 'none'` |
 | Secrets in git | `.env.example` only, gitleaks in CI |
@@ -419,13 +420,14 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Do the screens show every state? | Component tests with a mocked API: loading, empty, error and partial, and every state of a payment |
 | Does a purchase work from the first page to the refund? | Ten journeys against a running stage, in a real browser or through the API, see [ADR 0017](adr/0017-end-to-end-tests.md) |
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
-| Does it survive odd input? | Schemathesis in CI |
+| Does it survive odd input? | Schemathesis in CI, and fuzz tests for each part that reads what a stranger sends |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
 | Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, and with moves that die, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
 | Do the services work as services? | The same tests run a second time with payments and recommendations in their own databases and broker connections. Others lose the question or the answer of a call, and each service runs alone in a test without any core |
 | Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service |
 | Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
+| Is a purchase lost when servers die? | In a running stage 3 a crowd buys courses while databases, broker and programs restart or are killed, while a second core comes and goes, and while cut-overs die. Afterwards the money at the provider is compared with every order |
 | Does an outage stay where it is? | Containers are stopped and paused in a running stage 3 while a learner browses, orders and pays |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
