@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useRouteError } from 'react-router'
+import { hasCode } from '../api/errors'
 import { useTitle } from './title'
 
 /** A whole page that says one thing. */
@@ -21,6 +22,20 @@ export const NotFound = () => (
     </Link>
   </Message>
 )
+
+/** Shown when a request is forbidden. Every other failure goes on to `Broken`. */
+export function NoAccess() {
+  const error = useRouteError()
+  if (!hasCode(error, 'forbidden')) throw error
+  return (
+    <Message title="You have no access">
+      <p>This needs a course that you own.</p>
+      <Link className="button" to="/library">
+        Open your library
+      </Link>
+    </Message>
+  )
+}
 
 /** Shown when the code of a page fails. */
 export const Broken = () => (

@@ -767,3 +767,110 @@ input[type="radio"] {
 .pay aside li:first-child {
   padding-top: 0;
 }
+
+/* Library and lessons */
+.library {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.library li {
+  position: relative;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.library a {
+  color: inherit;
+  text-decoration: none;
+}
+.library a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.library li:hover a {
+  text-decoration: underline;
+}
+.library .strip {
+  max-width: 24rem;
+}
+.learn {
+  display: grid;
+  gap: 2rem clamp(2rem, 6vw, 5rem);
+  align-items: start;
+  margin-top: 1.5rem;
+}
+@media (min-width: 56rem) {
+  .learn {
+    grid-template-columns: 17rem 1fr;
+  }
+  .learn nav {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+.learn nav .strip {
+  margin-top: 0;
+}
+.learn .outline {
+  margin-top: 0.5rem;
+}
+.learn .outline a {
+  color: inherit;
+  text-decoration: none;
+}
+.learn .outline a:hover {
+  text-decoration: underline;
+}
+.learn .outline a[aria-current] {
+  font-weight: 700;
+}
+.marked {
+  padding-inline: 0.2em;
+  margin-inline: -0.2em;
+  background: var(--mark);
+  color: var(--on-mark);
+}
+.lesson {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.lesson h2 {
+  font-size: 1.75rem;
+  scroll-margin-top: 1rem;
+}
+.lesson .prose {
+  min-width: 0;
+}
+.review-form,
+.refund form {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 36rem;
+}
+.review-form .field,
+.refund .field {
+  width: 100%;
+}
+.stars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+.stars legend {
+  padding: 0;
+  font-weight: 650;
+}
+.refund {
+  width: 100%;
+}
+.refund summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--action);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}

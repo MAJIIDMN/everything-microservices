@@ -93,8 +93,12 @@ export const libraryQuery = infiniteQueryOptions({
     read(api.GET('/v1/library', { signal, params: { query: { cursor: pageParam, limit: 50 } } })),
 })
 
-/** What a payment or a refund changes. */
-export const changedByOrders = ['getOrder', 'listOrders', 'getLibrary', 'getCart', 'getRecommendations']
+export const ownedCourseQuery = (course_id: string) =>
+  queryOptions({
+    queryKey: ['getOwnedCourse', course_id],
+    queryFn: ({ signal }) =>
+      read(api.GET('/v1/library/{course_id}', { signal, params: { path: { course_id } } })),
+  })
 
 export const invalidate = (client: QueryClient, operations: string[]) =>
   Promise.all(operations.map((operation) => client.invalidateQueries({ queryKey: [operation] })))

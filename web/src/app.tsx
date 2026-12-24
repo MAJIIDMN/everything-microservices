@@ -9,12 +9,15 @@ import { Cart } from './pages/cart'
 import { Course } from './pages/course'
 import { Courses } from './pages/courses'
 import { Home } from './pages/home'
+import { Learn } from './pages/learn'
+import { Library } from './pages/library'
+import { OrderPage } from './pages/order'
 import { Orders } from './pages/orders'
 import { Pay } from './pages/pay'
 import { Login, Register } from './pages/sign-in'
 import { Layout } from './ui/layout'
 import { LearnersOnly } from './ui/learners-only'
-import { Broken, NotFound } from './ui/messages'
+import { Broken, NoAccess, NotFound } from './ui/messages'
 
 export const routes: RouteObject[] = [
   {
@@ -28,9 +31,13 @@ export const routes: RouteObject[] = [
       { path: '/register', Component: Register },
       {
         Component: LearnersOnly,
+        ErrorBoundary: NoAccess,
         children: [
           { path: '/cart', Component: Cart },
           { path: '/orders', Component: Orders },
+          { path: '/orders/:id', Component: OrderPage },
+          { path: '/library', Component: Library },
+          { path: '/learn/:courseId', Component: Learn },
           { path: '/orders/:id/pay', Component: Pay },
         ],
       },

@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useEffect } from 'react'
+import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, type Schemas } from '../api/client'
 import { hasCode, read } from '../api/errors'
 import { stateSince, useNow, useWatchedOrder } from '../api/polling'
-import { changedByOrders, invalidate, orderQuery } from '../api/queries'
+import { invalidate, orderQuery } from '../api/queries'
 import { ActionButton, Problem } from '../ui/action-button'
 import { learnPath } from '../ui/buy'
 import { explain } from '../ui/explain'
@@ -20,17 +20,7 @@ export function Pay() {
   const { id = '' } = useParams()
   const now = useNow() // also makes the watch notice that the time is over
   const { data: order, error, refetch } = useWatchedOrder(id)
-  const client = useQueryClient()
-  const status = order?.status
   useTitle('Payment')
-  useEffect(() => {
-    if (status === 'completed') {
-      invalidate(
-        client,
-        changedByOrders.filter((operation) => operation !== 'getOrder'),
-      )
-    }
-  }, [client, status])
 
   if (hasCode(error, 'not_found')) return <NotFound />
   if (!order) {

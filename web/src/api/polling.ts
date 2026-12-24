@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import type { Schemas } from './client'
-import { orderQuery } from './queries'
+import { invalidate, orderQuery } from './queries'
 
 type Order = Schemas['Order']
 
@@ -34,12 +34,24 @@ export function stateSince(order: Order): number {
 }
 
 /** An order that is asked for again as long as it is moving. */
-export const useWatchedOrder = (id: string) =>
-  useQuery({
+export function useWatchedOrder(id: string) {
+  const client = useQueryClient()
+  const query = useQuery({
     ...orderQuery(id),
     refetchInterval: ({ state: { data } }) =>
       data && isMoving(data) ? pollDelay(Date.now() - stateSince(data)) : false,
   })
+  const status = query.data?.status
+  const before = useRef(status)
+  useEffect(() => {
+    // Courses come with a completed order and leave with a refunded one.
+    if (before.current && status !== before.current) {
+      invalidate(client, ['listOrders', 'getLibrary', 'getOwnedCourse', 'getCart', 'getRecommendations'])
+    }
+    before.current = status
+  }, [client, status])
+  return query
+}
 
 /** The time, renewed every second. */
 export function useNow() {

@@ -5,11 +5,12 @@ import { hasCode } from '../api/errors'
 import { courseQuery, reviewsQuery } from '../api/queries'
 import { Buy } from '../ui/buy'
 import { Level, useCategoryName } from '../ui/course-list'
-import { count, date, duration, money, rating } from '../ui/format'
+import { count, duration, money, rating } from '../ui/format'
 import { Markdown } from '../ui/markdown'
 import { NotFound } from '../ui/messages'
 import { More } from '../ui/more'
 import { Recommendations } from '../ui/recommendations'
+import { Review } from '../ui/review'
 import { Failure, Loading } from '../ui/states'
 import { Strip } from '../ui/strip'
 import { useTitle } from '../ui/title'
@@ -103,17 +104,5 @@ function Reviews({ courseId }: { courseId: string }) {
       )}
       <More list={list}>Show more reviews</More>
     </section>
-  )
-}
-
-export function Review({ review }: { review: Schemas['Review'] }) {
-  return (
-    <article className="review">
-      <p>
-        <strong>{review.rating} of 5</strong> from {review.author_name}
-        <span className="soft">, {date(review.created_at)}</span>
-      </p>
-      <p className="written">{review.body}</p>
-    </article>
   )
 }
