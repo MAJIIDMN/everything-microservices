@@ -1,9 +1,17 @@
 import { onlineManager } from '@tanstack/react-query'
 import { act } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { categories, list } from '../test/data'
 import { open, screen } from '../test/render'
+import { answer } from '../test/server'
 
 afterEach(() => onlineManager.setOnline(true))
+
+beforeEach(() => {
+  answer('listCategories', categories)
+  answer('listCourses', list())
+  answer('getRecommendations', { strategy: 'popular', items: [] })
+})
 
 test('an unknown address leads back to the courses', async () => {
   open('/nowhere')

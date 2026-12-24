@@ -1,6 +1,7 @@
-import { onlineManager } from '@tanstack/react-query'
+import { onlineManager, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { Form, Link, Outlet, ScrollRestoration, useLocation, useSearchParams } from 'react-router'
+import { refreshQuery } from '../api/queries'
 import { ThemeSwitch } from './theme'
 
 export const useOnline = () =>
@@ -12,6 +13,7 @@ export const useOnline = () =>
 export function Layout() {
   const online = useOnline()
   const main = useMainFocus()
+  useQuery(refreshQuery)
   return (
     <>
       <a className="skip button" href="#main">
@@ -26,6 +28,7 @@ export function Layout() {
         <Link className="wordmark" to="/">
           <span>Syllabus</span>
         </Link>
+        <Search />
         <nav aria-label="Main">
           <ThemeSwitch />
         </nav>
@@ -39,6 +42,28 @@ export function Layout() {
       </footer>
       <ScrollRestoration />
     </>
+  )
+}
+
+function Search() {
+  const { pathname } = useLocation()
+  const [params] = useSearchParams()
+  const q = pathname === '/courses' ? (params.get('q') ?? '') : ''
+  return (
+    <Form className="search" role="search" action="/courses">
+      <input
+        key={q}
+        type="search"
+        name="q"
+        defaultValue={q}
+        maxLength={100}
+        required
+        aria-label="Search courses"
+      />
+      <button type="submit" className="button quiet">
+        Search
+      </button>
+    </Form>
   )
 }
 

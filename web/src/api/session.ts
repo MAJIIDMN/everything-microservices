@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Schemas } from './client'
+import { ApiError } from './errors'
 
 // The access token lives in memory only. The refresh token is a cookie that scripts cannot read. It
 // works once: a second use ends the session, so all tabs of a browser have to take turns. They do it
@@ -13,16 +14,16 @@ let session: Session | null | undefined // undefined until the first answer
 let expiresAt = 0
 let renewal: Promise<void> | undefined
 
-function setSession(next: Session | null) {
+function setSession(next: typeof session) {
   session = next
   expiresAt = next ? Date.now() + next.expires_in * 1000 : 0
   for (const listener of listeners) listener()
 }
 
-channel.onmessage = (event: MessageEvent<Session | null>) => setSession(event.data)
+channel.onmessage = (event: MessageEvent<typeof session>) => setSession(event.data)
 
 /** Takes over a session, or its end, in this tab and in all others. */
-export function shareSession(next: Session | null) {
+export function shareSession(next: typeof session) {
   setSession(next)
   channel.postMessage(next)
 }
@@ -75,7 +76,12 @@ async function refresh() {
   })
   if (response.ok) shareSession(await response.json())
   else if (response.status === 401) shareSession(null)
-  else throw new Error(`refresh answered ${response.status}`)
+  else
+    throw new ApiError({
+      code: 'internal_error',
+      status: response.status,
+      ...(await response.json().catch(() => ({}))),
+    })
 }
 
 /** fetch with the access token. After a 401 it refreshes once and repeats the request. */
