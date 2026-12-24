@@ -199,3 +199,21 @@ func refusesToSend(t *testing.T, service string, subjects []string) {
 		t.Error("the broker lets anybody in")
 	}
 }
+
+// A program reaches its own database and no other one, not even when it knows the address.
+func TestNoServiceReachesAnotherDatabase(t *testing.T) {
+	gateway(t)
+	reaches := func(program, host string) bool {
+		answer := compose(t, "exec", "-T", program, "sh", "-c", "nc -z -w 1 "+host+" 5432 && echo yes || echo no")
+		return strings.TrimSpace(answer) == "yes"
+	}
+	databases := map[string]string{"core": "core-db", "payments": "payments-db", "recommendations": "recommendations-db"}
+	for program, own := range databases {
+		for _, database := range databases {
+			address := strings.TrimSpace(compose(t, "exec", "-T", database, "hostname", "-i"))
+			if got := reaches(program, address); got != (database == own) {
+				t.Errorf("%s reaches %s: %v", program, database, got)
+			}
+		}
+	}
+}
