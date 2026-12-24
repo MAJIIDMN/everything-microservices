@@ -24,6 +24,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
           expect.soft(found, screen).toEqual([])
           const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
           expect.soft(tooWide, `${screen} is too wide`).toBeLessThanOrEqual(0)
+          const search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+          expect.soft(search?.height, 'the word on the button has one line').toBeLessThan(50)
         }
 
         await visit('/', 'New courses')
@@ -94,6 +96,7 @@ test('a course can be found, opened and left with the keyboard alone', async ({ 
   await page.getByRole('searchbox').focus()
   await page.keyboard.type(knots.title)
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(knots.title) // the first page lists it too
   const link = page.getByRole('link', { name: knots.title })
   await expect(link).toBeVisible()
   await link.focus()

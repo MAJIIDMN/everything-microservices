@@ -13,9 +13,11 @@ test('J1 a visitor registers, finds a course, buys, studies and reviews it', asy
   await page.getByLabel('Email').fill(`${crypto.randomUUID()}@example.com`)
   await page.getByLabel('Password').fill(crypto.randomUUID())
   await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible()
 
   await page.getByRole('searchbox').fill(knots.title)
   await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(knots.title) // the first page lists it too
   await page.getByRole('link', { name: knots.title }).click()
   await page.getByRole('button', { name: 'Add to cart' }).click()
   await page.getByRole('link', { name: 'Go to your cart' }).click()
@@ -44,6 +46,7 @@ test('J1 a visitor registers, finds a course, buys, studies and reviews it', asy
   await expect(page.getByText('Completed')).toBeVisible()
   await page.getByRole('button', { name: 'Account' }).click()
   await page.getByRole('link', { name: 'Library' }).click()
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
   await expect(page.getByRole('link', { name: knots.title })).toBeVisible()
 })
 
