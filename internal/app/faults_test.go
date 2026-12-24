@@ -175,6 +175,7 @@ func (x *trouble) surprise(step int) {
 	// captured, which is a known limit in docs/DESIGN.md.
 	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
+	x.service.stopped.Store(false)
 	if charge.Status == "processing" {
 		x.webhook(event(charge.ID, "charge.failed", step))
 		x.wait(10 * time.Second)
