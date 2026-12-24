@@ -119,8 +119,16 @@ func TestAnOutageOfPaymentsStaysThere(t *testing.T) {
 	if got := learner.state(during); got != "pending_payment failed" {
 		t.Errorf("the order that nobody could pay is %s", got)
 	}
-	if status, _ := ask(t, "POST", base+"/v1/payments/webhook", "{}"); status < 500 {
-		t.Errorf("a webhook without payments answers %d, so the provider would not send it again", status)
+	// The gateway needs a moment to notice its new route. Until then the core answers, and it refuses
+	// this unsigned report with 422.
+	for started := time.Now(); ; time.Sleep(100 * time.Millisecond) {
+		status, _ := ask(t, "POST", base+"/v1/payments/webhook", "{}")
+		if status >= 500 {
+			break
+		}
+		if time.Since(started) > 10*time.Second {
+			t.Fatalf("a webhook without payments answers %d, so the provider would not send it again", status)
+		}
 	}
 
 	compose(t, "up", "--detach", "--wait", "--no-deps", "payments")
