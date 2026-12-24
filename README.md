@@ -143,13 +143,13 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions, all run with the race detector | 185 | `make test-pg` |
+| Test functions, all run with the race detector | 225 | `make test-pg test-stage3` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 96 | `make test-web` |
 | End-to-end tests, with ten journeys and axe on every screen | 21 | `make e2e` |
 | JavaScript of the first page, compressed | 159 KB, the limit is 200 | `make web` |
-| Statements covered, without generated code | 91 % | `go test -coverpkg=./internal/...,./cmd/market -coverprofile=cover.out ./...` |
+| Statements covered, without generated code | 90 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments -coverprofile=cover.out ./...` |
 | Latency, throughput, memory | To be determined | Measured at the end, on all three stages, with the same load and limits |
 
 ## Limitations
