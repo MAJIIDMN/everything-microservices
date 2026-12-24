@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -52,6 +53,7 @@ type Options struct {
 	WebhookSecret           string        // shared with the provider
 	CheckPaymentsAfter      time.Duration // without a report the provider is asked after this time
 
+	WaitForMove     time.Duration           // a payment waits this long for a cut-over, 5 seconds when it is 0
 	PaymentsService paymentspublic.Payments // for the time after payments has moved, nil without a service
 }
 
@@ -107,7 +109,8 @@ func New(options Options) (*App, error) {
 		CheckAfter:    options.CheckPaymentsAfter,
 		Log:           options.Log,
 	})
-	a.Ordering = ordering.New(modules["ordering"], a.Catalog, paymentsPlace{module: a.Payments, service: options.PaymentsService}, ordering.Options{TimeToPay: options.TimeToPay, Log: options.Log})
+	place := paymentsPlace{module: a.Payments, service: options.PaymentsService, wait: cmp.Or(options.WaitForMove, 5*time.Second)}
+	a.Ordering = ordering.New(modules["ordering"], a.Catalog, place, ordering.Options{TimeToPay: options.TimeToPay, Log: options.Log})
 	a.Learning = learning.New(modules["learning"], a.Catalog)
 	a.Recommendations = recommendations.New(modules["recommendations"])
 	return a, nil

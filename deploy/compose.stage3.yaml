@@ -100,6 +100,17 @@ services:
     networks: [core-data]
     depends_on: { core-db: { condition: service_healthy } }
 
+  operator: # `docker compose run --rm operator cutover payments`. It alone reaches both databases
+    <<: [*once, *core]
+    profiles: [operator]
+    user: ${STAGE3_USER:-1000:1000} # who owns the folder with the routes
+    environment:
+      <<: *core-settings
+      MARKET_PAYMENTS_DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD:?}@payments-db:5432/payments
+      MARKET_GATEWAY_ROUTE: /routes/payments.yaml
+    volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes"]
+    networks: [front, core-data, payments-data, broker]
+
   payments:
     <<: *payments
     mem_limit: 128m

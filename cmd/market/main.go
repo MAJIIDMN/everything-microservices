@@ -6,6 +6,8 @@
 //	market audit    compare what the modules know about orders, payments and courses
 //	market events   list the events that a listener failed on five times
 //	market events replay  send them again
+//	market cutover payments           move payments into its service
+//	market cutover payments rollback  and back into the core
 package main
 
 import (
@@ -20,10 +22,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/MAJIIDMN/everything-microservices/internal/app"
 	"github.com/MAJIIDMN/everything-microservices/internal/audit"
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/config"
+	"github.com/MAJIIDMN/everything-microservices/internal/cutover"
 	"github.com/MAJIIDMN/everything-microservices/internal/database"
 	"github.com/MAJIIDMN/everything-microservices/internal/logging"
 	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
@@ -52,6 +57,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	command := strings.Join(args, " ")
 	switch command {
 	case "", "audit", "events", "events replay":
+	case "cutover payments", "cutover payments rollback":
+		return movePayments(ctx, cfg, command == "cutover payments rollback")
 	case "migrate":
 		return database.Migrate(ctx, cfg.DatabaseURL)
 	case "migrate expand":
@@ -94,6 +101,27 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		handler = web.Handler(os.DirFS(cfg.WebDir), handler)
 	}
 	return serve.Run(ctx, log, cfg.Address, handler, shop.Jobs()...)
+}
+
+// movePayments needs no running core. It works with the two databases.
+func movePayments(ctx context.Context, cfg config.Config, back bool) error {
+	if cfg.PaymentsURL == "" || cfg.PaymentsDatabaseURL == "" {
+		return errors.New("MARKET_PAYMENTS_URL and MARKET_PAYMENTS_DATABASE_URL are needed")
+	}
+	service := client.New(cfg.PaymentsURL, auth.ServiceTokens{Secret: []byte(cfg.PaymentsSecret), Now: time.Now})
+	return cutover.Payments(ctx, cutover.Options{
+		CoreURL:    cfg.DatabaseURL,
+		ServiceURL: cfg.PaymentsDatabaseURL,
+		RouteFile:  cfg.GatewayRoute,
+		Log:        os.Stdout,
+		// It reads the token of the core and its database, and says that it is not its turn yet.
+		Check: func(ctx context.Context) error {
+			if _, err := service.Known(ctx, []uuid.UUID{}); !errors.Is(err, payments.ErrMoved) {
+				return fmt.Errorf("%s: %w", cfg.PaymentsURL, err)
+			}
+			return nil
+		},
+	}, back)
 }
 
 // operate runs a command for the people who look after the shop.

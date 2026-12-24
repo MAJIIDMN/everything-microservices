@@ -12,11 +12,15 @@ import (
 
 func (s *shop) audit() audit.Report {
 	s.t.Helper()
-	report, err := audit.Run(context.Background(), audit.Sources{DatabaseURL: s.urls.core, PaymentsDatabaseURL: s.urls.payments, Bus: s.app.Bus})
+	report, err := s.runAudit()
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return report
+}
+
+func (s *shop) runAudit() (audit.Report, error) {
+	return audit.Run(context.Background(), audit.Sources{DatabaseURL: s.urls.core, PaymentsDatabaseURL: s.urls.payments, Bus: s.app.Bus})
 }
 
 func TestTheAuditFindsWhatDoesNotFit(t *testing.T) {

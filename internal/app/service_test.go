@@ -11,6 +11,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -40,7 +42,7 @@ type service struct {
 	app    *paymentsapp.App
 	db     *pgxpool.Pool // of the test
 	client *paymentsClient
-	moved  atomic.Bool
+	route  string // the file of the gateway. While it exists, the webhooks go to the service
 
 	handler http.Handler
 	stopped atomic.Bool // no process runs: it answers nobody, and its background work rests
@@ -53,6 +55,7 @@ var internalContract = contracttest.MustLoad(contracts.PaymentsInternal)
 
 func (p *service) start(s *shop) {
 	s.t.Helper()
+	p.route = filepath.Join(s.t.TempDir(), "payments.yaml")
 	var err error
 	p.app, err = paymentsapp.New(paymentsapp.Options{
 		DatabaseURL: s.urls.payments, PoolSize: 10, BrokerURL: s.broker.URL, Stream: s.stream,
@@ -118,22 +121,35 @@ func (c *paymentsClient) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUI
 	return c.now().Known(ctx, ids)
 }
 
-// isMoved tells whether the webhooks of the provider go to the service.
-func (s *shop) isMoved() bool { return s.service.moved.Load() }
+// isMoved tells whether the rows of payments that count are in the service. During a move it is the
+// side that was the last to write.
+func (s *shop) isMoved() bool {
+	s.t.Helper()
+	state := func(db *pgxpool.Pool) (state string) {
+		if err := db.QueryRow(context.Background(), "SELECT state FROM payments.ownership").Scan(&state); err != nil {
+			s.t.Error(err)
+		}
+		return state
+	}
+	return state(s.db) == "away" || state(s.service.db) == "here"
+}
 
 // move changes the place of payments without its rows, for a shop that has none yet.
 func (s *shop) move(intoService bool) {
 	s.t.Helper()
 	core, service := "here", "away"
+	_ = os.Remove(s.service.route)
 	if intoService {
 		core, service = "away", "here"
+		if err := os.WriteFile(s.service.route, nil, 0o600); err != nil {
+			s.t.Fatal(err)
+		}
 	}
 	for db, state := range map[*pgxpool.Pool]string{s.db: core, s.service.db: service} {
 		if _, err := db.Exec(context.Background(), "UPDATE payments.ownership SET state = $1", state); err != nil {
 			s.t.Fatal(err)
 		}
 	}
-	s.service.moved.Store(intoService)
 }
 
 var aboutPayments = regexp.MustCompile(`\b(payments|provider_events)\b`)
@@ -141,7 +157,7 @@ var aboutPayments = regexp.MustCompile(`\b(payments|provider_events)\b`)
 // dbOf returns the database where payments works for a statement about its tables, and the one of
 // the core for all others.
 func (s *shop) dbOf(sql string) *pgxpool.Pool {
-	if s.isMoved() && aboutPayments.MatchString(sql) {
+	if aboutPayments.MatchString(sql) && s.isMoved() {
 		return s.service.db
 	}
 	return s.db

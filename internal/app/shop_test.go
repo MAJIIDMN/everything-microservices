@@ -2,11 +2,13 @@ package app_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -89,7 +91,7 @@ func newShop(t *testing.T) *shop {
 	}
 	// Both sides talk over real connections. The provider only works while the test waits.
 	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.webhooksWork.Load() || s.isMoved() && s.service.stopped.Load() {
+		if !s.webhooksWork.Load() || s.webhooksMoved() && s.service.stopped.Load() {
 			w.WriteHeader(500)
 			return
 		}
@@ -210,6 +212,7 @@ func (s *shop) start(options app.Options) {
 	s.t.Helper()
 	options.DatabaseURL, options.PoolSize = s.urls.core, 10
 	options.PaymentsService = s.service.client
+	options.WaitForMove = cmp.Or(options.WaitForMove, 300*time.Millisecond)
 	options.BrokerURL, options.Stream = s.broker.URL, s.stream
 	options.Now = s.clock.Now
 	options.TimeToPay = 30 * time.Minute
@@ -233,10 +236,15 @@ func (s *shop) andDeliver(handler http.Handler) http.Handler {
 
 // webhooks is where the provider sends its reports, as the gateway routes them.
 func (s *shop) webhooks() http.Handler {
-	if s.isMoved() {
+	if s.webhooksMoved() {
 		return s.andDeliver(s.service.handler)
 	}
 	return s.handler
+}
+
+func (s *shop) webhooksMoved() bool {
+	_, err := os.Stat(s.service.route)
+	return err == nil
 }
 
 func (s *shop) awaitBroker() {

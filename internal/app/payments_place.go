@@ -17,13 +17,11 @@ import (
 type paymentsPlace struct {
 	module  *payments.Service
 	service public.Payments // nil without one
+	wait    time.Duration   // for the new place, while payments moves
 }
 
-// While payments moves, a start waits for the new place. Longer than this nobody should have to.
-const waitForMove = 5 * time.Second
-
 func (p paymentsPlace) Start(ctx context.Context, start public.Start) error {
-	ctxWait, cancel := context.WithTimeout(ctx, waitForMove)
+	ctxWait, cancel := context.WithTimeout(ctx, p.wait)
 	defer cancel()
 	for {
 		err := p.start(ctx, start)

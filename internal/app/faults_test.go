@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -15,10 +16,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/MAJIIDMN/everything-microservices/internal/cutover"
 )
 
 // Random purchases while things break: the provider, the webhooks, the broker, the payments service
-// and its answers, and any write of an event. In every second run payments works in its service.
+// and its answers, and any write of an event. Payments moves between the core and its service, and some of these moves
+// die on the way.
 // When everything works again, no money and no course may be in the wrong place.
 //
 // Each run has a number of its own, and a failure prints it. MARKET_FAULT_SEED repeats that run,
@@ -75,7 +79,7 @@ func randomRun(t *testing.T, seed uint64) {
 		if len(orders) > 0 {
 			number = x.random.IntN(len(orders))
 		}
-		switch action := x.random.IntN(19); {
+		switch action := x.random.IntN(20); {
 		case action < 3 || len(orders) == 0:
 			learner := learners[x.random.IntN(2)]
 			chosen := courses[x.random.IntN(3)]
@@ -113,6 +117,9 @@ func randomRun(t *testing.T, seed uint64) {
 			// Some events wait longer, so that others overtake them.
 			x.everywhere("TRUNCATE faults.broken_writes")
 			for _, module := range []string{"ordering", "payments", "learning"} {
+				if module == "payments" && x.standsStill() {
+					continue // the database refuses it, as it should
+				}
 				x.exec("UPDATE "+module+".outbox SET next_attempt_at = next_attempt_at + $1 * interval '1 second' WHERE published_at IS NULL", x.random.IntN(90))
 			}
 		case action == 14 && !x.alone:
@@ -126,13 +133,15 @@ func randomRun(t *testing.T, seed uint64) {
 			x.reconnect()
 		case action == 15:
 			x.service.stopped.Store(!x.service.stopped.Load())
+		case action == 16:
+			x.moveSomewhere()
 		default:
 			x.background()
 			x.wait(time.Second)
 		}
 		if x.chance(50) {
 			ctx, cancel := context.Background(), func() {}
-			if x.alone || x.service.stopped.Load() { // some events would be awaited for seconds
+			if x.alone || x.service.stopped.Load() || x.standsStill() { // some events would be awaited for seconds
 				ctx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
 			}
 			_ = x.deliverFrom(ctx, []string{"catalog", "ordering", "payments", "learning"}[x.random.IntN(4)])
@@ -147,6 +156,7 @@ func randomRun(t *testing.T, seed uint64) {
 	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
 	x.reconnect()
+	x.cutover(x.chance(50)) // whatever the moves before have left behind
 	report := x.audit()
 	for range 60 {
 		if len(report.Moving) == 0 && report.Err() == nil {
@@ -176,6 +186,9 @@ func (x *trouble) surprise(step int) {
 	x.everywhere("TRUNCATE faults.broken_writes")
 	x.webhooksWork.Store(true)
 	x.service.stopped.Store(false)
+	if x.standsStill() {
+		x.cutover(false)
+	}
 	if charge.Status == "processing" {
 		x.webhook(event(charge.ID, "charge.failed", step))
 		x.wait(10 * time.Second)
@@ -199,6 +212,38 @@ func (x *trouble) renewAll(clients []*client) {
 	for _, c := range clients {
 		x.renew(c)
 	}
+}
+
+// moveSomewhere starts a cut-over in some direction, and often it dies on its way. An error is fine
+// too: a write of an event may fail while it is copied.
+func (x *trouble) moveSomewhere() {
+	back, stopAt := x.chance(50), x.random.IntN(16)
+	reached := 0
+	options := x.cutoverOptions(&bytes.Buffer{})
+	options.After = func(string) {
+		if reached++; reached == stopAt {
+			panic("pulled the plug")
+		}
+	}
+	defer func() {
+		if cause := recover(); cause != nil && cause != "pulled the plug" {
+			panic(cause)
+		}
+	}()
+	_ = cutover.Payments(context.Background(), options, back)
+}
+
+// standsStill tells whether a cut-over died while nobody was the owner of payments.
+func (x *trouble) standsStill() bool {
+	here := 0
+	for _, db := range []*pgxpool.Pool{x.db, x.service.db} {
+		var one int
+		if err := db.QueryRow(context.Background(), "SELECT count(*) FROM payments.ownership WHERE state = 'here'").Scan(&one); err != nil {
+			x.t.Fatal(err)
+		}
+		here += one
+	}
+	return here == 0
 }
 
 // background runs the jobs. They may fail, and the next round goes on.

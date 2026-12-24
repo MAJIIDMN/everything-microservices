@@ -9,6 +9,7 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -168,21 +169,21 @@ func Run(ctx context.Context, from Sources) (Report, error) {
 	}
 	defer core.Release()
 
-	place, err := placeOfPayments(ctx, core)
-	if err != nil {
-		return Report{}, err
-	}
-	url := from.DatabaseURL
-	if place == "away" {
-		if url = from.PaymentsDatabaseURL; url == "" {
-			return Report{}, errors.New("payments works in its service, so MARKET_PAYMENTS_DATABASE_URL is needed")
-		}
-	}
-	payments, err := database.Open(url, "", 1)
+	payments, err := database.Open(cmp.Or(from.PaymentsDatabaseURL, from.DatabaseURL), "", 1)
 	if err != nil {
 		return Report{}, err
 	}
 	defer payments.Close()
+	inService, err := worksInService(ctx, core, payments, from.PaymentsDatabaseURL != "")
+	if err != nil {
+		return Report{}, err
+	}
+	if !inService && from.PaymentsDatabaseURL != "" {
+		if payments, err = database.Open(from.DatabaseURL, "", 1); err != nil {
+			return Report{}, err
+		}
+		defer payments.Close()
+	}
 
 	if _, err := core.Exec(ctx, "CREATE TEMPORARY TABLE audit_listeners (type text, module text)"); err != nil {
 		return Report{}, err
@@ -208,23 +209,47 @@ func Run(ctx context.Context, from Sources) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	if now, err := placeOfPayments(ctx, core); err != nil || now != place {
+	if state, err := stateOfPayments(ctx, core); err != nil || (state == "away") != inService {
 		return Report{}, errors.Join(err, errMoving)
 	}
 	return report, nil
 }
 
-var errMoving = errors.New("payments is moving between the core and its service, look again afterwards")
+var errMoving = errors.New("payments is moving between the core and its service. Finish the cut-over, then look again")
 
-func placeOfPayments(ctx context.Context, core querier) (string, error) {
-	var place string
-	if err := core.QueryRow(ctx, "SELECT state FROM payments.ownership").Scan(&place); err != nil {
-		return "", err
+type row interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func stateOfPayments(ctx context.Context, db row) (state string, err error) {
+	err = db.QueryRow(ctx, "SELECT state FROM payments.ownership").Scan(&state)
+	return state, err
+}
+
+// worksInService tells which database holds the truth about payments. Two owners at once would be
+// the worst mistake of a cut-over, because both could take money.
+func worksInService(ctx context.Context, core, service row, hasService bool) (bool, error) {
+	inCore, err := stateOfPayments(ctx, core)
+	if err != nil {
+		return false, err
 	}
-	if place == "moving" {
-		return "", errMoving
+	inService := "away"
+	if hasService {
+		if inService, err = stateOfPayments(ctx, service); err != nil {
+			return false, err
+		}
+	} else if inCore == "away" {
+		return false, errors.New("payments works in its service, so MARKET_PAYMENTS_DATABASE_URL is needed")
 	}
-	return place, nil
+	switch inCore + " " + inService {
+	case "here away":
+		return false, nil
+	case "away here":
+		return true, nil
+	case "here here":
+		return false, errors.New("payments works in two places at once")
+	}
+	return false, errMoving
 }
 
 type querier interface {

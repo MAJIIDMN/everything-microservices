@@ -13,7 +13,7 @@ scripts/stage3-env.sh >"$work/env"
 
 export COMPOSE_FILE=$PWD/deploy/compose.stage3.yaml COMPOSE_ENV_FILES=$work/env
 export STAGE3_NAME=everything-ms-test STAGE3_PORT=18082 STAGE3_PROVIDER_PORT=18083
-export STAGE3_SUBNET=10.231.19 STAGE3_ROUTES=$work/routes
+export STAGE3_SUBNET=10.231.19 STAGE3_ROUTES=$work/routes STAGE3_USER=$(id -u):$(id -g)
 # Some journeys wait for these times, and every test registers its own users.
 export TIME_TO_PAY=30s CHECK_PAYMENTS_AFTER=10s REGISTRATIONS_PER_ADDRESS=100000
 export BASE_URL=http://127.0.0.1:$STAGE3_PORT PROVIDER_URL=http://127.0.0.1:$STAGE3_PROVIDER_PORT

@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker, and payments can run as a service of its own.
+Status: stage 1 stays at the tag `stage-1-monolith` and stage 2 at `stage-2-modular`. Stage 3 is being built on `main`: its events travel through a broker, and payments can move into a service of its own and back.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -160,7 +160,7 @@ Each module that publishes has an `outbox`, and each that listens an `inbox`, se
 
 Known limits of stage 2, next to those of stage 1:
 
-- After a payment has failed or was captured, nobody asks the provider about it again. If the provider then takes or returns the money by itself and all six reports get lost, the shop does not notice, and neither does `market audit`. Stage 1 has the same limit.
+- After a payment has failed or was captured, nobody asks the provider about it again. If the provider then takes or returns the money by itself and all six reports get lost, the shop does not notice, and neither does `market audit`. Stage 1 has the same limit. In stage 3 an outage of payments of more than 31 seconds is enough for it.
 - Sent events and the notes in the inboxes are never deleted.
 - Both stages cannot serve at the same time. The switch needs a restart.
 - After a crash, the events that were on their way wait for up to 30 seconds.
@@ -194,6 +194,7 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `internal/app/payments_place.go` | Picks the module or the service for each call, by the owner that the database names |
 | `internal/database/payments` | The migrations of the service |
 | `internal/serve` | Starts and stops a program. The core and the service share it |
+| `internal/cutover` | Moves payments between the two databases |
 | `internal/contracttest` | Compares answers with a contract, for the tests of both |
 | `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
 | `tests/stage3` | What only a running stage 3 can show |
@@ -320,21 +321,29 @@ Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentR
 
 ## 7. Strangler cut-over
 
-1. Deploy the service next to the core. It gets events only.
-2. Backfill its database from the module's schema, then compare row counts and checksums.
-3. Freeze ownership: the core module stops writing and the relay queue drains. New payment starts wait in the core for at most 5 seconds.
-4. Traefik moves the routes: 10%, 50%, 100%. Payments moves in one step, because two writers would break its unique index across databases.
-5. Watch errors and saga age for 10 minutes. Rollback is the route change in reverse plus a replay of events since the cut-over.
-6. Delete the old module code in a later commit.
+Payments moves with `make cutover` and comes back with `make rollback`, while the shop goes on:
+
+1. The service runs next to the core and waits. The command asks it first, and stops when it does not answer.
+2. The rows of payments are copied while the core still works with them.
+3. The core stops writing payments. New payments wait for up to 5 seconds.
+4. The rest is copied. Counts and checksums of both databases have to be equal, or the core goes on as before.
+5. The service becomes the owner, and the gateway sends it the routes.
+6. The way back is the same with the places swapped. It keeps all payments that the service has taken, and it needs no running service.
+
+A command that dies leaves a state from which the next one goes on, in either direction, see [ADR 0021](adr/0021-cutover.md). Payments moves in one step, because two writers would break its unique index across databases. Recommendations only reads, so its traffic will move in parts.
+
+The code of payments stays in the core until nobody wants to go back any more. A later commit deletes it.
 
 ## 8. Failure rules
 
 | Broken part | Expected behaviour |
 |---|---|
 | Recommendations | Course pages load. The block is hidden after a 300 ms timeout |
-| Payments | Browsing and carts work. Starting a payment answers 503 with `Retry-After` |
+| Payments is stopped | Browsing, carts and orders work. Starting a payment answers 503 `payments_unavailable` with `Retry-After`. Payments that had started finish after the restart |
+| Payments hangs | The same, but starting a payment takes 8 seconds and answers 202. Nobody knows whether it started, so the order shows it as processing until payments answers again |
+| A cut-over died | Payments answers 503 until somebody runs the command again. The rest works |
 | NATS | Requests still commit. Outboxes grow and drain later |
-| Core | Payments still accepts provider webhooks |
+| Core | Payments still accepts provider webhooks. The core hears of them after its restart |
 | One database | Only the owner's routes answer 503 |
 
 ## 9. Security
@@ -390,6 +399,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - Logs are JSON with `trace_id`, `order_id` and `module`. No emails, tokens or webhook bodies.
 - Metrics: request duration by route, outbox age, consumer lag, dead letters, orders stuck in one state for over 5 minutes.
 - `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
+- `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
 - `market events`: lists the dead letters. `market events replay` sends them again.
 - `docs/RUNBOOK.md`, with stage 3, will cover: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
 
@@ -405,9 +415,11 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
-| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, each with an audit |
+| Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, and with moves that die, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
 | Does payments work as a service? | The same tests run a second time with payments in its own process, database and broker connection. Others lose the question or the answer of a call, and the service runs alone in a test without any core |
+| Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
+| Does an outage stay where it is? | Containers are stopped and paused in a running stage 3 while a learner browses, orders and pays |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |

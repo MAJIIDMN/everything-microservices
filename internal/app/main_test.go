@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,31 +34,11 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) int {
-	ctx := context.Background()
-	create := func(number int, migrate func(context.Context, string) error) (string, func(), error) {
-		url, drop, err := testdb.Create(ctx, number)
-		if err != nil || url == "" {
-			return url, drop, err
-		}
-		return url, drop, migrate(ctx, url)
-	}
-	for number := range cap(databases) {
-		core, dropCore, err := create(2*number, database.Migrate)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "test database:", err)
-			return 1
-		}
-		defer dropCore()
-		if core == "" {
-			break
-		}
-		payments, dropPayments, err := create(2*number+1, database.MigratePayments)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "test database of payments:", err)
-			return 1
-		}
-		defer dropPayments()
-		databases <- databasePair{core, payments}
+	drop, err := createDatabases()
+	defer drop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "test databases:", err)
+		return 1
 	}
 	hasDatabase = len(databases) > 0
 	code := m.Run()
@@ -66,6 +47,39 @@ func run(m *testing.M) int {
 		code = 1
 	}
 	return code
+}
+
+// createDatabases fills databases, all of them at the same time.
+func createDatabases() (drop func(), err error) {
+	var mu sync.Mutex
+	var drops []func()
+	create := func(number int, migrate func(context.Context, string) error) (string, error) {
+		url, drop, err := testdb.Create(context.Background(), number)
+		if err != nil || url == "" {
+			return "", err
+		}
+		mu.Lock()
+		drops = append(drops, drop)
+		mu.Unlock()
+		return url, migrate(context.Background(), url)
+	}
+	errs := make([]error, cap(databases))
+	var pairs sync.WaitGroup
+	for number := range errs {
+		pairs.Go(func() {
+			core, inCore := create(2*number, database.Migrate)
+			payments, inService := create(2*number+1, database.MigratePayments)
+			if errs[number] = errors.Join(inCore, inService); errs[number] == nil && core != "" {
+				databases <- databasePair{core, payments}
+			}
+		})
+	}
+	pairs.Wait()
+	return func() {
+		for _, drop := range drops {
+			drop()
+		}
+	}, errors.Join(errs...)
 }
 
 var hasDatabase bool

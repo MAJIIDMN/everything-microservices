@@ -31,6 +31,7 @@ type Config struct {
 	// The database of the service, for the commands that compare or move payments. The core that
 	// serves requests does not get it.
 	PaymentsDatabaseURL string
+	GatewayRoute        string // the file that sends payments to the service, "" without a gateway
 }
 
 // Payments holds the settings of the payments service.
@@ -124,6 +125,7 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	config.PaymentsDatabaseURL = getenv("MARKET_PAYMENTS_DATABASE_URL")
+	config.GatewayRoute = getenv("MARKET_GATEWAY_ROUTE")
 	return config, errors.Join(r.errs...)
 }
 

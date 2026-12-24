@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> `main` is on its way from stage 2 to stage 3. The events of the six modules travel through a broker, and the module payments can run as a service with a database of its own. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
+> `main` is on its way from stage 2 to stage 3. The six modules start in one process. `make cutover` moves payments out of it, into a service with its own database behind a gateway. Stage 1, the monolith, stays at the tag `stage-1-monolith`, and stage 2, the modular monolith, at `stage-2-modular`. The plan is in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -51,9 +51,13 @@ make seed          # ten courses, a learner and an instructor. Prints their pass
 This needs Docker, and `make setup` for the pages. It builds the images, makes secrets in `deploy/.env` and starts the core, the payments service, their databases, the broker and the gateway:
 
 ```bash
-make up     # http://127.0.0.1:18080, then `make seed` as above
+make up        # http://127.0.0.1:18080, then `make seed` as above
+make cutover   # payments moves into its service while the shop goes on
+make rollback  # and back into the core, with all payments that were made in the meantime
 make down
 ```
+
+A cut-over compares both databases before it opens the new one. If it is interrupted, run it again: it goes on from where it was, see [ADR 0021](docs/adr/0021-cutover.md).
 
 > [!WARNING]
 > HTTPS is not part of this local setup, so the ports are open on `127.0.0.1` only. Passwords and tokens would travel in the open anywhere else.
@@ -62,27 +66,36 @@ make down
 
 ```mermaid
 flowchart LR
-  B[Browser] -->|pages, /v1| A
-  subgraph M[one process, cmd/market]
-    A[app: routes and jobs] --> ID[identity] & CA[catalog] & OR[ordering] & PA[payments] & LE[learning] & RE[recommendations]
-    OR --> CA & PA
+  B[Browser] -->|pages, /v1| G[Traefik]
+  G --> C
+  G -->|webhook| P[payments service]
+  subgraph C[core, one process]
+    ID[identity] ~~~ CA[catalog] ~~~ LE[learning] ~~~ RE[recommendations]
+    OR[ordering] --> CA
     LE --> CA
   end
-  M --> D[(PostgreSQL)]
-  M <-->|events| N([NATS JetStream])
-  PA -->|charge, refund| F[fakepay]
-  F -->|signed webhook| PA
+  OR -->|start payment| P
+  C --> CD[(core)]
+  P --> PD[(payments)]
+  C <-->|events| N([NATS JetStream])
+  P <-->|events| N
+  P -->|charge, refund| F[fakepay]
+  F -->|signed webhook| G
 ```
+
+This is stage 3 after `make cutover`. Before it, and with `make run`, the core does the payments itself with the same code.
 
 A payment is stored before the provider is called, and its result arrives later. If the webhook is lost, the worker asks. If the course cannot be delivered, the worker sends the money back. [ADR 0013](docs/adr/0013-provider-calls.md) explains why.
 
 The pages are a static React build that only knows the contract, so the later stages keep it as it is. All tabs share one session, see [ADR 0016](docs/adr/0016-one-session-for-all-tabs.md).
 
+If payments does not answer, browsing and carts go on. A call without an answer may still have taken the money, so the order stays open until payments can tell, see [ADR 0007](docs/adr/0007-payments-leaves-first.md).
+
 The six modules talk through a few calls and through events. `make lint` refuses any other import between them, and PostgreSQL refuses a query on the tables of another module.
 
 An event is written together with the change that it tells, and a relay brings it to the broker, which gives it to the other modules. An event that a module fails on five times waits in the dead letters until `make events-replay`, see [ADR 0010](docs/adr/0010-nats-jetstream.md). No transaction spans a purchase. When a course cannot be delivered, new events send the money back, see [ADR 0009](docs/adr/0009-checkout-choreography.md). `make audit` compares what the modules know about every purchase.
 
-Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built).
+Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built), and those that are new in stage 3 [below them](docs/DESIGN.md#stage-3-as-built-so-far).
 
 ## Use the API
 
@@ -164,7 +177,7 @@ make test-faults   # 200 random runs with faults
 make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well
 make e2e           # journeys against a fresh stage 3, with payments in both places
-make test-stage3   # the gateway and the networks of a fresh stage 3
+make test-stage3   # the gateway, the networks and an outage of payments in a fresh stage 3
 make generate      # after a change in the SQL of a module
 ```
 

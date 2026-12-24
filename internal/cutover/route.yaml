@@ -1,4 +1,4 @@
-# In the folder routes this file sends the routes of payments to the service.
+# A cut-over writes this file into the folder of the gateway. It sends the routes of payments to the service.
 http:
   routers:
     payments:

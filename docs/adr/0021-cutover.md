@@ -1,0 +1,55 @@
+# 0021. Payments moves in one step, and the pair of owners says how far it is
+
+Status: accepted, 2026-12-24
+
+## Context
+
+Payments has to leave the database of the core while people buy. The guideline moves a part of the traffic first, then more. That works for a service that only reads. With payments it would mean two databases that both accept payments, and the rule "one open payment per order" is an index in one database. Two of them can take the money twice.
+
+The command that moves the rows can die at any moment: the laptop closes, the connection breaks. Nobody should have to repair anything by hand then.
+
+## Decision
+
+**All of payments moves at once.** `market cutover payments` does it, and `market cutover payments rollback` brings it back. There is no share of 10 percent.
+
+**Each database has a row that says whether it owns payments:** `here`, `moving` or `away`. The command changes one row at a time, so the pair always tells how far a move has come:
+
+| Old place | New place | Next step |
+|---|---|---|
+| here | away | Copy the rows while the old place works on. Then close it |
+| moving | away | Nobody writes. Copy the rest, compare, then open the new place |
+| moving | here | The new place works. Tell the old one that it is over |
+| away | here | Move the routes of the gateway. Done |
+
+The way back is the same table with the places swapped. A command does not remember anything. It reads the pair and goes on from there, also when the last command was going the other way.
+
+**The database keeps the old place from writing.** A trigger on each table of payments looks at the row. To close a place, the command waits for the transactions that write there. Those that come later see the new state and are refused. So it does not matter whether a process has noticed the move.
+
+**Counts and checksums are compared before the new place opens.** For each of the four tables both databases compute the number of rows and a checksum over all of them. On a difference the old place opens again, and the command fails with both numbers. The new place was never open, so nothing has to be undone.
+
+**If opening the new place fails, the old one stays closed.** The answer may have got lost although it worked. Payments then stands still until somebody runs the command again, which reads what is true. Standing still costs a sale. Two owners cost money.
+
+**Two commands exclude each other in both databases.** One lock would be too little: a command that has lost its connection to one database could still open a place in the other one.
+
+**During the move nobody gets an error who does not have to.**
+
+- A new payment waits in the core for up to 5 seconds and then starts in the new place. Nothing has started before that, so asking again is safe.
+- A webhook gets 503, and the provider sends it again. If all six reports get lost, the worker of the new place asks the provider.
+- An event for payments stays at the broker, which has one consumer for both places.
+- Unsent events move with the outbox and leave from the new place. What was sent from both places is dropped by its id.
+- `market audit` refuses to judge while payments moves, and reports two owners as the worst mistake.
+
+## Alternatives
+
+- **Logical replication of PostgreSQL.** It keeps the second copy current, but the question who may write stays the same, and it needs other settings of the server and a user with more rights.
+- **A list of the finished steps in a file.** The file could say something else than the databases.
+- **Stop the shop for a minute.** Simple and honest. But then the project would not show how to move a service under load.
+
+## Consequences
+
+- The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
+- A command that died should not wait until tomorrow. The provider reports each change six times within 31 seconds, and the worker finds what it missed only for payments that are open or being refunded. If the provider gives money back that nobody asked for while payments stands still, the shop does not hear of it. A longer outage of payments has the same limit.
+- The command holds one checksum per row in memory. That is fine for some million payments.
+- The old place keeps its rows as they were. They are overwritten when payments comes back. When the old code goes, a migration has to drop them.
+- The command needs the rights of both database owners, so only the container `operator` gets them, and it only runs when somebody starts it.
+- The tests stop the command after each of its steps, in both directions, and then go on or turn around. The random runs with faults do the same.

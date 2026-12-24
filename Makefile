@@ -1,5 +1,6 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover rollback down web e2e db-up db-down broker-up migrate run audit events events-replay run-provider run-payments seed
 
+FAULT_RUNS := 200
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
 PG_IMAGE := postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
@@ -60,7 +61,7 @@ test-upgrade: ## Stage 1 from its tag becomes this code while it serves. Needs `
 	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
 
 test-faults: ## 200 random runs with faults, and an audit after each. Needs PostgreSQL
-	MARKET_FAULT_RUNS=200 go test -race -count=1 -run TestRandomFaults ./internal/app
+	MARKET_FAULT_RUNS=$(FAULT_RUNS) go test -race -count=1 -run TestRandomFaults ./internal/app
 
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/app
@@ -80,6 +81,12 @@ deploy/.env:
 
 up: web deploy/.env ## Stage 3 in containers, on http://127.0.0.1:18080
 	docker compose --file deploy/compose.stage3.yaml up --build --detach --wait
+
+cutover: ## Moves payments into its service, while the shop goes on. `make rollback` moves it back
+	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments
+
+rollback:
+	STAGE3_USER=$$(id -u):$$(id -g) docker compose --file deploy/compose.stage3.yaml run --rm operator cutover payments rollback
 
 down: ## Stops it. The data stays, `docker compose -f deploy/compose.stage3.yaml down -v` removes it too
 	docker compose --file deploy/compose.stage3.yaml down
