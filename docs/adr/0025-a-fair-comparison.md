@@ -14,16 +14,16 @@ The question of this project is what microservices cost and what they bring. The
 
 | Container | Stages 1 and 2 | Stage 3 |
 |---|---|---|
-| gateway | none | 0.4 CPU, 256 MB |
-| market, or core | 2 CPU, 1 GB | 1 CPU, 512 MB |
-| payments | inside | 0.3 CPU, 256 MB |
+| gateway | none | 0.6 CPU, 256 MB |
+| market, or core | 2 CPU, 1 GB | 0.85 CPU, 512 MB |
+| payments | inside | 0.25 CPU, 256 MB |
 | recommendations | inside | 0.25 CPU, 256 MB |
 | broker | none | 0.3 CPU, 256 MB |
-| database, or core-db | 2 CPU, 3 GB | 1.25 CPU, 1.5 GB |
+| database, or core-db | 2 CPU, 3 GB | 1 CPU, 1.5 GB |
 | payments-db | inside | 0.3 CPU, 640 MB |
-| recommendations-db | inside | 0.2 CPU, 384 MB |
+| recommendations-db | inside | 0.45 CPU, 384 MB |
 
-The split was written down before the first measurement. A test adds up the limits of the three files.
+The split was written down before the first measurement. The dry runs of the load tools had changed it once: the first guess gave the database of recommendations 0.2 CPU, which was always full, and the gateway too little as well. Every recommendation then ran into the time limit of the gateway. That would have measured a bad guess and not an architecture. A test adds up the limits of the three files.
 
 **Outside of the budget, and the same in every stage:** the payment provider, the load generator, and the commands that end before the shop opens. The provider is another company's computer. It runs from the same image with the same delay.
 
