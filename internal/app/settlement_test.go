@@ -52,6 +52,7 @@ func TestAnUnpaidOrderIsCancelledAfter30Minutes(t *testing.T) {
 	s.work()
 	wantState(ada, order, "cancelled", "")
 	equal(t, ada.get(orderURL(order)).at("expires_at"), nil)
+	equal(t, s.count("SELECT count(*) FROM ordering.outbox WHERE type = 'OrderCancelled'"), 1)
 	pay(ada, order, "tok_ok").wantProblem(409, "order_not_payable")
 }
 
