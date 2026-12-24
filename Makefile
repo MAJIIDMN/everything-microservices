@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web e2e db-up db-down migrate run run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-upgrade fuzz web e2e db-up db-down migrate run run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -45,6 +45,9 @@ test-web:
 
 test-pg: ## All tests. Needs `make db-up`, or MARKET_TEST_DATABASE_URL
 	go test -race -count=1 ./...
+
+test-upgrade: ## Stage 1 from its tag becomes stage 2 while it serves. Needs PostgreSQL and the tag
+	MARKET_UPGRADE=1 go test -race -count=1 ./tests/upgrade
 
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/app

@@ -73,14 +73,36 @@ func TestUnpaidRefundedAndWithdrawnCoursesDoNotCount(t *testing.T) {
 	order := s.own(bob, python, bread)
 	guest := s.guest()
 	wantRecommended(guest, nextTo(python), "bought_together", "Bread")
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", bread.ID)
+	s.setStatus(bread, "withdrawn")
 	wantRecommended(guest, nextTo(python), "popular", "SQL")
-	s.exec("UPDATE courses SET status = 'published' WHERE id = $1", bread.ID)
+	s.setStatus(bread, "published")
 	askRefund(bob, order).want(202)
-	wantRecommended(guest, nextTo(python), "popular", "Bread", "SQL")
+	// Bob keeps the courses until the money is back.
+	wantRecommended(guest, nextTo(python), "bought_together", "Bread")
 	s.work()
 	s.wait(time.Second)
 	wantRecommended(guest, nextTo(python), "popular", "Bread", "SQL")
+}
+
+func TestChangesOfACourseReachTheRecommendations(t *testing.T) {
+	s := newShop(t)
+	grace, ada, guest := s.signedIn("grace", "instructor"), s.signedIn("ada", "learner"), s.guest()
+	written := draft(grace, map[string]any{"title": "Go"})
+	wantRecommended(guest, "", "popular")
+	published := grace.do("POST", ownURL(written)+"/publish", nil).want(200)
+	card := guest.get("/v1/recommendations").at("items.0")
+	equal(t, card, guest.get("/v1/courses").at("items.0"))
+
+	changed := grace.do("PUT", ownURL(written), updateBody(published, map[string]any{"title": "Go again", "price_minor": 900})).want(200)
+	bought := course{ID: written.at("id").(string)}
+	s.own(ada, bought)
+	review(ada, bought, 4, "Good").want(201)
+	card = guest.get("/v1/recommendations").at("items.0")
+	equal(t, dig(t, card, "title"), any("Go again"))
+	equal(t, card, guest.get("/v1/courses").at("items.0"))
+
+	grace.do("POST", ownURL(changed)+"/withdraw", nil).want(200)
+	wantRecommended(guest, "", "popular")
 }
 
 func TestAnInvalidTokenCountsAsAGuest(t *testing.T) {

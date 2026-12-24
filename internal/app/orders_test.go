@@ -30,7 +30,7 @@ func TestAWithdrawnCourseStaysVisibleButDoesNotCount(t *testing.T) {
 	ada := s.signedIn("ada", "learner")
 	withdrawn := s.addCourse(course{})
 	fillCart(ada, withdrawn, s.addCourse(course{Price: 100}))
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", withdrawn.ID)
+	s.setStatus(withdrawn, "withdrawn")
 	cart := ada.get("/v1/cart").want(200)
 	equal(t, cart.each("items", "available"), []any{false, true})
 	equal(t, cart.at("total.amount_minor"), 100.0)

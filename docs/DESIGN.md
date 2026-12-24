@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules exist, their schemas and the outbox are plans. Stage 3 is a plan.
+Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules and their schemas exist, the outbox is a plan. Stage 3 is a plan.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -41,7 +41,7 @@ Versions are pinned by the worker after checking the current releases.
 | ordering | carts, orders, order lines | | `OrderPlaced`, `OrderPaid`, `OrderCancelled`, `RefundRequested` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded`, `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked` |
 | payments | payments, provider events | `Start(payment)` | `PaymentCaptured`, `PaymentFailed`, `PaymentRefunded` | `RefundRequested` |
 | learning | enrolments, progress, reviews | | `EnrolmentGranted`, `EnrolmentRejected`, `EnrolmentRevoked`, `ReviewPosted` | `OrderPaid`, `PaymentRefunded` |
-| recommendations | nothing yet | | | |
+| recommendations | a copy of the public courses, and who bought what | | | `CoursePublished`, `CourseUpdated`, `ReviewPosted`, `EnrolmentGranted`, `EnrolmentRevoked` |
 
 Allowed synchronous dependencies: ordering → catalog, ordering → payments, learning → catalog. Everything else goes through events. Reviews live in learning because only enrolled learners may write one. That keeps catalog free of a cycle, see [ADR 0005](adr/0005-modules.md). [ADR 0008](adr/0008-calls-or-events.md) explains what is a call and what is an event. `make lint` checks the imports.
 
@@ -139,7 +139,7 @@ flowchart LR
 - One package per module: `api`, `public`, `domain`, `store`. Other modules may import `public` only.
 - One PostgreSQL schema and role per module. No foreign keys across schemas.
 - Events are written to the module's outbox in the same transaction. A relay in the process delivers them.
-- Migration steps from stage 1: copy tables into schemas, drop cross-module foreign keys, replace joins with calls or local copies. Each step is one SQL migration that can run while the app serves traffic.
+- Migration steps from stage 1: copy what other modules show, move the tables into schemas, drop cross-module foreign keys. Each step is one SQL file that can run while the app serves traffic, see [ADR 0018](adr/0018-schemas-and-migration.md).
 
 #### Stage 2 as built
 
@@ -151,6 +151,7 @@ flowchart LR
 | `internal/httpapi` | What all routes share: reading and checking requests, errors, who is calling |
 | `internal/database` | Connection pools and all migrations |
 | `internal/arch` | The import rule between the modules, as a test |
+| `tests/upgrade` | Moves a shop from the real stage 1 to stage 2 under traffic |
 
 `auth`, `config`, `logging`, `money`, `page`, `problem`, `worker`, `web` and `testdb` are small packages next to them. The payment provider's client moved to `modules/payments/provider`.
 
@@ -231,15 +232,15 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 | `catalog.courses` | id, slug, instructor_id, category_id, title, summary, description, level, price_minor, currency, status, rating_avg, rating_count, published_at, version | status `draft`, `published`, `withdrawn`. Full-text index on title and summary |
 | `catalog.lessons` | id, course_id, position, title, body, duration_s | (course_id, position) unique |
 | `ordering.cart_items` | user_id, course_id, added_at | primary key on both ids |
-| `ordering.orders` | id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at | (user_id, idempotency_key) unique |
+| `ordering.orders` | id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, payment_id, payment_status | (user_id, idempotency_key) unique |
 | `ordering.order_lines` | order_id, course_id, title, price_minor | title and price are copied at checkout |
 | `payments.payments` | id, order_id, amount_minor, currency, status, provider_ref, failure_code, updated_at | at most one open or captured payment per order (partial unique index) |
 | `payments.provider_events` | provider_event_id, type, payload, received_at | primary key stops duplicates |
-| `learning.enrolments` | user_id, course_id, order_id, status, granted_at | (user_id, course_id) unique |
+| `learning.enrolments` | user_id, course_id, order_id, payment_id, status, granted_at | (user_id, course_id) unique |
 | `learning.progress` | user_id, lesson_id, completed_at | primary key on both ids |
 | `learning.reviews` | id, user_id, course_id, rating, body, created_at | one per learner and course, rating 1 to 5 |
-| `recommendations.pairs` | course_a, course_b, count | |
-| `recommendations.courses` | course_id, slug, title, price_minor, status, sales | local copy, filled by events |
+| `recommendations.courses` | id and all that a list shows, status, version, sales | local copy, filled by events. Older versions are ignored |
+| `recommendations.purchases` | order_id, course_id, user_id, revoked | who bought what. Pairs are counted when somebody asks |
 | `<module>.outbox` | id, type, payload, occurred_at, trace_context, published_at | written with the state change |
 | `<module>.inbox` | event_id, consumer, processed_at | written with the handler's changes |
 
@@ -365,13 +366,15 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does a purchase work from the first page to the refund? | Ten journeys against a running stage, in a real browser or through the API, see [ADR 0017](adr/0017-end-to-end-tests.md) |
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
+| Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
+| Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |
 
 ## 14. What changes with more load
 
 Nothing here is measured yet. These are the places to look at first:
 
-- Course search and "bought together" read more rows with every sale. The next step is a table of pairs, as section 5 plans for stage 3.
+- Course search and "bought together" read more rows with every sale. The next step is a table of pairs that events fill.
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
 - Password hashes take one processor core each. Logins are the first thing that needs more machines.

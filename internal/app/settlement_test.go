@@ -205,7 +205,7 @@ func TestAnOrderThatCannotBeDeliveredEndsRefunded(t *testing.T) {
 	python := s.addCourse(course{})
 	order := buy(ada, python)
 	pay(ada, order, "tok_ok").want(202)
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", python.ID)
+	s.setStatus(python, "withdrawn")
 	s.wait(time.Second)
 	s.work()
 	s.wait(time.Second)

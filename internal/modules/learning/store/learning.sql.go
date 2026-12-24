@@ -13,7 +13,7 @@ import (
 )
 
 const completeLesson = `-- name: CompleteLesson :exec
-INSERT INTO progress (user_id, lesson_id, completed_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+INSERT INTO learning.progress (user_id, lesson_id, completed_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
 `
 
 type CompleteLessonParams struct {
@@ -28,7 +28,7 @@ func (q *Queries) CompleteLesson(ctx context.Context, arg CompleteLessonParams) 
 }
 
 const completedLessons = `-- name: CompletedLessons :many
-SELECT lesson_id FROM progress WHERE user_id = $1 AND lesson_id = ANY($2::uuid[])
+SELECT lesson_id FROM learning.progress WHERE user_id = $1 AND lesson_id = ANY($2::uuid[])
 `
 
 type CompletedLessonsParams struct {
@@ -59,7 +59,7 @@ func (q *Queries) CompletedLessons(ctx context.Context, arg CompletedLessonsPara
 }
 
 const createReview = `-- name: CreateReview :execrows
-INSERT INTO reviews (id, user_id, author_name, course_id, rating, body, created_at)
+INSERT INTO learning.reviews (id, user_id, author_name, course_id, rating, body, created_at)
 VALUES ($1, $2, $7::text, $3, $4, $5, $6)
 ON CONFLICT (user_id, course_id) DO NOTHING
 `
@@ -93,7 +93,7 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (int
 
 const library = `-- name: Library :many
 SELECT course_id, granted_at
-FROM enrolments
+FROM learning.enrolments
 WHERE user_id = $1 AND status = 'active'
   AND ($2::uuid IS NULL
        OR (granted_at, course_id) < ($3::timestamptz, $2::uuid))
@@ -149,7 +149,7 @@ func (q *Queries) LockReviews(ctx context.Context, courseID uuid.UUID) error {
 }
 
 const ownReview = `-- name: OwnReview :many
-SELECT id, rating, body, created_at, author_name FROM reviews WHERE user_id = $1 AND course_id = $2
+SELECT id, rating, body, created_at, author_name FROM learning.reviews WHERE user_id = $1 AND course_id = $2
 `
 
 type OwnReviewParams struct {
@@ -193,7 +193,7 @@ func (q *Queries) OwnReview(ctx context.Context, arg OwnReviewParams) ([]OwnRevi
 }
 
 const rating = `-- name: Rating :one
-SELECT round(avg(rating), 2)::float8 AS average, count(*)::integer AS count FROM reviews WHERE course_id = $1
+SELECT round(avg(rating), 2)::float8 AS average, count(*)::integer AS count FROM learning.reviews WHERE course_id = $1
 `
 
 type RatingRow struct {
@@ -209,7 +209,7 @@ func (q *Queries) Rating(ctx context.Context, courseID uuid.UUID) (RatingRow, er
 }
 
 const reopenLesson = `-- name: ReopenLesson :exec
-DELETE FROM progress WHERE user_id = $1 AND lesson_id = $2
+DELETE FROM learning.progress WHERE user_id = $1 AND lesson_id = $2
 `
 
 type ReopenLessonParams struct {
@@ -223,7 +223,7 @@ func (q *Queries) ReopenLesson(ctx context.Context, arg ReopenLessonParams) erro
 }
 
 const reviews = `-- name: Reviews :many
-SELECT id, rating, body, created_at, author_name FROM reviews
+SELECT id, rating, body, created_at, author_name FROM learning.reviews
 WHERE course_id = $1 AND ($2::uuid IS NULL OR id < $2)
 ORDER BY id DESC
 LIMIT $3

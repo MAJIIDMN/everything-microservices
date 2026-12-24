@@ -13,7 +13,7 @@ import (
 )
 
 const categories = `-- name: Categories :many
-SELECT slug, name FROM categories ORDER BY name
+SELECT slug, name FROM catalog.categories ORDER BY name
 `
 
 type CategoriesRow struct {
@@ -43,14 +43,14 @@ func (q *Queries) Categories(ctx context.Context) ([]CategoriesRow, error) {
 
 const coursesByNewest = `-- name: CoursesByNewest :many
 
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards
+SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, category_id FROM catalog.course_cards
 WHERE status = 'published'
   AND ($1::text IS NULL
-       OR course_cards.category_id = (SELECT categories.id FROM categories WHERE categories.slug = $1))
+       OR course_cards.category_id = (SELECT categories.id FROM catalog.categories WHERE categories.slug = $1))
   AND ($2::text IS NULL OR course_cards.level = $2)
   AND course_cards.price_minor <= $3
   AND ($4::text IS NULL OR course_cards.id IN (
-       SELECT courses.id FROM courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
+       SELECT courses.id FROM catalog.courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
   AND ($5::uuid IS NULL
        OR (published_at, id) < ($6::timestamptz, $5::uuid))
 ORDER BY published_at DESC, id DESC
@@ -101,7 +101,6 @@ func (q *Queries) CoursesByNewest(ctx context.Context, arg CoursesByNewestParams
 			&i.InstructorName,
 			&i.Status,
 			&i.PublishedAt,
-			&i.Sales,
 			&i.CategoryID,
 		); err != nil {
 			return nil, err
@@ -115,14 +114,14 @@ func (q *Queries) CoursesByNewest(ctx context.Context, arg CoursesByNewestParams
 }
 
 const coursesByPriceDown = `-- name: CoursesByPriceDown :many
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards
+SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, category_id FROM catalog.course_cards
 WHERE status = 'published'
   AND ($1::text IS NULL
-       OR course_cards.category_id = (SELECT categories.id FROM categories WHERE categories.slug = $1))
+       OR course_cards.category_id = (SELECT categories.id FROM catalog.categories WHERE categories.slug = $1))
   AND ($2::text IS NULL OR course_cards.level = $2)
   AND course_cards.price_minor <= $3
   AND ($4::text IS NULL OR course_cards.id IN (
-       SELECT courses.id FROM courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
+       SELECT courses.id FROM catalog.courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
   AND ($5::uuid IS NULL
        OR (price_minor, id) < ($6::integer, $5::uuid))
 ORDER BY price_minor DESC, id DESC
@@ -170,7 +169,6 @@ func (q *Queries) CoursesByPriceDown(ctx context.Context, arg CoursesByPriceDown
 			&i.InstructorName,
 			&i.Status,
 			&i.PublishedAt,
-			&i.Sales,
 			&i.CategoryID,
 		); err != nil {
 			return nil, err
@@ -184,14 +182,14 @@ func (q *Queries) CoursesByPriceDown(ctx context.Context, arg CoursesByPriceDown
 }
 
 const coursesByPriceUp = `-- name: CoursesByPriceUp :many
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards
+SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, category_id FROM catalog.course_cards
 WHERE status = 'published'
   AND ($1::text IS NULL
-       OR course_cards.category_id = (SELECT categories.id FROM categories WHERE categories.slug = $1))
+       OR course_cards.category_id = (SELECT categories.id FROM catalog.categories WHERE categories.slug = $1))
   AND ($2::text IS NULL OR course_cards.level = $2)
   AND course_cards.price_minor <= $3
   AND ($4::text IS NULL OR course_cards.id IN (
-       SELECT courses.id FROM courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
+       SELECT courses.id FROM catalog.courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
   AND ($5::uuid IS NULL
        OR (price_minor, id) > ($6::integer, $5::uuid))
 ORDER BY price_minor, id
@@ -239,7 +237,6 @@ func (q *Queries) CoursesByPriceUp(ctx context.Context, arg CoursesByPriceUpPara
 			&i.InstructorName,
 			&i.Status,
 			&i.PublishedAt,
-			&i.Sales,
 			&i.CategoryID,
 		); err != nil {
 			return nil, err
@@ -253,14 +250,14 @@ func (q *Queries) CoursesByPriceUp(ctx context.Context, arg CoursesByPriceUpPara
 }
 
 const coursesByRating = `-- name: CoursesByRating :many
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards
+SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, category_id FROM catalog.course_cards
 WHERE status = 'published'
   AND ($1::text IS NULL
-       OR course_cards.category_id = (SELECT categories.id FROM categories WHERE categories.slug = $1))
+       OR course_cards.category_id = (SELECT categories.id FROM catalog.categories WHERE categories.slug = $1))
   AND ($2::text IS NULL OR course_cards.level = $2)
   AND course_cards.price_minor <= $3
   AND ($4::text IS NULL OR course_cards.id IN (
-       SELECT courses.id FROM courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
+       SELECT courses.id FROM catalog.courses WHERE courses.search @@ websearch_to_tsquery('english', $4)))
   AND ($5::uuid IS NULL
        OR (COALESCE(rating_avg, 0), id) < ($6::numeric, $5::uuid))
 ORDER BY COALESCE(rating_avg, 0) DESC, id DESC
@@ -308,7 +305,6 @@ func (q *Queries) CoursesByRating(ctx context.Context, arg CoursesByRatingParams
 			&i.InstructorName,
 			&i.Status,
 			&i.PublishedAt,
-			&i.Sales,
 			&i.CategoryID,
 		); err != nil {
 			return nil, err
@@ -322,13 +318,13 @@ func (q *Queries) CoursesByRating(ctx context.Context, arg CoursesByRatingParams
 }
 
 const coursesByRelevance = `-- name: CoursesByRelevance :many
-SELECT course_cards.id, course_cards.slug, course_cards.title, course_cards.summary, course_cards.category, course_cards.level, course_cards.price_minor, course_cards.currency, course_cards.rating_avg, course_cards.rating_count, course_cards.instructor_name, course_cards.status, course_cards.published_at, course_cards.sales, course_cards.category_id, ts_rank(courses.search, query)::float8 AS rank
-FROM courses
-JOIN course_cards ON course_cards.id = courses.id
+SELECT cards.id, cards.slug, cards.title, cards.summary, cards.category, cards.level, cards.price_minor, cards.currency, cards.rating_avg, cards.rating_count, cards.instructor_name, cards.status, cards.published_at, cards.category_id, ts_rank(courses.search, query)::float8 AS rank
+FROM catalog.courses
+JOIN catalog.course_cards AS cards ON cards.id = courses.id
 CROSS JOIN websearch_to_tsquery('english', $1) AS query
 WHERE courses.search @@ query
   AND courses.status = 'published'
-  AND ($2::text IS NULL OR course_cards.category = $2)
+  AND ($2::text IS NULL OR cards.category = $2)
   AND ($3::text IS NULL OR courses.level = $3)
   AND courses.price_minor <= $4
   AND ($5::uuid IS NULL
@@ -383,7 +379,6 @@ func (q *Queries) CoursesByRelevance(ctx context.Context, arg CoursesByRelevance
 			&i.CourseCard.InstructorName,
 			&i.CourseCard.Status,
 			&i.CourseCard.PublishedAt,
-			&i.CourseCard.Sales,
 			&i.CourseCard.CategoryID,
 			&i.Rank,
 		); err != nil {
@@ -398,7 +393,7 @@ func (q *Queries) CoursesByRelevance(ctx context.Context, arg CoursesByRelevance
 }
 
 const lessonOutlines = `-- name: LessonOutlines :many
-SELECT id, position, title, duration_s FROM lessons WHERE course_id = $1 ORDER BY position
+SELECT id, position, title, duration_s FROM catalog.lessons WHERE course_id = $1 ORDER BY position
 `
 
 type LessonOutlinesRow struct {
@@ -434,10 +429,10 @@ func (q *Queries) LessonOutlines(ctx context.Context, courseID uuid.UUID) ([]Les
 }
 
 const publishedCourse = `-- name: PublishedCourse :one
-SELECT course_cards.id, course_cards.slug, course_cards.title, course_cards.summary, course_cards.category, course_cards.level, course_cards.price_minor, course_cards.currency, course_cards.rating_avg, course_cards.rating_count, course_cards.instructor_name, course_cards.status, course_cards.published_at, course_cards.sales, course_cards.category_id, courses.description
-FROM course_cards
-JOIN courses ON courses.id = course_cards.id
-WHERE course_cards.slug = $1 AND course_cards.status = 'published'
+SELECT cards.id, cards.slug, cards.title, cards.summary, cards.category, cards.level, cards.price_minor, cards.currency, cards.rating_avg, cards.rating_count, cards.instructor_name, cards.status, cards.published_at, cards.category_id, courses.description
+FROM catalog.course_cards AS cards
+JOIN catalog.courses ON courses.id = cards.id
+WHERE cards.slug = $1 AND cards.status = 'published'
 `
 
 type PublishedCourseRow struct {
@@ -462,7 +457,6 @@ func (q *Queries) PublishedCourse(ctx context.Context, slug string) (PublishedCo
 		&i.CourseCard.InstructorName,
 		&i.CourseCard.Status,
 		&i.CourseCard.PublishedAt,
-		&i.CourseCard.Sales,
 		&i.CourseCard.CategoryID,
 		&i.Description,
 	)

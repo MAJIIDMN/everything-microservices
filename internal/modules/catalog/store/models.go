@@ -24,7 +24,6 @@ type CourseCard struct {
 	InstructorName string
 	Status         string
 	PublishedAt    *time.Time
-	Sales          int32
 	CategoryID     int32
 }
 

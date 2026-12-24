@@ -15,13 +15,19 @@ import (
 )
 
 // Open prepares a pool. It connects on first use, so the application starts without a database.
-func Open(url string, size int32) (*pgxpool.Pool, error) {
+//
+// Every connection takes the role of the module, which may use the tables of that module only.
+// Without a module it keeps the user of the URL and sees everything, for tests and reports.
+func Open(url, module string, size int32) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
 	}
 	config.MaxConns = size
 	config.ConnConfig.ConnectTimeout = 5 * time.Second
+	if module != "" {
+		config.ConnConfig.RuntimeParams["role"] = "market_" + module
+	}
 	// Plan each query for its actual values. A plan for any value could not use the indexes of the
 	// course list, because its filters are optional.
 	config.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"

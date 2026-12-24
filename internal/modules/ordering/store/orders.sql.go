@@ -13,7 +13,7 @@ import (
 )
 
 const addToCart = `-- name: AddToCart :exec
-INSERT INTO cart_items (user_id, course_id, added_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+INSERT INTO ordering.cart_items (user_id, course_id, added_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
 `
 
 type AddToCartParams struct {
@@ -28,7 +28,7 @@ func (q *Queries) AddToCart(ctx context.Context, arg AddToCartParams) error {
 }
 
 const askRefund = `-- name: AskRefund :exec
-UPDATE orders SET status = 'refund_pending', refund_reason = $1::text WHERE id = $2
+UPDATE ordering.orders SET status = 'refund_pending', refund_reason = $1::text WHERE id = $2
 `
 
 type AskRefundParams struct {
@@ -43,7 +43,7 @@ func (q *Queries) AskRefund(ctx context.Context, arg AskRefundParams) error {
 
 const cartItems = `-- name: CartItems :many
 
-SELECT course_id FROM cart_items WHERE user_id = $1 ORDER BY added_at, course_id
+SELECT course_id FROM ordering.cart_items WHERE user_id = $1 ORDER BY added_at, course_id
 `
 
 // Carts.
@@ -68,7 +68,7 @@ func (q *Queries) CartItems(ctx context.Context, userID uuid.UUID) ([]uuid.UUID,
 }
 
 const completeOrder = `-- name: CompleteOrder :exec
-UPDATE orders SET status = 'completed', completed_at = $1::timestamptz WHERE id = $2
+UPDATE ordering.orders SET status = 'completed', completed_at = $1::timestamptz WHERE id = $2
 `
 
 type CompleteOrderParams struct {
@@ -82,7 +82,7 @@ func (q *Queries) CompleteOrder(ctx context.Context, arg CompleteOrderParams) er
 }
 
 const createOrder = `-- name: CreateOrder :exec
-INSERT INTO orders (id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at)
+INSERT INTO ordering.orders (id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at)
 VALUES ($1, $2, 'pending_payment', $3, $4, $5, $6, $7, $8)
 `
 
@@ -112,7 +112,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) error 
 }
 
 const createOrderLines = `-- name: CreateOrderLines :exec
-INSERT INTO order_lines (order_id, course_id, title, price_minor)
+INSERT INTO ordering.order_lines (order_id, course_id, title, price_minor)
 SELECT $1, unnest($2::uuid[]), unnest($3::text[]),
        unnest($4::integer[])
 `
@@ -136,13 +136,13 @@ func (q *Queries) CreateOrderLines(ctx context.Context, arg CreateOrderLinesPara
 
 const expireOrders = `-- name: ExpireOrders :many
 WITH expired AS MATERIALIZED (
-    SELECT o.id FROM orders AS o
+    SELECT o.id FROM ordering.orders AS o
     WHERE o.status = 'pending_payment' AND o.expires_at <= $1
     ORDER BY o.expires_at
     LIMIT 500
     FOR NO KEY UPDATE SKIP LOCKED
 )
-UPDATE orders SET status = 'cancelled' FROM expired WHERE orders.id = expired.id
+UPDATE ordering.orders SET status = 'cancelled' FROM expired WHERE orders.id = expired.id
 RETURNING orders.id
 `
 
@@ -168,7 +168,7 @@ func (q *Queries) ExpireOrders(ctx context.Context, now time.Time) ([]uuid.UUID,
 }
 
 const linesOfOrders = `-- name: LinesOfOrders :many
-SELECT order_id, course_id, title, price_minor FROM order_lines WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, course_id
+SELECT order_id, course_id, title, price_minor FROM ordering.order_lines WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, course_id
 `
 
 func (q *Queries) LinesOfOrders(ctx context.Context, orderIds []uuid.UUID) ([]OrderLine, error) {
@@ -209,7 +209,7 @@ func (q *Queries) LockLearner(ctx context.Context, userID uuid.UUID) error {
 }
 
 const lockOrder = `-- name: LockOrder :one
-SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM orders WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM ordering.orders WHERE id = $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -235,7 +235,7 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (Order, error) {
 }
 
 const lockOwnOrder = `-- name: LockOwnOrder :one
-SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM orders WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM ordering.orders WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
 `
 
 type LockOwnOrderParams struct {
@@ -266,7 +266,7 @@ func (q *Queries) LockOwnOrder(ctx context.Context, arg LockOwnOrderParams) (Ord
 }
 
 const markPaid = `-- name: MarkPaid :exec
-UPDATE orders
+UPDATE ordering.orders
 SET status = 'paid', payment_id = $1::uuid, payment_status = 'captured', payment_failure_code = NULL
 WHERE id = $2
 `
@@ -282,7 +282,7 @@ func (q *Queries) MarkPaid(ctx context.Context, arg MarkPaidParams) error {
 }
 
 const orderByKey = `-- name: OrderByKey :one
-SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM orders WHERE user_id = $1 AND idempotency_key = $2
+SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM ordering.orders WHERE user_id = $1 AND idempotency_key = $2
 `
 
 type OrderByKeyParams struct {
@@ -313,7 +313,7 @@ func (q *Queries) OrderByKey(ctx context.Context, arg OrderByKeyParams) (Order, 
 }
 
 const ownOrder = `-- name: OwnOrder :one
-SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM orders WHERE id = $1 AND user_id = $2
+SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM ordering.orders WHERE id = $1 AND user_id = $2
 `
 
 type OwnOrderParams struct {
@@ -344,7 +344,7 @@ func (q *Queries) OwnOrder(ctx context.Context, arg OwnOrderParams) (Order, erro
 }
 
 const ownOrders = `-- name: OwnOrders :many
-SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM orders
+SELECT id, user_id, status, total_minor, currency, idempotency_key, request_hash, created_at, expires_at, completed_at, refund_reason, payment_id, payment_status, payment_failure_code FROM ordering.orders
 WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)
 ORDER BY id DESC
 LIMIT $3
@@ -393,8 +393,8 @@ func (q *Queries) OwnOrders(ctx context.Context, arg OwnOrdersParams) ([]Order, 
 
 const ownsAny = `-- name: OwnsAny :one
 SELECT EXISTS (
-    SELECT FROM orders
-    JOIN order_lines ON order_lines.order_id = orders.id
+    SELECT FROM ordering.orders
+    JOIN ordering.order_lines ON order_lines.order_id = orders.id
     WHERE orders.user_id = $1 AND order_lines.course_id = ANY($2::uuid[])
       AND (orders.status IN ('paid', 'completed')
            OR orders.status = 'refund_pending' AND orders.completed_at IS NOT NULL)
@@ -416,7 +416,7 @@ func (q *Queries) OwnsAny(ctx context.Context, arg OwnsAnyParams) (bool, error) 
 }
 
 const removeFromCart = `-- name: RemoveFromCart :exec
-DELETE FROM cart_items WHERE user_id = $1 AND course_id = ANY($2::uuid[])
+DELETE FROM ordering.cart_items WHERE user_id = $1 AND course_id = ANY($2::uuid[])
 `
 
 type RemoveFromCartParams struct {
@@ -430,7 +430,7 @@ func (q *Queries) RemoveFromCart(ctx context.Context, arg RemoveFromCartParams) 
 }
 
 const setAttempt = `-- name: SetAttempt :exec
-UPDATE orders
+UPDATE ordering.orders
 SET payment_status = $1::text, payment_failure_code = COALESCE($2, payment_failure_code)
 WHERE id = $3 AND payment_id = $4::uuid
 `
@@ -454,7 +454,7 @@ func (q *Queries) SetAttempt(ctx context.Context, arg SetAttemptParams) error {
 }
 
 const setOrderStatus = `-- name: SetOrderStatus :exec
-UPDATE orders SET status = $2 WHERE id = $1
+UPDATE ordering.orders SET status = $2 WHERE id = $1
 `
 
 type SetOrderStatusParams struct {
@@ -468,7 +468,7 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 }
 
 const startAttempt = `-- name: StartAttempt :exec
-UPDATE orders SET payment_id = $1::uuid, payment_status = 'processing', payment_failure_code = NULL
+UPDATE ordering.orders SET payment_id = $1::uuid, payment_status = 'processing', payment_failure_code = NULL
 WHERE id = $2
 `
 

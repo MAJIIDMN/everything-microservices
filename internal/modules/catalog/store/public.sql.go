@@ -13,9 +13,9 @@ import (
 
 const addSales = `-- name: AddSales :exec
 WITH locked AS MATERIALIZED (
-    SELECT c.id FROM courses AS c WHERE c.id = ANY($2::uuid[]) ORDER BY c.id FOR NO KEY UPDATE
+    SELECT c.id FROM catalog.courses AS c WHERE c.id = ANY($2::uuid[]) ORDER BY c.id FOR NO KEY UPDATE
 )
-UPDATE courses SET sales = courses.sales + $1 FROM locked WHERE courses.id = locked.id
+UPDATE catalog.courses SET sales = courses.sales + $1 FROM locked WHERE courses.id = locked.id
 `
 
 type AddSalesParams struct {
@@ -30,7 +30,7 @@ func (q *Queries) AddSales(ctx context.Context, arg AddSalesParams) error {
 }
 
 const courseExists = `-- name: CourseExists :one
-SELECT EXISTS (SELECT FROM courses WHERE id = $1)
+SELECT EXISTS (SELECT FROM catalog.courses WHERE id = $1)
 `
 
 func (q *Queries) CourseExists(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -42,7 +42,7 @@ func (q *Queries) CourseExists(ctx context.Context, id uuid.UUID) (bool, error) 
 
 const coursesByID = `-- name: CoursesByID :many
 
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards WHERE id = ANY($1::uuid[])
+SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, category_id FROM catalog.course_cards WHERE id = ANY($1::uuid[])
 `
 
 // What the other modules ask for, and what their events change.
@@ -69,7 +69,6 @@ func (q *Queries) CoursesByID(ctx context.Context, ids []uuid.UUID) ([]CourseCar
 			&i.InstructorName,
 			&i.Status,
 			&i.PublishedAt,
-			&i.Sales,
 			&i.CategoryID,
 		); err != nil {
 			return nil, err
@@ -83,7 +82,7 @@ func (q *Queries) CoursesByID(ctx context.Context, ids []uuid.UUID) ([]CourseCar
 }
 
 const lessonIDs = `-- name: LessonIDs :many
-SELECT id, course_id FROM lessons WHERE course_id = ANY($1::uuid[])
+SELECT id, course_id FROM catalog.lessons WHERE course_id = ANY($1::uuid[])
 `
 
 type LessonIDsRow struct {
@@ -112,7 +111,7 @@ func (q *Queries) LessonIDs(ctx context.Context, courseIds []uuid.UUID) ([]Lesso
 }
 
 const setRating = `-- name: SetRating :execrows
-UPDATE courses SET rating_avg = $1::numeric, rating_count = $2
+UPDATE catalog.courses SET rating_avg = $1::numeric, rating_count = $2
 WHERE id = $3 AND rating_count < $2
 `
 

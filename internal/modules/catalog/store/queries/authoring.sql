@@ -1,12 +1,12 @@
 -- name: CategoryID :one
-SELECT id FROM categories WHERE slug = $1;
+SELECT id FROM catalog.categories WHERE slug = $1;
 
 -- name: OwnCourses :many
 SELECT courses.id, courses.slug, courses.status, courses.version, courses.title, courses.summary,
        courses.description, categories.slug AS category, courses.level, courses.price_minor,
        courses.currency, courses.sales, courses.updated_at
-FROM courses
-JOIN categories ON categories.id = courses.category_id
+FROM catalog.courses
+JOIN catalog.categories ON categories.id = courses.category_id
 WHERE courses.instructor_id = $1
   AND (sqlc.narg(before)::uuid IS NULL OR courses.id < sqlc.narg(before))
 ORDER BY courses.id DESC
@@ -16,44 +16,44 @@ LIMIT sqlc.arg(row_limit);
 SELECT courses.id, courses.slug, courses.status, courses.version, courses.title, courses.summary,
        courses.description, categories.slug AS category, courses.level, courses.price_minor,
        courses.currency, courses.sales, courses.updated_at
-FROM courses
-JOIN categories ON categories.id = courses.category_id
+FROM catalog.courses
+JOIN catalog.categories ON categories.id = courses.category_id
 WHERE courses.id = $1 AND courses.instructor_id = $2;
 
 -- name: LockOwnCourse :one
 -- Two editors of one course take turns. NO KEY UPDATE does not block readers or new orders.
-SELECT id FROM courses WHERE id = $1 AND instructor_id = $2 FOR NO KEY UPDATE;
+SELECT id FROM catalog.courses WHERE id = $1 AND instructor_id = $2 FOR NO KEY UPDATE;
 
 -- name: LessonsOfCourses :many
-SELECT * FROM lessons WHERE course_id = ANY(sqlc.arg(course_ids)::uuid[]) ORDER BY course_id, position;
+SELECT * FROM catalog.lessons WHERE course_id = ANY(sqlc.arg(course_ids)::uuid[]) ORDER BY course_id, position;
 
 -- name: CreateCourse :exec
-INSERT INTO courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level,
+INSERT INTO catalog.courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level,
                      price_minor, currency, status, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12);
 
 -- name: UpdateCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET category_id = $2, title = $3, summary = $4, description = $5, level = $6, price_minor = $7,
     updated_at = $8, version = version + 1
 WHERE id = $1;
 
 -- name: PublishCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET status = 'published', published_at = sqlc.arg(now)::timestamptz, updated_at = sqlc.arg(now), version = version + 1
 WHERE id = sqlc.arg(id);
 
 -- name: WithdrawCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET status = 'withdrawn', updated_at = sqlc.arg(now), version = version + 1
 WHERE id = sqlc.arg(id);
 
 -- name: DeleteOtherLessons :exec
-DELETE FROM lessons WHERE course_id = $1 AND id <> ALL(sqlc.arg(kept)::uuid[]);
+DELETE FROM catalog.lessons WHERE course_id = $1 AND id <> ALL(sqlc.arg(kept)::uuid[]);
 
 -- name: SaveLessons :exec
 -- A lesson that exists keeps its row, and with it the progress of the learners.
-INSERT INTO lessons (id, course_id, position, title, body, duration_s)
+INSERT INTO catalog.lessons (id, course_id, position, title, body, duration_s)
 SELECT unnest(sqlc.arg(ids)::uuid[]), sqlc.arg(course_id), unnest(sqlc.arg(positions)::integer[]),
        unnest(sqlc.arg(titles)::text[]), unnest(sqlc.arg(bodies)::text[]), unnest(sqlc.arg(durations)::integer[])
 ON CONFLICT (id) DO UPDATE

@@ -13,7 +13,7 @@ import (
 )
 
 const enrol = `-- name: Enrol :exec
-INSERT INTO enrolments (user_id, course_id, order_id, payment_id, status, granted_at)
+INSERT INTO learning.enrolments (user_id, course_id, order_id, payment_id, status, granted_at)
 SELECT $1, unnest($2::uuid[]), $3, $4, 'active', $5
 ON CONFLICT (user_id, course_id) DO UPDATE
 SET order_id = excluded.order_id, payment_id = excluded.payment_id, status = 'active', granted_at = excluded.granted_at
@@ -51,7 +51,7 @@ func (q *Queries) LockLearner(ctx context.Context, userID uuid.UUID) error {
 
 const ownsAny = `-- name: OwnsAny :one
 SELECT EXISTS (
-    SELECT FROM enrolments
+    SELECT FROM learning.enrolments
     WHERE user_id = $1 AND status = 'active' AND course_id = ANY($2::uuid[])
 )
 `
@@ -69,7 +69,7 @@ func (q *Queries) OwnsAny(ctx context.Context, arg OwnsAnyParams) (bool, error) 
 }
 
 const revokeEnrolments = `-- name: RevokeEnrolments :many
-UPDATE enrolments SET status = 'revoked' WHERE payment_id = $1::uuid AND status = 'active'
+UPDATE learning.enrolments SET status = 'revoked' WHERE payment_id = $1::uuid AND status = 'active'
 RETURNING user_id, order_id, course_id
 `
 

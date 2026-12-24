@@ -70,7 +70,7 @@ func New(options Options) (*App, error) {
 	bus := messaging.NewBus(options.Now)
 	modules := map[string]*messaging.Module{}
 	for _, name := range []string{"identity", "catalog", "ordering", "payments", "learning", "recommendations"} {
-		pool, err := database.Open(options.DatabaseURL, options.PoolSize)
+		pool, err := database.Open(options.DatabaseURL, name, options.PoolSize)
 		if err != nil {
 			a.Close()
 			return nil, err

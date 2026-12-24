@@ -96,7 +96,7 @@ func TestOwnersKeepAWithdrawnCourse(t *testing.T) {
 	ada := s.signedIn("ada", "learner")
 	python := s.addCourse(course{})
 	s.own(ada, python)
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", python.ID)
+	s.setStatus(python, "withdrawn")
 	ada.get(inLibrary(python)).want(200)
 	review(ada, python, 5, "Good").want(201)
 }

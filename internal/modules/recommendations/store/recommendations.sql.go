@@ -7,23 +7,72 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
+const addPurchases = `-- name: AddPurchases :many
+INSERT INTO recommendations.purchases (order_id, user_id, course_id, revoked)
+SELECT $1, $2, unnest($3::uuid[]), false
+ON CONFLICT DO NOTHING
+RETURNING course_id
+`
+
+type AddPurchasesParams struct {
+	OrderID   uuid.UUID
+	UserID    uuid.UUID
+	CourseIds []uuid.UUID
+}
+
+// Returns the courses that are new. A purchase that was revoked before its grant arrived stays so.
+func (q *Queries) AddPurchases(ctx context.Context, arg AddPurchasesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, addPurchases, arg.OrderID, arg.UserID, arg.CourseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var course_id uuid.UUID
+		if err := rows.Scan(&course_id); err != nil {
+			return nil, err
+		}
+		items = append(items, course_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const addSales = `-- name: AddSales :exec
+UPDATE recommendations.courses SET sales = sales + $1 WHERE id = ANY($2::uuid[])
+`
+
+type AddSalesParams struct {
+	Change    int32
+	CourseIds []uuid.UUID
+}
+
+func (q *Queries) AddSales(ctx context.Context, arg AddSalesParams) error {
+	_, err := q.db.Exec(ctx, addSales, arg.Change, arg.CourseIds)
+	return err
+}
+
 const boughtTogether = `-- name: BoughtTogether :many
-SELECT course_cards.id, course_cards.slug, course_cards.title, course_cards.summary, course_cards.category, course_cards.level, course_cards.price_minor, course_cards.currency, course_cards.rating_avg, course_cards.rating_count, course_cards.instructor_name, course_cards.status, course_cards.published_at, course_cards.sales, course_cards.category_id
-FROM course_cards
+SELECT courses.id, courses.slug, courses.title, courses.summary, courses.category, courses.level, courses.price_minor, courses.currency, courses.status, courses.instructor_name, courses.published_at, courses.version, courses.rating_avg, courses.rating_count, courses.sales
+FROM recommendations.courses
 JOIN (
     SELECT other.course_id, count(*) AS times
-    FROM order_lines AS here
-    JOIN orders ON orders.id = here.order_id AND orders.status = 'completed'
-    JOIN order_lines AS other ON other.order_id = here.order_id
+    FROM recommendations.purchases AS here
+    JOIN recommendations.purchases AS other ON other.order_id = here.order_id
     WHERE here.course_id = ANY($1::uuid[]) AND other.course_id <> ALL($2::uuid[])
+      AND NOT here.revoked AND NOT other.revoked
     GROUP BY other.course_id
-) AS pairs ON pairs.course_id = course_cards.id
-WHERE course_cards.status = 'published'
-ORDER BY pairs.times DESC, course_cards.id
+) AS pairs ON pairs.course_id = courses.id
+WHERE courses.status = 'published'
+ORDER BY pairs.times DESC, courses.id
 LIMIT $3
 `
 
@@ -33,16 +82,16 @@ type BoughtTogetherParams struct {
 	RowLimit  int32
 }
 
-// What completed orders hold next to these courses, the most frequent first.
-func (q *Queries) BoughtTogether(ctx context.Context, arg BoughtTogetherParams) ([]CourseCard, error) {
+// What orders hold next to these courses, the most frequent first.
+func (q *Queries) BoughtTogether(ctx context.Context, arg BoughtTogetherParams) ([]CourseCopy, error) {
 	rows, err := q.db.Query(ctx, boughtTogether, arg.CourseIds, arg.Hidden, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CourseCard{}
+	items := []CourseCopy{}
 	for rows.Next() {
-		var i CourseCard
+		var i CourseCopy
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
@@ -52,13 +101,13 @@ func (q *Queries) BoughtTogether(ctx context.Context, arg BoughtTogetherParams) 
 			&i.Level,
 			&i.PriceMinor,
 			&i.Currency,
+			&i.Status,
+			&i.InstructorName,
+			&i.PublishedAt,
+			&i.Version,
 			&i.RatingAvg,
 			&i.RatingCount,
-			&i.InstructorName,
-			&i.Status,
-			&i.PublishedAt,
 			&i.Sales,
-			&i.CategoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -70,8 +119,51 @@ func (q *Queries) BoughtTogether(ctx context.Context, arg BoughtTogetherParams) 
 	return items, nil
 }
 
+const lockCourses = `-- name: LockCourses :many
+SELECT id FROM recommendations.courses WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE
+`
+
+// In the order of the ids, so that two transactions cannot wait for each other.
+func (q *Queries) LockCourses(ctx context.Context, courseIds []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockCourses, courseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const noteRevoked = `-- name: NoteRevoked :exec
+INSERT INTO recommendations.purchases (order_id, user_id, course_id, revoked)
+SELECT $1, $2, unnest($3::uuid[]), true
+ON CONFLICT DO NOTHING
+`
+
+type NoteRevokedParams struct {
+	OrderID   uuid.UUID
+	UserID    uuid.UUID
+	CourseIds []uuid.UUID
+}
+
+// For a grant that is still on its way.
+func (q *Queries) NoteRevoked(ctx context.Context, arg NoteRevokedParams) error {
+	_, err := q.db.Exec(ctx, noteRevoked, arg.OrderID, arg.UserID, arg.CourseIds)
+	return err
+}
+
 const ownedCourses = `-- name: OwnedCourses :many
-SELECT course_id FROM enrolments WHERE user_id = $1 AND status = 'active'
+SELECT course_id FROM recommendations.purchases WHERE user_id = $1 AND NOT revoked
 `
 
 func (q *Queries) OwnedCourses(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
@@ -95,7 +187,7 @@ func (q *Queries) OwnedCourses(ctx context.Context, userID uuid.UUID) ([]uuid.UU
 }
 
 const popularCourses = `-- name: PopularCourses :many
-SELECT id, slug, title, summary, category, level, price_minor, currency, rating_avg, rating_count, instructor_name, status, published_at, sales, category_id FROM course_cards
+SELECT id, slug, title, summary, category, level, price_minor, currency, status, instructor_name, published_at, version, rating_avg, rating_count, sales FROM recommendations.courses
 WHERE status = 'published' AND id <> ALL($1::uuid[])
 ORDER BY sales DESC, published_at DESC, id DESC
 LIMIT $2
@@ -106,15 +198,15 @@ type PopularCoursesParams struct {
 	RowLimit int32
 }
 
-func (q *Queries) PopularCourses(ctx context.Context, arg PopularCoursesParams) ([]CourseCard, error) {
+func (q *Queries) PopularCourses(ctx context.Context, arg PopularCoursesParams) ([]CourseCopy, error) {
 	rows, err := q.db.Query(ctx, popularCourses, arg.Hidden, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CourseCard{}
+	items := []CourseCopy{}
 	for rows.Next() {
-		var i CourseCard
+		var i CourseCopy
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
@@ -124,13 +216,13 @@ func (q *Queries) PopularCourses(ctx context.Context, arg PopularCoursesParams) 
 			&i.Level,
 			&i.PriceMinor,
 			&i.Currency,
+			&i.Status,
+			&i.InstructorName,
+			&i.PublishedAt,
+			&i.Version,
 			&i.RatingAvg,
 			&i.RatingCount,
-			&i.InstructorName,
-			&i.Status,
-			&i.PublishedAt,
 			&i.Sales,
-			&i.CategoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -140,4 +232,95 @@ func (q *Queries) PopularCourses(ctx context.Context, arg PopularCoursesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokePurchases = `-- name: RevokePurchases :many
+UPDATE recommendations.purchases SET revoked = true WHERE order_id = $1 AND NOT revoked
+RETURNING course_id
+`
+
+// Returns the courses that counted until now.
+func (q *Queries) RevokePurchases(ctx context.Context, orderID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokePurchases, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var course_id uuid.UUID
+		if err := rows.Scan(&course_id); err != nil {
+			return nil, err
+		}
+		items = append(items, course_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const saveCourse = `-- name: SaveCourse :exec
+
+INSERT INTO recommendations.courses (id, slug, title, summary, category, level, price_minor, currency, status,
+                                     instructor_name, published_at, version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (id) DO UPDATE
+SET slug = excluded.slug, title = excluded.title, summary = excluded.summary, category = excluded.category,
+    level = excluded.level, price_minor = excluded.price_minor, currency = excluded.currency,
+    status = excluded.status, instructor_name = excluded.instructor_name, published_at = excluded.published_at,
+    version = excluded.version
+WHERE courses.version < excluded.version
+`
+
+type SaveCourseParams struct {
+	ID             uuid.UUID
+	Slug           string
+	Title          string
+	Summary        string
+	Category       string
+	Level          string
+	PriceMinor     int32
+	Currency       string
+	Status         string
+	InstructorName string
+	PublishedAt    time.Time
+	Version        int32
+}
+
+// What the events change.
+// News that is older than the copy changes nothing.
+func (q *Queries) SaveCourse(ctx context.Context, arg SaveCourseParams) error {
+	_, err := q.db.Exec(ctx, saveCourse,
+		arg.ID,
+		arg.Slug,
+		arg.Title,
+		arg.Summary,
+		arg.Category,
+		arg.Level,
+		arg.PriceMinor,
+		arg.Currency,
+		arg.Status,
+		arg.InstructorName,
+		arg.PublishedAt,
+		arg.Version,
+	)
+	return err
+}
+
+const setRating = `-- name: SetRating :exec
+UPDATE recommendations.courses SET rating_avg = $1::numeric, rating_count = $2
+WHERE id = $3 AND rating_count < $2
+`
+
+type SetRatingParams struct {
+	RatingAvg   float64
+	RatingCount int32
+	ID          uuid.UUID
+}
+
+// Reviews are never deleted, so a lower count is old news.
+func (q *Queries) SetRating(ctx context.Context, arg SetRatingParams) error {
+	_, err := q.db.Exec(ctx, setRating, arg.RatingAvg, arg.RatingCount, arg.ID)
+	return err
 }

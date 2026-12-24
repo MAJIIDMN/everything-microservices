@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> Stage 1, the monolith, works and stays at the tag `stage-1-monolith`. `main` is on its way to stage 2: the code is split into modules. The rest of stage 2, and stage 3, are plans in the [design](docs/DESIGN.md).
+> Stage 1, the monolith, works and stays at the tag `stage-1-monolith`. `main` is on its way to stage 2: the code is split into modules, and each has its own database schema. The rest of stage 2, and stage 3, are plans in the [design](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
@@ -65,7 +65,7 @@ A payment is stored before the provider is called, and its result arrives later.
 
 The pages are a static React build that only knows the contract, so the later stages keep it as it is. All tabs share one session, see [ADR 0016](docs/adr/0016-one-session-for-all-tabs.md).
 
-The six modules talk through a few calls and through events. `make lint` refuses any other import between them.
+The six modules talk through a few calls and through events. `make lint` refuses any other import between them, and PostgreSQL refuses a query on the tables of another module.
 
 Start reading at [the purchase as ordering sees it](internal/modules/ordering/domain/saga.go), or at [web/src/app.tsx](web/src/app.tsx) for the pages. The packages are listed in the [design](docs/DESIGN.md#stage-2-as-built).
 
@@ -143,6 +143,7 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 ```bash
 make lint test  # needs no database
 make test-pg    # all tests, needs `make db-up`
+make test-upgrade # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz       # generated requests, needs uv as well
 make e2e        # journeys against a fresh stage 1, needs `make db-up`
 make generate   # after a change in the SQL of a module

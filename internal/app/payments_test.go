@@ -79,7 +79,7 @@ func TestWhatCannotBePaid(t *testing.T) {
 	pay(s.signedIn("bob", "learner"), order, "tok_ok").wantProblem(404, "not_found")
 	pay(ada, order, "tok_unknown").wantProblem(422, "validation_failed").wantFields("payment_token", "unknown")
 	wantState(ada, order, "pending_payment", "failed")
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", python.ID)
+	s.setStatus(python, "withdrawn")
 	pay(ada, order, "tok_ok").wantProblem(409, "course_unavailable")
 	s.clock.advance(30 * time.Minute)
 	s.renew(ada)
@@ -107,7 +107,7 @@ func TestACourseWithdrawnDuringThePaymentLeadsToARefund(t *testing.T) {
 	kept, withdrawn := s.addCourse(course{}), s.addCourse(course{})
 	order := buy(ada, kept, withdrawn)
 	pay(ada, order, "tok_ok").want(202)
-	s.exec("UPDATE courses SET status = 'withdrawn' WHERE id = $1", withdrawn.ID)
+	s.setStatus(withdrawn, "withdrawn")
 	s.wait(time.Second)
 	wantState(ada, order, "refund_pending", "captured")
 	// Nothing was granted, so the other course can be bought again.

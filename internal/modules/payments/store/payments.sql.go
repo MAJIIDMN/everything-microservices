@@ -14,14 +14,14 @@ import (
 
 const claimUnsettled = `-- name: ClaimUnsettled :one
 WITH due AS MATERIALIZED (
-    SELECT p.id FROM payments AS p
+    SELECT p.id FROM payments.payments AS p
     WHERE (p.status = 'processing' OR (p.refund_requested_at IS NOT NULL AND p.status <> 'refunded'))
       AND p.next_check_at <= $2
     ORDER BY p.next_check_at
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-UPDATE payments SET next_check_at = $1 FROM due WHERE payments.id = due.id
+UPDATE payments.payments SET next_check_at = $1 FROM due WHERE payments.id = due.id
 RETURNING payments.id, payments.order_id, payments.amount_minor, payments.currency, payments.status, payments.provider_ref, payments.failure_code, payments.refund_requested_at, payments.next_check_at, payments.created_at, payments.updated_at
 `
 
@@ -52,7 +52,7 @@ func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) 
 }
 
 const createPayment = `-- name: CreatePayment :one
-INSERT INTO payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
+INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 'processing', $5, $6, $6)
 RETURNING id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at
 `
@@ -93,7 +93,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 }
 
 const eventsOfCharge = `-- name: EventsOfCharge :many
-SELECT payload FROM provider_events WHERE charge_id = $1 ORDER BY received_at
+SELECT payload FROM payments.provider_events WHERE charge_id = $1 ORDER BY received_at
 `
 
 func (q *Queries) EventsOfCharge(ctx context.Context, chargeID string) ([][]byte, error) {
@@ -117,7 +117,7 @@ func (q *Queries) EventsOfCharge(ctx context.Context, chargeID string) ([][]byte
 }
 
 const lockPayment = `-- name: LockPayment :one
-SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments.payments WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Every change of a payment takes this lock first, so changes of one payment take turns.
@@ -141,7 +141,7 @@ func (q *Queries) LockPayment(ctx context.Context, id uuid.UUID) (Payment, error
 }
 
 const paymentOfCharge = `-- name: PaymentOfCharge :one
-SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments WHERE provider_ref = $1
+SELECT id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at FROM payments.payments WHERE provider_ref = $1
 `
 
 func (q *Queries) PaymentOfCharge(ctx context.Context, providerRef *string) (Payment, error) {
@@ -164,7 +164,7 @@ func (q *Queries) PaymentOfCharge(ctx context.Context, providerRef *string) (Pay
 }
 
 const recordEvent = `-- name: RecordEvent :execrows
-INSERT INTO provider_events (provider_event_id, type, charge_id, payload, received_at)
+INSERT INTO payments.provider_events (provider_event_id, type, charge_id, payload, received_at)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT DO NOTHING
 `
@@ -193,7 +193,7 @@ func (q *Queries) RecordEvent(ctx context.Context, arg RecordEventParams) (int64
 }
 
 const requestRefund = `-- name: RequestRefund :exec
-UPDATE payments
+UPDATE payments.payments
 SET refund_requested_at = $1::timestamptz, next_check_at = $1, updated_at = $1
 WHERE id = $2
 `
@@ -210,7 +210,7 @@ func (q *Queries) RequestRefund(ctx context.Context, arg RequestRefundParams) er
 }
 
 const setCharge = `-- name: SetCharge :exec
-UPDATE payments SET provider_ref = $2 WHERE id = $1
+UPDATE payments.payments SET provider_ref = $2 WHERE id = $1
 `
 
 type SetChargeParams struct {
@@ -224,7 +224,7 @@ func (q *Queries) SetCharge(ctx context.Context, arg SetChargeParams) error {
 }
 
 const setPaymentStatus = `-- name: SetPaymentStatus :exec
-UPDATE payments
+UPDATE payments.payments
 SET status = $2, failure_code = COALESCE($3, failure_code), updated_at = $4
 WHERE id = $1
 `

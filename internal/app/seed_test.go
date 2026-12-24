@@ -60,6 +60,10 @@ func (s *shop) addCourse(c course) course {
 			$8, 'USD', $9, $10, CASE WHEN $10::numeric IS NULL THEN 0 ELSE 1 END, $11, $12)`,
 		c.ID, c.Slug, c.Instructor, cmp.Or(c.Category, "programming"), c.Title, cmp.Or(c.Summary, "A course"),
 		cmp.Or(c.Level, "beginner"), c.Price, c.Status, rating, published, s.clock.Now())
+	// In the running application an event brings the copy.
+	s.exec(`INSERT INTO recommendations.courses
+		SELECT id, slug, title, summary, category, level, price_minor, currency, status, instructor_name, published_at, 1,
+			rating_avg, rating_count, 0 FROM course_cards WHERE id = $1 AND status <> 'draft'`, c.ID)
 	for i, title := range c.Lessons {
 		id := uuid.Must(uuid.NewV7()).String()
 		c.LessonIDs = append(c.LessonIDs, id)
@@ -67,4 +71,10 @@ func (s *shop) addCourse(c course) course {
 			id, c.ID, i+1, title, fmt.Sprint("Text of ", title))
 	}
 	return c
+}
+
+func (s *shop) setStatus(c course, status string) {
+	s.t.Helper()
+	s.exec("UPDATE catalog.courses SET status = $2 WHERE id = $1", c.ID, status)
+	s.exec("UPDATE recommendations.courses SET status = $2 WHERE id = $1", c.ID, status)
 }

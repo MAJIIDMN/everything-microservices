@@ -66,7 +66,7 @@ func takeDatabase(t *testing.T) string {
 
 func openPool(t *testing.T, url string, size int32) *pgxpool.Pool {
 	t.Helper()
-	pool, err := database.Open(url, size)
+	pool, err := database.Open(testdb.AllTables(url), "", size)
 	if err != nil {
 		t.Fatal(err)
 	}

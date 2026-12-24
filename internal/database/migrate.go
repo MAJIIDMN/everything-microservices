@@ -3,9 +3,14 @@ package database
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 //go:embed migrations/*.sql
@@ -15,43 +20,84 @@ var migrations embed.FS
 const migrationLock = 7_201_224
 
 // Migrate brings the database up to date. It runs the files that schema_migrations does not
-// list, in the order of their names and in one transaction: all of them or none.
+// list, in the order of their names and each in a transaction of its own. When one fails, those
+// before it stay, and the next call goes on from there.
 func Migrate(ctx context.Context, url string) error {
+	return migrate(ctx, url, func(string) bool { return true })
+}
+
+// Expand leaves out the files that end with ".contract.sql". They remove what the stage before
+// still needs, so they run after it has stopped. All others run while it serves.
+func Expand(ctx context.Context, url string) error {
+	return migrate(ctx, url, func(file string) bool { return !strings.HasSuffix(file, ".contract.sql") })
+}
+
+func migrate(ctx context.Context, url string, wanted func(file string) bool) error {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return err
 	}
-	defer conn.Close(ctx)
+	defer conn.Close(ctx) // which also gives the lock back
 
-	files, err := migrations.ReadDir("migrations") // sorted by name
+	// Two processes that start together must not run the same file.
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY)"); err != nil {
+		return err
+	}
+	files, err := fs.Glob(migrations, "migrations/*.sql") // sorted by name
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !wanted(file) {
+			continue
+		}
+		if err := runWhenFree(ctx, conn, file); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+// runWhenFree repeats a file until it gets its locks. A change of a table waits for everybody who
+// uses it, and everybody who comes later waits behind the change. So it waits for a moment only,
+// lets the others through and tries again.
+func runWhenFree(ctx context.Context, conn *pgx.Conn, file string) error {
+	for try := 1; ; try++ {
+		err := runFile(ctx, conn, file)
+		var pg *pgconn.PgError
+		blocked := errors.As(err, &pg) && (pg.Code == "55P03" || pg.Code == "40P01") // lock_timeout, deadlock
+		if !blocked || try == 100 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+func runFile(ctx context.Context, conn *pgx.Conn, file string) error {
+	sql, err := migrations.ReadFile(file)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		// Two processes that start together must not run the same file.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
+		// Shorter than the second after which PostgreSQL looks for a deadlock. The migration
+		// gives way before a request of the application would be the one that fails.
+		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '500ms'"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)"); err != nil {
-			return err
+		tag, err := tx.Exec(ctx, "INSERT INTO public.schema_migrations VALUES ($1) ON CONFLICT DO NOTHING",
+			strings.TrimPrefix(file, "migrations/"))
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // without an error the file ran before
 		}
-		for _, file := range files {
-			tag, err := tx.Exec(ctx, "INSERT INTO schema_migrations VALUES ($1) ON CONFLICT DO NOTHING", file.Name())
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() == 0 {
-				continue // this file ran before
-			}
-			sql, err := migrations.ReadFile("migrations/" + file.Name())
-			if err != nil {
-				return err
-			}
-			// Exec of the lower level accepts several statements in one text.
-			if _, err := conn.PgConn().Exec(ctx, string(sql)).ReadAll(); err != nil {
-				return fmt.Errorf("%s: %w", file.Name(), err)
-			}
-		}
-		return nil
+		// Exec of the lower level accepts several statements in one text.
+		_, err = conn.PgConn().Exec(ctx, string(sql)).ReadAll()
+		return err
 	})
 }

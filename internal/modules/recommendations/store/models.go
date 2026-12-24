@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type CourseCard struct {
+type CourseCopy struct {
 	ID             uuid.UUID
 	Slug           string
 	Title          string
@@ -19,11 +19,11 @@ type CourseCard struct {
 	Level          string
 	PriceMinor     int32
 	Currency       string
+	Status         string
+	InstructorName string
+	PublishedAt    time.Time
+	Version        int32
 	RatingAvg      *float64
 	RatingCount    int32
-	InstructorName string
-	Status         string
-	PublishedAt    *time.Time
 	Sales          int32
-	CategoryID     int32
 }

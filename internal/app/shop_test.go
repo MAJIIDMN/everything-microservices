@@ -67,8 +67,8 @@ func newShop(t *testing.T) *shop {
 	s := &shop{t: t, url: takeDatabase(t), clock: &clock{}}
 	s.db = openPool(t, s.url, 4)
 	s.exec(`DO $$ BEGIN
-		EXECUTE (SELECT 'TRUNCATE ' || string_agg(quote_ident(tablename), ', ') FROM pg_tables
-			WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'categories'));
+		EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
+			WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories'));
 	END $$`)
 	// Both sides talk over real connections. The provider only works while the test waits.
 	webhooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

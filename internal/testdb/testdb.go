@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -14,7 +15,8 @@ import (
 const Variable = "MARKET_TEST_DATABASE_URL"
 
 // Create returns the URL of a new, empty database and a function that drops it. The URL is empty
-// when no server is configured. The process id in the name lets packages run side by side, the number is for more databases in one.
+// when no server is configured. The process id in the name lets packages run side by side, and the
+// number is for more databases in one of them.
 func Create(ctx context.Context, number int) (databaseURL string, drop func(), err error) {
 	server := os.Getenv(Variable)
 	if server == "" {
@@ -41,4 +43,13 @@ func Create(ctx context.Context, number int) (databaseURL string, drop func(), e
 	}
 	parsed.Path = "/" + name
 	return parsed.String(), drop, nil
+}
+
+// AllTables lets a test write "courses" for "catalog.courses", without naming the module.
+func AllTables(databaseURL string) string {
+	separator := "?"
+	if strings.Contains(databaseURL, "?") {
+		separator = "&"
+	}
+	return databaseURL + separator + "search_path=identity,catalog,ordering,payments,learning,recommendations,public"
 }

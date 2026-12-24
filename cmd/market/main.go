@@ -2,6 +2,7 @@
 //
 //	market          serve
 //	market migrate  bring the database up to date
+//	market migrate expand  only what can run while the stage before still serves
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,11 +46,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 {
-		if len(args) > 1 || args[0] != "migrate" {
-			return fmt.Errorf("unknown arguments %q", args)
-		}
+	switch strings.Join(args, " ") {
+	case "":
+	case "migrate":
 		return database.Migrate(ctx, cfg.DatabaseURL)
+	case "migrate expand":
+		return database.Expand(ctx, cfg.DatabaseURL)
+	default:
+		return fmt.Errorf("unknown arguments %q", args)
 	}
 	log := logging.New(logs)
 	shop, err := app.New(app.Options{

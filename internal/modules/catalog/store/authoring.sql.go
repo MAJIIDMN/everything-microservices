@@ -13,7 +13,7 @@ import (
 )
 
 const categoryID = `-- name: CategoryID :one
-SELECT id FROM categories WHERE slug = $1
+SELECT id FROM catalog.categories WHERE slug = $1
 `
 
 func (q *Queries) CategoryID(ctx context.Context, slug string) (int32, error) {
@@ -24,7 +24,7 @@ func (q *Queries) CategoryID(ctx context.Context, slug string) (int32, error) {
 }
 
 const createCourse = `-- name: CreateCourse :exec
-INSERT INTO courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level,
+INSERT INTO catalog.courses (id, slug, instructor_id, instructor_name, category_id, title, summary, description, level,
                      price_minor, currency, status, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12)
 `
@@ -63,7 +63,7 @@ func (q *Queries) CreateCourse(ctx context.Context, arg CreateCourseParams) erro
 }
 
 const deleteOtherLessons = `-- name: DeleteOtherLessons :exec
-DELETE FROM lessons WHERE course_id = $1 AND id <> ALL($2::uuid[])
+DELETE FROM catalog.lessons WHERE course_id = $1 AND id <> ALL($2::uuid[])
 `
 
 type DeleteOtherLessonsParams struct {
@@ -77,7 +77,7 @@ func (q *Queries) DeleteOtherLessons(ctx context.Context, arg DeleteOtherLessons
 }
 
 const lessonsOfCourses = `-- name: LessonsOfCourses :many
-SELECT id, course_id, position, title, body, duration_s FROM lessons WHERE course_id = ANY($1::uuid[]) ORDER BY course_id, position
+SELECT id, course_id, position, title, body, duration_s FROM catalog.lessons WHERE course_id = ANY($1::uuid[]) ORDER BY course_id, position
 `
 
 func (q *Queries) LessonsOfCourses(ctx context.Context, courseIds []uuid.UUID) ([]Lesson, error) {
@@ -108,7 +108,7 @@ func (q *Queries) LessonsOfCourses(ctx context.Context, courseIds []uuid.UUID) (
 }
 
 const lockOwnCourse = `-- name: LockOwnCourse :one
-SELECT id FROM courses WHERE id = $1 AND instructor_id = $2 FOR NO KEY UPDATE
+SELECT id FROM catalog.courses WHERE id = $1 AND instructor_id = $2 FOR NO KEY UPDATE
 `
 
 type LockOwnCourseParams struct {
@@ -128,8 +128,8 @@ const ownCourse = `-- name: OwnCourse :one
 SELECT courses.id, courses.slug, courses.status, courses.version, courses.title, courses.summary,
        courses.description, categories.slug AS category, courses.level, courses.price_minor,
        courses.currency, courses.sales, courses.updated_at
-FROM courses
-JOIN categories ON categories.id = courses.category_id
+FROM catalog.courses
+JOIN catalog.categories ON categories.id = courses.category_id
 WHERE courses.id = $1 AND courses.instructor_id = $2
 `
 
@@ -179,8 +179,8 @@ const ownCourses = `-- name: OwnCourses :many
 SELECT courses.id, courses.slug, courses.status, courses.version, courses.title, courses.summary,
        courses.description, categories.slug AS category, courses.level, courses.price_minor,
        courses.currency, courses.sales, courses.updated_at
-FROM courses
-JOIN categories ON categories.id = courses.category_id
+FROM catalog.courses
+JOIN catalog.categories ON categories.id = courses.category_id
 WHERE courses.instructor_id = $1
   AND ($2::uuid IS NULL OR courses.id < $2)
 ORDER BY courses.id DESC
@@ -244,7 +244,7 @@ func (q *Queries) OwnCourses(ctx context.Context, arg OwnCoursesParams) ([]OwnCo
 }
 
 const publishCourse = `-- name: PublishCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET status = 'published', published_at = $1::timestamptz, updated_at = $1, version = version + 1
 WHERE id = $2
 `
@@ -260,7 +260,7 @@ func (q *Queries) PublishCourse(ctx context.Context, arg PublishCourseParams) er
 }
 
 const saveLessons = `-- name: SaveLessons :exec
-INSERT INTO lessons (id, course_id, position, title, body, duration_s)
+INSERT INTO catalog.lessons (id, course_id, position, title, body, duration_s)
 SELECT unnest($1::uuid[]), $2, unnest($3::integer[]),
        unnest($4::text[]), unnest($5::text[]), unnest($6::integer[])
 ON CONFLICT (id) DO UPDATE
@@ -290,7 +290,7 @@ func (q *Queries) SaveLessons(ctx context.Context, arg SaveLessonsParams) error 
 }
 
 const updateCourse = `-- name: UpdateCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET category_id = $2, title = $3, summary = $4, description = $5, level = $6, price_minor = $7,
     updated_at = $8, version = version + 1
 WHERE id = $1
@@ -322,7 +322,7 @@ func (q *Queries) UpdateCourse(ctx context.Context, arg UpdateCourseParams) erro
 }
 
 const withdrawCourse = `-- name: WithdrawCourse :exec
-UPDATE courses
+UPDATE catalog.courses
 SET status = 'withdrawn', updated_at = $1, version = version + 1
 WHERE id = $2
 `

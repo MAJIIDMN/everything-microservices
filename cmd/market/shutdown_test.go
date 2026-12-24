@@ -53,7 +53,7 @@ func TestAStopFinishesTheOpenRequestAndTheCurrentRound(t *testing.T) {
 	if err := database.Migrate(ctx, url); err != nil {
 		t.Fatal(err)
 	}
-	db, err := database.Open(url, 2)
+	db, err := database.Open(testdb.AllTables(url), "", 2)
 	if err != nil {
 		t.Fatal(err)
 	}

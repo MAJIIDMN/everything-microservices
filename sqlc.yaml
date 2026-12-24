@@ -12,7 +12,22 @@ sql:
           emit_empty_slices: true
           omit_unused_structs: true
           emit_pointers_for_null_types: true
+          # Without these the types would be called CatalogCourse and so on.
+          rename:
+            identity_user: User
+            identity_refresh_token: RefreshToken
+            catalog_category: Category
+            catalog_course: Course
+            catalog_course_card: CourseCard
+            catalog_lesson: Lesson
+            ordering_order: Order
+            ordering_order_line: OrderLine
+            payments_payment: Payment
+            learning_review: Review
+            recommendations_course: CourseCopy
           overrides:
+            - column: catalog.course_cards.instructor_name # the view is older than its NOT NULL
+              go_type: string
             - db_type: uuid
               go_type: github.com/google/uuid.UUID
             - db_type: uuid

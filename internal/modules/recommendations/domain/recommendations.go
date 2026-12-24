@@ -16,7 +16,9 @@ type Service struct {
 }
 
 func New(module *messaging.Module) *Service {
-	return &Service{queries: store.New(module.DB)}
+	s := &Service{queries: store.New(module.DB)}
+	s.listen(module)
+	return s
 }
 
 // CourseCard is a course in a list, as the contract shows it.
@@ -37,7 +39,7 @@ type Rating struct {
 	Count   int32    `json:"count"`
 }
 
-func showCard(card store.CourseCard) CourseCard {
+func showCard(card store.CourseCopy) CourseCard {
 	return CourseCard{
 		ID:             card.ID,
 		Slug:           card.Slug,

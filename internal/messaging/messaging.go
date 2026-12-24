@@ -111,11 +111,20 @@ func (tx *Tx) Publish(ctx context.Context, data Data) error {
 		Data:       content,
 	}
 	for _, subscriber := range tx.module.bus.subscribers[eventType] {
+		if err := tx.become(ctx, subscriber.module); err != nil {
+			return err
+		}
 		if err := subscriber.handle(ctx, &Tx{Tx: tx.Tx, module: subscriber.module}, event); err != nil {
 			return fmt.Errorf("%s in %s: %w", eventType, subscriber.module.Name, err)
 		}
 	}
-	return nil
+	return tx.become(ctx, tx.module)
+}
+
+// become takes the role of a module until the transaction ends or somebody else takes it.
+func (tx *Tx) become(ctx context.Context, module *Module) error {
+	_, err := tx.Exec(ctx, "SET LOCAL ROLE market_"+module.Name)
+	return err
 }
 
 // NewID returns a UUIDv7. These ids sort by the time they were made.

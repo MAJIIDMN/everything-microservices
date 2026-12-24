@@ -13,7 +13,7 @@ import (
 )
 
 const addRateLimitHit = `-- name: AddRateLimitHit :exec
-INSERT INTO rate_limit_hits (id, key, at) VALUES ($1, $2, $3)
+INSERT INTO identity.rate_limit_hits (id, key, at) VALUES ($1, $2, $3)
 `
 
 type AddRateLimitHitParams struct {
@@ -28,7 +28,7 @@ func (q *Queries) AddRateLimitHit(ctx context.Context, arg AddRateLimitHitParams
 }
 
 const clearRateLimit = `-- name: ClearRateLimit :exec
-DELETE FROM rate_limit_hits WHERE key = $1
+DELETE FROM identity.rate_limit_hits WHERE key = $1
 `
 
 func (q *Queries) ClearRateLimit(ctx context.Context, key []byte) error {
@@ -37,7 +37,7 @@ func (q *Queries) ClearRateLimit(ctx context.Context, key []byte) error {
 }
 
 const createRefreshToken = `-- name: CreateRefreshToken :exec
-INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at)
+INSERT INTO identity.refresh_tokens (id, user_id, family_id, token_hash, expires_at)
 VALUES ($1, $2, $3, $4, $5)
 `
 
@@ -61,7 +61,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 }
 
 const createUser = `-- name: CreateUser :execrows
-INSERT INTO users (id, email, password_hash, display_name, role, created_at)
+INSERT INTO identity.users (id, email, password_hash, display_name, role, created_at)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (email) DO NOTHING
 `
@@ -92,7 +92,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, 
 }
 
 const deleteExpiredTokens = `-- name: DeleteExpiredTokens :exec
-DELETE FROM refresh_tokens WHERE expires_at <= $1
+DELETE FROM identity.refresh_tokens WHERE expires_at <= $1
 `
 
 func (q *Queries) DeleteExpiredTokens(ctx context.Context, now time.Time) error {
@@ -101,7 +101,7 @@ func (q *Queries) DeleteExpiredTokens(ctx context.Context, now time.Time) error 
 }
 
 const deleteRateLimitHits = `-- name: DeleteRateLimitHits :exec
-DELETE FROM rate_limit_hits WHERE at <= $1
+DELETE FROM identity.rate_limit_hits WHERE at <= $1
 `
 
 func (q *Queries) DeleteRateLimitHits(ctx context.Context, before time.Time) error {
@@ -119,7 +119,7 @@ func (q *Queries) LockRateLimit(ctx context.Context, pgAdvisoryXactLock int64) e
 }
 
 const lockUser = `-- name: LockUser :one
-SELECT id, email, password_hash, display_name, role, created_at FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, email, password_hash, display_name, role, created_at FROM identity.users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Makes the steps of one user wait for each other until the transaction ends. NO KEY UPDATE lets
@@ -139,7 +139,7 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
 }
 
 const rateLimitHits = `-- name: RateLimitHits :many
-SELECT at FROM rate_limit_hits WHERE key = $1 AND at > $2 ORDER BY at
+SELECT at FROM identity.rate_limit_hits WHERE key = $1 AND at > $2 ORDER BY at
 `
 
 type RateLimitHitsParams struct {
@@ -168,7 +168,7 @@ func (q *Queries) RateLimitHits(ctx context.Context, arg RateLimitHitsParams) ([
 }
 
 const refreshTokenByHash = `-- name: RefreshTokenByHash :one
-SELECT id, user_id, family_id, token_hash, expires_at, used_at FROM refresh_tokens WHERE token_hash = $1
+SELECT id, user_id, family_id, token_hash, expires_at, used_at FROM identity.refresh_tokens WHERE token_hash = $1
 `
 
 func (q *Queries) RefreshTokenByHash(ctx context.Context, tokenHash []byte) (RefreshToken, error) {
@@ -186,7 +186,7 @@ func (q *Queries) RefreshTokenByHash(ctx context.Context, tokenHash []byte) (Ref
 }
 
 const revokeFamily = `-- name: RevokeFamily :exec
-UPDATE refresh_tokens SET used_at = $1::timestamptz
+UPDATE identity.refresh_tokens SET used_at = $1::timestamptz
 WHERE family_id = $2 AND used_at IS NULL
 `
 
@@ -201,7 +201,7 @@ func (q *Queries) RevokeFamily(ctx context.Context, arg RevokeFamilyParams) erro
 }
 
 const useRefreshToken = `-- name: UseRefreshToken :exec
-UPDATE refresh_tokens SET used_at = $1::timestamptz WHERE id = $2
+UPDATE identity.refresh_tokens SET used_at = $1::timestamptz WHERE id = $2
 `
 
 type UseRefreshTokenParams struct {
@@ -215,7 +215,7 @@ func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams
 }
 
 const userByEmail = `-- name: UserByEmail :one
-SELECT id, email, password_hash, display_name, role, created_at FROM users WHERE email = $1
+SELECT id, email, password_hash, display_name, role, created_at FROM identity.users WHERE email = $1
 `
 
 func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
@@ -233,7 +233,7 @@ func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
 }
 
 const userByID = `-- name: UserByID :one
-SELECT id, email, password_hash, display_name, role, created_at FROM users WHERE id = $1
+SELECT id, email, password_hash, display_name, role, created_at FROM identity.users WHERE id = $1
 `
 
 func (q *Queries) UserByID(ctx context.Context, id uuid.UUID) (User, error) {
