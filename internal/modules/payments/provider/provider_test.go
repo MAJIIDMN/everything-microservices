@@ -32,6 +32,7 @@ func TestWhatAnAnswerToANewChargeMeans(t *testing.T) {
 		{201, captured, nil},
 		{422, "", ErrUnknownToken},
 		{500, "", ErrNoAnswer},
+		{500, captured, ErrNoAnswer},
 		{404, "", ErrNoAnswer},
 		{302, "", ErrNoAnswer},
 		{201, "not json", ErrNoAnswer},
