@@ -41,15 +41,6 @@ jobs:
     name: ${{ matrix.targets }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    services:
-      postgres:
-        image: postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-        env:
-          POSTGRES_USER: market
-          POSTGRES_PASSWORD: throwaway
-          POSTGRES_DB: market
-        ports: ["127.0.0.1:18433:5432"]
-        options: --health-cmd "pg_isready -U market" --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +55,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # it only runs Schemathesis
-      - run: make broker-up
+      - run: make db-up # with more connections than the default, which the tests need
       - run: make ${{ matrix.targets }}
   stage3: # each starts a stage 3 of its own, and one after the other they take more than 8 minutes
     strategy:
