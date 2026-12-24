@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [e2e, test-stage3]
+        target: [e2e, test-stage3, test-failures]
     name: ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 8

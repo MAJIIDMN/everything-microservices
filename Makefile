@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz test-stage3 up cutover cutover-recommendations rollback down web e2e test-load measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz fuzz-parsers scan test-stage3 test-failures up cutover cutover-recommendations rollback down web e2e e2e-browsers test-load measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
 # Which stage `make up` starts. Stages 1 and 2 run the code of their tags, stage 3 the code in this folder.
@@ -71,6 +71,21 @@ test-faults: ## 200 random runs with faults, and an audit after each. Needs Post
 fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 	MARKET_FUZZ=1 go test -race -count=1 -run TestGeneratedRequests ./internal/app
 
+FUZZ_TIME = 30s
+fuzz-parsers: ## Random bytes for everything that reads what a stranger sends. FUZZ_TIME is for each of them
+	grep -ro --include='*_test.go' 'func Fuzz[A-Za-z]*' internal | sed 's|/[^/]*:func | |' | \
+		xargs -P 4 -L 1 sh -c 'go test -run "^$$" -fuzz "^$$1$$" -fuzztime $(FUZZ_TIME) -fuzzminimizetime 100x -parallel 2 ./$$0'
+
+TRIVY = aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+SEMGREP = semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+HADOLINT = hadolint/hadolint:2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+scan: ## Known holes in packages, mistakes in the containers and risky code. Needs Docker and the internet, and sends no code
+	docker run --rm --interactive $(HADOLINT) <deploy/Dockerfile
+	docker run --rm --memory 2g --volume "$(CURDIR):/src:ro" $(TRIVY) fs --scanners vuln,misconfig,secret \
+		--severity HIGH,CRITICAL --exit-code 1 --skip-dirs .stages --skip-dirs artifacts --skip-dirs '**/node_modules' /src
+	docker run --rm --memory 3g --volume "$(CURDIR):/src:ro" $(SEMGREP) semgrep scan --metrics off --quiet \
+		--config p/default --config p/typescript /src
+
 web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build
 
@@ -78,8 +93,16 @@ e2e: web ## The journeys of a learner and an instructor against a fresh stage 3.
 	pnpm --filter e2e exec playwright install --only-shell chromium
 	scripts/stage3.sh scripts/journeys.sh
 
+e2e-browsers: web ## The same journeys in Firefox and WebKit. Takes about five minutes
+	pnpm --filter e2e exec playwright install firefox webkit
+	scripts/stage3.sh scripts/browsers.sh
+
 test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
-	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v ./tests/stage3
+	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v -skip '$(FAILURES)' ./tests/stage3
+
+FAILURES = TestNoPurchaseIsLost|TestTwoCores|TestAKilledCutover
+test-failures: web ## Servers restart, a second core starts and cut-overs are killed, while a crowd buys courses
+	scripts/stage3.sh go test -race -count=1 -v -run '$(FAILURES)' ./tests/stage3
 
 # Pinned in load/measure/shop.go.
 K6_IMAGE = $(shell sed -n 's/.*k6 *= "\(.*\)"/\1/p' load/measure/shop.go)

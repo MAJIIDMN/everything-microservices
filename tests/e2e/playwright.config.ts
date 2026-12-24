@@ -10,6 +10,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:18080',
+    ignoreHTTPSErrors: true, // see scripts/browsers.sh
     trace: 'retain-on-failure',
   },
 })
