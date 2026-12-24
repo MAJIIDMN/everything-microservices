@@ -37,3 +37,26 @@ func TestAConnectionOutlivesWhoGivesUp(t *testing.T) {
 		}
 	}
 }
+
+// PostgreSQL restarts while a request is between two queries.
+func TestAConnectionThatClosedMeansUnavailable(t *testing.T) {
+	db, err := database.Open(newDatabase(t, 6), "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }() // or db.Close waits for it
+	if err := tx.Conn().Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT 1"); !database.Unavailable(err) {
+		t.Errorf("%v would be an internal error", err)
+	}
+	if _, err := tx.Conn().Prepare(t.Context(), "", "SELECT 1"); !database.Unavailable(err) { // says it in another way
+		t.Errorf("%v would be an internal error", err)
+	}
+}

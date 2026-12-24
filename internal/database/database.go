@@ -59,7 +59,7 @@ func Unavailable(err error) bool {
 	switch {
 	case errors.As(err, &connect), errors.As(err, &network):
 		return true
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, pgconn.ErrConnClosed):
 		return true
 	case errors.As(err, &pg):
 		// Classes of SQLSTATE: connection, rollback such as a deadlock, insufficient resources,
