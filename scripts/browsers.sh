@@ -19,5 +19,8 @@ require("node:https").createServer({ key: readFileSync(work + "/key.pem"), cert:
 }).listen(port, "127.0.0.1")' "$BASE_URL" "$port" "$work" &
 proxy=$!
 
-pnpm --filter e2e exec playwright test --browser=firefox
-BASE_URL=https://127.0.0.1:$port pnpm --filter e2e exec playwright test --browser=webkit
+# axe needs a minute per screen in Firefox on a small machine. Hence the time limit.
+status=0
+pnpm --filter e2e exec playwright test --timeout=90000 --browser=firefox || status=1
+BASE_URL=https://127.0.0.1:$port pnpm --filter e2e exec playwright test --timeout=90000 --browser=webkit || status=1
+exit $status
