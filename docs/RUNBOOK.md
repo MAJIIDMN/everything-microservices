@@ -1,0 +1,180 @@
+# Runbook
+
+What to do when stage 3 needs a person. All commands start in the root of the repository, with the containers of `make up`. Each of them was run against such a stage before it was written down.
+
+```bash
+export STAGE3_USER=$(id -u):$(id -g)
+dc="docker compose --file deploy/compose.stage3.yaml"
+```
+
+Start with the audit. It compares orders, payments, courses and copies, changes nothing and can run at any time.
+
+```bash
+$dc run --rm operator audit
+```
+
+| It says | What to do |
+| --- | --- |
+| `0 mismatches`, `0 orders in motion` | The data is right. Look at the containers: `$dc ps` |
+| orders in motion, and the same ones a few minutes later | [Stuck order](#an-order-is-stuck) |
+| many events on their way, and more each time | [Growing outbox](#the-outbox-grows) |
+| events that failed | [Dead letters](#there-are-dead-letters) |
+| events wait for the recommendations service | [Recommendations](#the-recommendations-service-is-lost) |
+| payments is moving between the core and its service | [Cut-over](#a-cut-over-has-to-go-back) |
+| mismatches | Keep the output. It names the rows, and none of the cases below should leave one |
+
+With `make up OBSERVE=1`, Prometheus on <http://127.0.0.1:18087> has the same signs as numbers: `market_orders_stuck`, `market_outbox_age_seconds`, `market_consumer_lag` and `market_dead_letters`.
+
+## An order is stuck
+
+An order counts as stuck when it waits for more than 5 minutes. A single order that waits for less is normal: when the provider gives no clear answer, payments asks again after 2 minutes.
+
+See what the order waits for:
+
+```bash
+$dc exec core-db psql -U market -c "SELECT id, status, payment_status, payment_id, moving_since FROM ordering.orders
+  WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing' ORDER BY moving_since LIMIT 20"
+```
+
+| Order | It waits for | Look at |
+| --- | --- | --- |
+| `pending_payment`, `processing` | the provider, or the event of payments | [Provider](#the-payment-provider-is-down), then [outbox](#the-outbox-grows) |
+| `paid` | learning, which gives access to the courses | [Dead letters](#there-are-dead-letters) |
+| `refund_pending` | the provider, or learning | [Provider](#the-payment-provider-is-down), then [dead letters](#there-are-dead-letters) |
+
+The payment itself:
+
+```bash
+$dc exec payments-db psql -U payments -c "SELECT id, order_id, status, provider_ref, refund_requested_at, next_check_at
+  FROM payments.payments WHERE status = 'processing' OR refund_requested_at IS NOT NULL AND status <> 'refunded'"
+```
+
+Do not set a status by hand. The order, the payment and the access to the course live in three modules, and the next event would meet a state that no code path makes. Remove the cause, and the order goes on by itself.
+
+## The outbox grows
+
+Every event waits in the outbox of its module until the broker has stored it. A growing outbox means that the broker does not answer or refuses to store.
+
+```bash
+for module in catalog ordering learning; do
+  $dc exec -T core-db psql -U market -Atc "SELECT '$module', count(*), min(occurred_at) FROM $module.outbox WHERE published_at IS NULL"
+done
+$dc exec -T payments-db psql -U payments -Atc "SELECT 'payments', count(*), min(occurred_at) FROM payments.outbox WHERE published_at IS NULL"
+$dc ps nats
+$dc logs --tail 20 nats
+```
+
+If the broker is stopped, start it with `$dc start nats`. Nothing else is needed: payments that learners started in the meantime are complete a few seconds later. Until then the shop takes orders and payments, and an order stays `processing`.
+
+If the broker runs, one listener may have stopped taking events. The stream ends at 256 MB and then refuses new ones. This shows how much waits for whom:
+
+```bash
+$dc exec -T nats wget -qO- "http://127.0.0.1:8222/jsz?consumers=true" |
+  jq -c '.account_details[].stream_detail[] | [.name, .state.bytes, ((.consumer_detail // [])[] | {(.name): (.num_pending + .num_ack_pending)})]'
+```
+
+Bring the listener back. If it is `recommendations-service` and the service stays off, [take it off the list](#switch-it-off-for-good).
+
+## There are dead letters
+
+An event that a module fails on five times leaves the queue, so that the others go on. It waits in the stream `market-dead`. Its order stands still.
+
+```bash
+$dc run --rm operator events
+$dc logs core payments | grep '"level":"ERROR"' | tail
+```
+
+The first command names the event, its type and the module. The second one shows why it failed. Repair the cause first, or the event comes back. Then send all of them again:
+
+```bash
+$dc run --rm operator events replay
+$dc run --rm operator audit
+```
+
+Sending an event twice does no harm: each module remembers what it has handled.
+
+## The payment provider is down
+
+| The provider | The learner | Afterwards |
+| --- | --- | --- |
+| refuses the connection | gets 503 at once and can pay again | nothing to do |
+| does not answer | waits 5 seconds, then the order says `processing` | payments asks again after 2 minutes |
+| takes the money and the report gets lost | sees `processing` | payments asks again after 2 minutes |
+
+So wait for the provider. Browsing, carts and the library do not need it. This shows how often it fails:
+
+```bash
+$dc logs --since 10m payments | grep -c -e 'payment not started' -e 'payment without an answer' -e 'payment not settled'
+```
+
+When the provider is back, look at the audit after 2 minutes: no order may be in motion for longer. To see all of this happen, take the fake provider away with `$dc pause fakepay` or `$dc stop fakepay`, and bring it back with `unpause` or `start`.
+
+## A cut-over has to go back
+
+Payments goes back into the core with all that happened in the meantime:
+
+```bash
+make rollback
+$dc run --rm operator audit
+```
+
+Nothing is lost when the command is interrupted, with Ctrl+C or by a crash. While the tables are closed, payments answer 503 and all else works. Run `make rollback` again to go back, or `make cutover` to go forward. Both start with a look at how far the last one came.
+
+Both need both databases. If the service's database is lost, there is nothing to bring back: [restore it](#the-database-of-payments-is-lost) first.
+
+Recommendations has no data to bring back. One command sends all requests to the core again:
+
+```bash
+make cutover-recommendations SHARE=0
+```
+
+## The database of payments is lost
+
+A backup, while the shop runs:
+
+```bash
+$dc exec -T payments-db pg_dump -U payments -Fc payments > payments.dump
+```
+
+Make one after each cut-over: a backup from before it belongs to an empty service, and the script refuses it. Keep it on another computer.
+
+The way back. If the volume itself is gone, `$dc up --detach --wait` makes an empty one first.
+
+```bash
+scripts/restore-payments.sh payments.dump
+$dc run --rm operator audit
+```
+
+A backup alone is not enough. The core knows orders whose payments came later, and learners have those courses. The script asks the core for these payments and asks the provider what became of them. It also asks again for refunds that the backup does not know. The old database stays until the new one is complete. The audit has to say `0 mismatches` within a minute.
+
+What does not come back: attempts that failed before the latest one of an order. The latest attempt is all that the core keeps.
+
+There is no such script for the database of the core. It is the only place that knows the learners, the courses and the orders. What came after its last backup is gone, and the audit then names payments without an order. Someone has to pay those back at the provider.
+
+## The recommendations service is lost
+
+Its database holds a copy, so it needs no backup. Send the requests to the core, throw the copy away and get a new one:
+
+```bash
+make cutover-recommendations SHARE=0
+$dc rm --stop --force recommendations recommendations-db
+docker volume rm everything-ms_recommendations-db
+$dc up --detach --wait recommendations
+make cutover-recommendations SHARE=100
+```
+
+If only the service stopped, start it. It reads what waited for it.
+
+### Switch it off for good
+
+The broker keeps events for a listener that stays away, until the stream is full and no purchase goes on. So the listener has to go too. This is the only command here that brings a tool of its own:
+
+```bash
+make cutover-recommendations SHARE=0
+$dc stop recommendations
+docker run --rm --network everything-ms_broker --env-file deploy/.env \
+  natsio/nats-box:0.19.2@sha256:8031d190c7ee24081f3f27cc939fb647a1eeb29ebb5c60fef9b5b6c7a846d6a2 \
+  sh -c 'nats --server nats://core:$NATS_CORE_PASSWORD@nats:4222 consumer rm market recommendations-service --force'
+```
+
+From now on its copy is old. To switch it on again, take the five commands above.

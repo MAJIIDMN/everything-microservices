@@ -348,6 +348,7 @@ The code of both modules stays in the core until nobody wants to go back any mor
 | NATS | Requests still commit. Outboxes grow and drain later |
 | Core | Payments still accepts provider webhooks. The core hears of them after its restart |
 | One database | Only the owner's routes answer 503 |
+| The database of payments is lost | A backup comes back without the payments that came after it. `scripts/restore-payments.sh` asks the core which are missing and the provider what became of them. A capture that the core hears of a second time changes nothing |
 
 ## 9. Security
 
@@ -371,11 +372,11 @@ The code of both modules stays in the core until nobody wants to go back any mor
 contracts/          openapi.yaml, payments-internal.yaml, events/*.json
 cmd/                one main package per program: market, payments, recommendations, fakepay
 internal/           modules/<name>/{api,public,domain,store}, app/ puts them together, small shared packages
-scripts/            starts a stage for the end-to-end tests
+scripts/            starts a stage for the end-to-end tests, takes the code of an earlier stage out of its tag, restores payments
 tools/              go.mod that pins the development tools
 web/                React app
 tests/              e2e/, stage3/, upgrade/. Unit, database and contract tests sit next to the code
-load/               k6 scripts and result files
+load/               k6 scripts, the runner in measure/, protocols and result files
 deploy/             Dockerfile, one Compose file per stage, compose.observe.yaml, traefik/, nats/, jaeger/
 examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
@@ -406,7 +407,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
 - `market cutover recommendations 10`: section 7. Any share from 0 to 100.
 - `market events`: lists the dead letters. `market events replay` sends them again.
-- `docs/RUNBOOK.md`, with stage 3, will cover: stuck order, growing outbox, dead letters, provider outage, rollback of a cut-over, restoring one service's database.
+- [RUNBOOK.md](RUNBOOK.md) covers a stuck order, a growing outbox, dead letters, a provider outage, a cut-over that has to go back, and the loss of a service's database.
 
 ## 13. Testing
 
@@ -429,11 +430,13 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |
+| How do the stages compare? | One command runs the same load against each of them, see [load/README.md](../load/README.md). No measurement has been made yet, so [COMPARISON.md](COMPARISON.md) says TBD |
 
 ## 14. What changes with more load
 
 Nothing here is measured yet. These are the places to look at first:
 
+- A request that gives up must not cost a database connection. pgx closes the connection of a canceled query, and new sessions are the most expensive thing to ask of a full database. Stage 3 cancels the query and keeps the connection.
 - Course search and "bought together" read more rows with every sale. The next step is a table of pairs that events fill.
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.

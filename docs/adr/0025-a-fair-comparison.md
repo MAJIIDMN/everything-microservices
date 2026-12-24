@@ -39,7 +39,7 @@ The split was written down before the first measurement. The dry runs of the loa
 - **Copies of events.** While recommendations works as a service, the module in the core goes on with the same events. Stage 3 handles them twice, see [ADR 0023](0023-recommendations-as-a-service.md).
 - **Rechecks of payments.** Stage 3 asks the provider again about payments that have ended, see [ADR 0022](0022-rechecks.md). Stages 1 and 2 ask only about payments without an end.
 - **Fields for traces.** Stage 3 has two more columns and passes a header on. Nobody records traces while a measurement runs, see [ADR 0024](0024-traces-and-metrics.md).
-- **Bugs that were fixed later** stay in the earlier stages. Changing them would compare a stage that never existed.
+- **Bugs that were fixed later** stay in the earlier stages. Changing them would compare a stage that never existed. One of them counts under load: in stages 1 and 2 a request that its client gives up costs a database connection.
 - **One disk.** All databases and the broker write to the same one. Several servers that wait for the same `fsync` are slower than on several computers.
 
 ## Alternatives
