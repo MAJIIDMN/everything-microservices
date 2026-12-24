@@ -26,16 +26,19 @@ test('after signing in the page that asked opens', async () => {
   expect(await calls[0]?.json()).toEqual({ email: 'ada@example.com', password: 'correct horse battery' })
 })
 
-test.each(['https://evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)'])(
-  'a return path to %s is ignored',
-  async (next) => {
-    answer('login', session())
-    const { user, at } = open(`/login?next=${encodeURIComponent(next)}`)
-    await user.type(await screen.findByLabelText('Email'), 'ada@example.com')
-    await user.type(screen.getByLabelText('Password'), 'x{Enter}')
-    await waitFor(() => expect(at()).toBe('/'))
-  },
-)
+test.each([
+  'https://evil.example/',
+  '//evil.example',
+  '/\\evil.example',
+  '/.//evil.example',
+  'javascript:alert(1)',
+])('a return path to %s is ignored', async (next) => {
+  answer('login', session())
+  const { user, at } = open(`/login?next=${encodeURIComponent(next)}`)
+  await user.type(await screen.findByLabelText('Email'), 'ada@example.com')
+  await user.type(screen.getByLabelText('Password'), 'x{Enter}')
+  await waitFor(() => expect(at()).toBe('/'))
+})
 
 test('wrong credentials are said on the form', async () => {
   answer('login', problem(401, 'invalid_credentials'))

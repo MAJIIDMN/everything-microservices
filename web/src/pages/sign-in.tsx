@@ -26,7 +26,8 @@ const newPassword = (password: string) =>
 export function returnPath(next: string | null): string {
   if (!next?.startsWith('/')) return '/'
   const url = new URL(next, location.origin)
-  return url.origin === location.origin ? url.pathname + url.search : '/'
+  // The path of "/.//evil.example" is "//evil.example", which is an address elsewhere again.
+  return url.origin === location.origin && !url.pathname.startsWith('//') ? url.pathname + url.search : '/'
 }
 
 export function Login() {
