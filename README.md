@@ -71,6 +71,32 @@ Everything is under `/v1`. Sign in with `POST /v1/auth/register` or `/v1/auth/lo
 | Library and progress | `/library` |
 | Writing courses | `/instructor/courses` |
 
+### Write and publish a course
+
+There are no pages for instructors. These calls work in `bash` against `make run`, and need `curl` and `jq`:
+
+```bash
+api=http://127.0.0.1:18080/v1
+
+# An account that may write courses. Take a password of your own.
+token=$(curl -s $api/auth/register --json '{
+  "email": "writer@example.com", "password": "a long password", "display_name": "Your name",
+  "role": "instructor"}' | jq -r .access_token)
+
+# A draft. Only its instructor can see it.
+course=$(curl -s $api/instructor/courses -H "Authorization: Bearer $token" --json '{
+  "title": "Read a map", "summary": "Find your way without a phone",
+  "description": "Three short walks with a **paper map**.",
+  "category": "photography", "level": "beginner", "price_minor": 1900,
+  "lessons": [{"title": "Contour lines", "body": "Lines that are close mean a steep slope.", "duration_s": 300}]
+}' | jq -r .id)
+
+# On sale. The answer holds the slug of its page, /courses/SLUG.
+curl -s -X POST $api/instructor/courses/$course/publish -H "Authorization: Bearer $token" | jq '{status, slug}'
+```
+
+`PUT /instructor/courses/ID` changes a course. It needs the `version` that you read, so two editors cannot overwrite each other. `POST /instructor/courses/ID/withdraw` ends the sale for good, and owners keep the course.
+
 The running application serves its contract at `/openapi.yaml`. [API_CONTRACT.md](contracts/API_CONTRACT.md) holds the rules a schema cannot express: errors, polling, and the test cards `tok_ok`, `tok_declined`, `tok_slow` and `tok_lost_webhook`.
 
 The settings are environment variables. [.env.example](.env.example) lists all of them with their defaults.
@@ -106,6 +132,7 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 make lint test  # needs no database
 make test-pg    # all tests, needs `make db-up`
 make fuzz       # generated requests, needs uv as well
+make e2e        # journeys against a fresh stage 1, needs `make db-up`
 make generate   # after a change in internal/store/queries
 ```
 

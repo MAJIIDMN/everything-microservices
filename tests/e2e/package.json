@@ -2,9 +2,14 @@
   "name": "e2e",
   "private": true,
   "type": "module",
-  "scripts": { "test": "playwright test", "lint": "tsc" },
+  "scripts": {
+    "test": "playwright test",
+    "lint": "biome check . && tsc",
+    "format": "biome check --write ."
+  },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.12",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
     "typescript": "5.9.3"

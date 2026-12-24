@@ -1,0 +1,12 @@
+{
+  "extends": ["../../web/biome.json"],
+  "files": {
+    "includes": ["!test-results"]
+  },
+  "linter": {
+    "domains": {
+      "react": "none",
+      "test": "none"
+    }
+  }
+}

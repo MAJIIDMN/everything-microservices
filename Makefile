@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web db-up db-down migrate run run-provider seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg fuzz web e2e db-up db-down migrate run run-provider seed
 
 PG_CONTAINER := everything-ms-go-pg
 PG_PORT := 18433
@@ -21,7 +21,7 @@ lint-go:
 	bin/sqlc diff
 
 lint-web:
-	pnpm --filter web lint
+	pnpm --filter web --filter e2e lint
 
 generate: ## Go code from the SQL in internal/store/queries, TypeScript types from the contract
 	bin/sqlc generate
@@ -29,7 +29,7 @@ generate: ## Go code from the SQL in internal/store/queries, TypeScript types fr
 
 format:
 	gofmt -w .
-	pnpm --filter web format
+	pnpm --filter web --filter e2e format
 
 vuln: ## Known vulnerabilities in the code that is used. An old patch version of Go counts too
 	bin/govulncheck ./...
@@ -51,6 +51,9 @@ fuzz: ## Generated requests against the contract. Needs PostgreSQL and uv
 web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build
 
+e2e: web ## The journeys of a learner and an instructor against a fresh stage 1. Needs `make db-up`
+	scripts/stage1.sh pnpm --filter e2e test
+
 # The data lives in memory and is gone after `make db-down`.
 db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
 	docker run --detach --rm --name $(PG_CONTAINER) --memory 512m \
@@ -58,6 +61,7 @@ db-up: ## Throwaway PostgreSQL on 127.0.0.1:18433
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
 		postgres:17-alpine -c fsync=off -c max_connections=200
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
+	docker exec $(PG_CONTAINER) createdb -U market e2e
 
 db-down:
 	docker stop $(PG_CONTAINER)
