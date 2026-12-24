@@ -1,4 +1,4 @@
-import { type APIRequestContext, test as base, expect } from '@playwright/test'
+import { type APIRequestContext, test as base, expect, type Page } from '@playwright/test'
 import type { components } from '../../web/src/api/schema'
 
 export { expect }
@@ -87,6 +87,14 @@ export function draft(more: Partial<Schemas['CourseInput']> = {}): Schemas['Cour
   }
 }
 
+export async function signIn(page: Page, person: Person) {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(person.email)
+  await page.getByLabel('Password').fill(person.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible()
+}
+
 type Fixtures = {
   person: (name: string, role?: 'learner' | 'instructor') => Promise<Person>
   /** A course for sale and the instructor who wrote it. */
@@ -96,6 +104,19 @@ type Fixtures = {
 }
 
 export const test = base.extend<Fixtures>({
+  // Every tab of every test fails on an error in the console, such as something that the content
+  // security policy blocked. Answers with 4xx are fine: a guest gets one on each first page.
+  context: async ({ context }, use) => {
+    const errors: string[] = []
+    context.on('weberror', (error) => errors.push(String(error.error())))
+    context.on('console', (message) => {
+      if (message.type() === 'error' && !/server responded with a status of 4\d\d/.test(message.text())) {
+        errors.push(message.text())
+      }
+    })
+    await use(context)
+    expect(errors, 'errors in the console').toEqual([])
+  },
   person: async ({ request }, use) => {
     await use(async (display_name, role = 'learner') => {
       const email = `${crypto.randomUUID()}@example.com`

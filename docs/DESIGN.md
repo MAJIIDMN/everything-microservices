@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: the backend of stage 1 works. The frontend and stages 2 and 3 are plans.
+Status: stage 1 works, with its frontend and end-to-end tests. Stages 2 and 3 are plans.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -68,6 +68,8 @@ Layers (HTTP, rules, database), one schema, foreign keys across features, joins 
 | `internal/provider` | Client of the payment provider, and the check of its signature |
 | `internal/worker` | Repeats the background jobs |
 | `internal/auth` | Password hashes and tokens |
+| `internal/web` | Serves the build of the frontend and its security headers, see [ADR 0015](adr/0015-serving-the-frontend.md) |
+| `cmd/seed` | Fills a development shop through the API |
 | `cmd/fakepay`, `internal/fakepay` | The payment provider for development and tests. It runs as its own process and knows the application only through HTTP |
 
 `config`, `logging`, `problem` and `testdb` are small packages next to them.
@@ -85,12 +87,32 @@ All tables live in one schema without the prefixes of section 5. These differ fr
 
 A transaction that pays, delivers or refunds locks the order first and then its courses in the order of their ids. A new code path has to keep this order, or two transactions can wait for each other.
 
+#### Frontend as built
+
+`web/` is one React app for learners. Instructors use the API. It knows nothing about the stage behind it.
+
+| Folder of `web/src` | Holds |
+|---|---|
+| `api/` | The typed client, the session of all tabs, queries, the polling of an order, the key of a checkout |
+| `pages/` | One file per screen |
+| `ui/` | Parts that several screens use |
+| `test/` | A mocked API whose answers are checked against the types of the contract |
+
+- TanStack Query holds all data of the server, under the operation id of the contract. The session is the only other shared state.
+- The session follows [ADR 0016](adr/0016-one-session-for-all-tabs.md): one refresh for requests that fail together, and one for tabs that load together.
+- An order is asked for again after 0.5, 1, 2, 3 and then every 5 seconds while it moves. After 60 seconds in one state the page says that it may be closed.
+- The key of a checkout stays in `sessionStorage` until the order exists. A second try after a lost answer finds the first order.
+- A change of the contract breaks the type check, and `make web` fails when the first page loads more than 200 KB of compressed JavaScript.
+- Yellow marks what the learner has done, and nothing else. A course is a strip of boxes, one per lesson, as wide as the lesson is long.
+
 Known limits:
 
 - An access token stays valid for up to 15 minutes after a logout.
 - Behind a proxy all clients share one address, so the limits per address count all of them together.
 - The worker settles one payment after the other. While the provider hangs, that is two or three per round.
 - A charge that starts at the provider after the worker asked for it and got "none" stays unknown, and nobody pays it back. The request would have to arrive minutes late.
+- A page that is loaded again while its refresh is still running can sign the learner out.
+- A course page knows the first 50 courses of a library. Later ones show "Add to cart", and the server refuses.
 
 ### Stage 2: modular monolith
 
@@ -274,7 +296,8 @@ Rules:
 | Price tampering | The client never sends a price |
 | Forged webhooks | HMAC-SHA256 over timestamp and body, 5 minute window, provider event id stored |
 | Service called directly | Services are not published outside the Compose network. Core calls payments with a signed service token |
-| Script injection in course text | Markdown is rendered without raw HTML, and a content security policy is set |
+| Script injection in course text | Markdown is rendered without raw HTML and images. The policy allows scripts and styles from the same origin only, and nothing inline |
+| Other sites that send or frame requests | `SameSite=Strict` cookie, the access token in a header, `frame-ancestors 'none'` |
 | Secrets in git | `.env.example` only, gitleaks in CI |
 
 ## 10. Repository layout
@@ -283,6 +306,7 @@ Rules:
 contracts/          openapi.yaml, events/*.json
 cmd/                one main package per program: market, fakepay, later payments, recommendations
 internal/           stage 1 layers, later modules/<name>/{api,public,domain,store} and messaging/
+scripts/            starts a stage for the end-to-end tests
 tools/              go.mod that pins the development tools
 web/                React app
 tests/              e2e/. Unit, database and contract tests sit next to the code
@@ -321,6 +345,9 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Do the rules hold? | Tests call the API like a client, with a real PostgreSQL and the fake provider over real connections. A clock that the test moves replaces waiting |
 | Do the code and the contract agree? | Every answer in these tests is checked against it, and requests are derived from it, see [ADR 0011](adr/0011-contract-check.md) |
 | Does it survive parallel use? | Tests with parallel calls for orders, payments, webhooks, refunds, reviews and logins. All tests run with the race detector |
+| Do the screens show every state? | Component tests with a mocked API: loading, empty, error and partial, and every state of a payment |
+| Does a purchase work from the first page to the refund? | Ten journeys against a running stage, in a real browser or through the API, see [ADR 0017](adr/0017-end-to-end-tests.md) |
+| Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |
 

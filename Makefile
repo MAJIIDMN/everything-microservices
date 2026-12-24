@@ -52,6 +52,7 @@ web: ## Build the frontend into web/dist, and check the size of its JavaScript
 	pnpm --filter web build
 
 e2e: web ## The journeys of a learner and an instructor against a fresh stage 1. Needs `make db-up`
+	pnpm --filter e2e exec playwright install --only-shell chromium
 	scripts/stage1.sh pnpm --filter e2e test
 
 # The data lives in memory and is gone after `make db-down`.

@@ -5,7 +5,7 @@ One online course shop, moved from a monolith to microservices, to show what eac
 The HTTP contract, the frontend and the end-to-end tests stay the same in all three stages: a monolith, a modular monolith, and microservices.
 
 > [!NOTE]
-> The backend of stage 1, the monolith, works. The frontend is being built, and stages 2 and 3 are plans in the [design](docs/DESIGN.md).
+> Stage 1, the monolith, works: the backend, the frontend and the end-to-end tests. Stages 2 and 3 are plans in the [design](docs/DESIGN.md).
 
 This is a purchase over HTTP, with a payment provider that moves no money ([examples/buy.sh](examples/buy.sh)):
 
@@ -31,12 +31,12 @@ cp .env.example .env     # then replace the secrets
 
 `openssl rand -hex 32` makes a secret. `MARKET_WEBHOOK_SECRET` and `FAKEPAY_WEBHOOK_SECRET` have to be equal.
 
-Start both processes, each in its own terminal, and buy a course in a third one:
+Start both processes, each in its own terminal, and fill the shop in a third one:
 
 ```bash
 make run-provider  # the fake payment provider on 127.0.0.1:18081
 make run           # migrations, then the application on http://127.0.0.1:18080
-examples/buy.sh    # prints the lines above
+make seed          # ten courses, a learner and an instructor. Prints their passwords
 ```
 
 `make db-down` removes the database with its data.
@@ -121,10 +121,9 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 
 ## Roadmap
 
-1. A React frontend for stage 1, with types generated from the contract.
-2. Stage 2: modules with their own database schemas, connected by events through an outbox.
-3. Stage 3: payments and recommendations as services, with NATS JetStream and a gateway.
-4. The same load test on every stage, and a comparison.
+1. Stage 2: modules with their own database schemas, connected by events through an outbox.
+2. Stage 3: payments and recommendations as services, with NATS JetStream and a gateway.
+3. The same load test on every stage, and a comparison.
 
 ## Develop
 
