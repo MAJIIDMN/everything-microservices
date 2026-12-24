@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderCancelled.v1.json",
+  "title": "OrderCancelled",
+  "description": "An order ended without a payment.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "OrderCancelled"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "ordering"
+    },
+    "subject": {
+      "pattern": "^order:"
+    },
+    "data": {
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "enum": [
+            "learner",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "order_id",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "OrderCancelled",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "ordering",
+      "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+      "data": {
+        "order_id": "0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+        "reason": "expired"
+      }
+    }
+  ]
+}

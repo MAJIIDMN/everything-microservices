@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "EnrolmentGranted.v1.json",
+  "title": "EnrolmentGranted",
+  "description": "A learner owns all courses of an order.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "EnrolmentGranted"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "learning"
+    },
+    "subject": {
+      "pattern": "^order:"
+    },
+    "data": {
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "course_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "user_id",
+        "order_id",
+        "course_ids"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "EnrolmentGranted",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "learning",
+      "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+      "data": {
+        "user_id": "0193f0c0-1111-7abc-8def-000000000001",
+        "order_id": "0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+        "course_ids": [
+          "0193f0bf-2222-7abc-8def-000000000002"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PaymentRefunded.v1.json",
+  "title": "PaymentRefunded",
+  "description": "The money went back.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "PaymentRefunded"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "payments"
+    },
+    "subject": {
+      "pattern": "^order:"
+    },
+    "data": {
+      "properties": {
+        "payment_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [
+        "payment_id",
+        "order_id",
+        "amount_minor",
+        "currency"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "PaymentRefunded",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "payments",
+      "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+      "data": {
+        "payment_id": "0193f0c2-7000-7b7e-9a57-0f7f6b1f2a11",
+        "order_id": "0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+        "amount_minor": 1900,
+        "currency": "USD"
+      }
+    }
+  ]
+}

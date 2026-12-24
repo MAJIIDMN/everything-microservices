@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderPaid.v1.json",
+  "title": "OrderPaid",
+  "description": "The money is here. The courses can be delivered.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "OrderPaid"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "ordering"
+    },
+    "subject": {
+      "pattern": "^order:"
+    },
+    "data": {
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "payment_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "What paid the order. Its refund takes the courses back."
+        },
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "course_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "order_id",
+        "payment_id",
+        "user_id",
+        "course_ids"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "OrderPaid",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "ordering",
+      "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+      "data": {
+        "order_id": "0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+        "payment_id": "0193f0c2-7000-7b7e-9a57-0f7f6b1f2a11",
+        "user_id": "0193f0c0-1111-7abc-8def-000000000001",
+        "course_ids": [
+          "0193f0bf-2222-7abc-8def-000000000002"
+        ]
+      }
+    }
+  ]
+}

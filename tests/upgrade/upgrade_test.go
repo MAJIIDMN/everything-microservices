@@ -96,6 +96,7 @@ func TestStage1BecomesStage2WhileItServes(t *testing.T) {
 	late.await(unfinished, "completed")
 	early.do("POST", "/orders/"+refunded+"/refund", map[string]any{"reason": "Not for me"})
 	early.await(refunded, "refunded")
+	u.awaitEvents()
 	stop()
 
 	for table, want := range keys {
@@ -324,6 +325,22 @@ func (u *upgrade) scan(target any, sql string, args ...any) {
 	if err := u.db.QueryRow(context.Background(), sql, args...).Scan(target); err != nil {
 		u.Fatalf("%s: %v", sql, err)
 	}
+}
+
+// awaitEvents returns when every listener has every event.
+func (u *upgrade) awaitEvents() {
+	var waiting int
+	for range 200 {
+		u.scan(&waiting, `SELECT (SELECT count(*) FROM catalog.outbox WHERE published_at IS NULL)
+			+ (SELECT count(*) FROM ordering.outbox WHERE published_at IS NULL)
+			+ (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)
+			+ (SELECT count(*) FROM learning.outbox WHERE published_at IS NULL)`)
+		if waiting == 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	u.Errorf("%d events did not arrive", waiting)
 }
 
 // What identifies a row. Carts, tokens and login attempts lose rows on purpose.

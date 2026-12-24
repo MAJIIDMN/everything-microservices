@@ -60,6 +60,7 @@ type shop struct {
 	provider *provider.Client // how the application reaches fakepay
 
 	webhooksWork atomic.Bool
+	eventsWait   atomic.Bool // a test delivers them by itself
 }
 
 func newShop(t *testing.T) *shop {
@@ -84,7 +85,16 @@ func newShop(t *testing.T) *shop {
 	s.provider = provider.New("")
 	s.providerAnswers(s.fakepay.Handler().ServeHTTP)
 	s.start(app.Options{RegistrationsPerAddress: 20})
+	t.Cleanup(s.checkEvents)
 	return s
+}
+
+// deliver brings all events to their listeners. In the running application the relay does it.
+func (s *shop) deliver() {
+	s.t.Helper()
+	if err := s.app.Deliver(context.Background()); err != nil {
+		s.t.Error(err)
+	}
 }
 
 // providerAnswers replaces the provider by one that answers like this.
@@ -142,7 +152,14 @@ func (s *shop) start(options app.Options) {
 	options.Provider = s.provider
 	options.CheckPaymentsAfter = 2 * time.Minute
 	s.app = build(s.t, options)
-	s.handler = s.app.Handler()
+	handler := s.app.Handler()
+	// Most tests look at the state after all events have arrived.
+	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+		if r.Method != http.MethodGet && !s.eventsWait.Load() {
+			s.deliver()
+		}
+	})
 }
 
 // exec changes the database directly, for what the API cannot do.

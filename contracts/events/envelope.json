@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "envelope.json",
+  "title": "Envelope",
+  "description": "What all events have in common. The files next to this one describe one type each.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A listener that knows it already ignores the event."
+    },
+    "type": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "enum": [
+        "catalog",
+        "ordering",
+        "payments",
+        "learning"
+      ],
+      "description": "The module that sent it."
+    },
+    "subject": {
+      "type": "string",
+      "pattern": "^[a-z]+:[0-9a-f-]{36}$",
+      "description": "What it is about, a kind and an id."
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurred_at",
+    "source",
+    "subject",
+    "data"
+  ],
+  "additionalProperties": false
+}

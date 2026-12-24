@@ -18,6 +18,7 @@ func (s *shop) work() {
 	if err := errors.Join(s.app.Ordering.ExpireOrders(ctx), s.app.Payments.Settle(ctx), s.app.Identity.DeleteExpired(ctx)); err != nil {
 		s.t.Error(err)
 	}
+	s.deliver()
 }
 
 func askRefund(c *client, order response) response {

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CoursePublished.v1.json",
+  "title": "CoursePublished",
+  "description": "A course is for sale from now on.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "CoursePublished"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "catalog"
+    },
+    "subject": {
+      "pattern": "^course:"
+    },
+    "data": {
+      "properties": {
+        "course_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The slug of the category."
+        },
+        "level": {
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "price_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "status": {
+          "enum": [
+            "published",
+            "withdrawn"
+          ]
+        },
+        "instructor_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "published_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "course_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Grows with each change. A listener ignores a lower one than it knows."
+        }
+      },
+      "required": [
+        "course_id",
+        "slug",
+        "title",
+        "summary",
+        "category",
+        "level",
+        "price_minor",
+        "currency",
+        "status",
+        "instructor_name",
+        "published_at",
+        "course_version"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "CoursePublished",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "catalog",
+      "subject": "course:0193f0bf-2222-7abc-8def-000000000002",
+      "data": {
+        "course_id": "0193f0bf-2222-7abc-8def-000000000002",
+        "slug": "git-without-fear-1a2b3c4d",
+        "title": "Git without fear",
+        "summary": "Commits, branches and undo",
+        "category": "programming",
+        "level": "beginner",
+        "price_minor": 1900,
+        "currency": "USD",
+        "status": "published",
+        "instructor_name": "Grace",
+        "published_at": "2027-01-04T09:00:00Z",
+        "course_version": 2
+      }
+    }
+  ]
+}

@@ -57,8 +57,10 @@ type App struct {
 	Learning        *learning.Service
 	Recommendations *recommendations.Service
 
-	options Options
-	pools   []*pgxpool.Pool
+	options    Options
+	pools      []*pgxpool.Pool
+	bus        *messaging.Bus
+	publishers []*messaging.Module
 }
 
 // New connects the modules. The pools connect on first use, so it works without a database.
@@ -66,8 +68,8 @@ func New(options Options) (*App, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	a := &App{options: options}
-	bus := messaging.NewBus(options.Now)
+	bus := messaging.NewBus(options.Now, options.Log)
+	a := &App{options: options, bus: bus}
 	modules := map[string]*messaging.Module{}
 	for _, name := range []string{"identity", "catalog", "ordering", "payments", "learning", "recommendations"} {
 		pool, err := database.Open(options.DatabaseURL, name, options.PoolSize)
@@ -77,6 +79,9 @@ func New(options Options) (*App, error) {
 		}
 		a.pools = append(a.pools, pool)
 		modules[name] = bus.Module(name, pool)
+	}
+	for _, name := range []string{"catalog", "ordering", "payments", "learning"} {
+		a.publishers = append(a.publishers, modules[name])
 	}
 	a.Identity = identity.New(modules["identity"], identity.Options{RegistrationsPerAddress: options.RegistrationsPerAddress})
 	a.Catalog = catalog.New(modules["catalog"])
@@ -109,12 +114,40 @@ func (a *App) Ready(ctx context.Context) error {
 
 // Jobs is the background work. Every process runs it.
 func (a *App) Jobs() []worker.Job {
-	return []worker.Job{
+	jobs := []worker.Job{
 		{Name: "expire orders", Pause: time.Second, Run: a.Ordering.ExpireOrders},
 		{Name: "settle payments", Pause: time.Second, Run: a.Payments.Settle},
 		{Name: "delete expired rows", Pause: 10 * time.Minute, Run: a.Identity.DeleteExpired},
 	}
+	for _, module := range a.publishers {
+		jobs = append(jobs, module.Jobs()...)
+	}
+	return jobs
 }
+
+// Deliver sends events until no module has one that is due, for tests that do not want to wait
+// for the relay.
+func (a *App) Deliver(ctx context.Context) error {
+	for busy := true; busy; {
+		busy = false
+		for _, module := range a.publishers {
+			for {
+				found, err := module.Deliver(ctx)
+				if err != nil {
+					return err
+				}
+				if !found {
+					break
+				}
+				busy = true
+			}
+		}
+	}
+	return nil
+}
+
+// Subscriptions lists who listens to which event.
+func (a *App) Subscriptions() []messaging.Subscription { return a.bus.Subscriptions() }
 
 func (a *App) routes() httpapi.Routes {
 	callers := httpapi.Callers{Tokens: auth.Tokens{Secret: []byte(a.options.TokenSecret), Now: a.options.Now}}

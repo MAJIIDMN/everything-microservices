@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -43,7 +44,7 @@ func run(m *testing.M) int {
 	}
 	hasDatabase = len(databases) > 0
 	code := m.Run()
-	if err := uncheckedAnswers(); code == 0 && err != nil {
+	if err := errors.Join(uncheckedAnswers(), unsentEvents()); code == 0 && err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}

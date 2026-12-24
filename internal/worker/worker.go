@@ -15,7 +15,8 @@ import (
 
 type Job struct {
 	Name  string
-	Pause time.Duration // between two rounds
+	Pause time.Duration   // between two rounds
+	Wake  <-chan struct{} // ends a pause early. nil never does
 	Run   func(ctx context.Context) error
 }
 
@@ -39,6 +40,7 @@ func Start(log *slog.Logger, jobs ...Job) *Worker {
 				select {
 				case <-w.stop:
 					return
+				case <-job.Wake:
 				case <-time.After(job.Pause):
 				}
 			}

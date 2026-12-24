@@ -23,22 +23,32 @@ import (
 // Every step locks the order first and looks at its status, because events can be late.
 
 func (s *Service) listen() {
-	messaging.Subscribe(s.module, "PaymentCaptured", s.paymentCaptured)
-	messaging.Subscribe(s.module, "PaymentFailed", s.paymentFailed)
-	messaging.Subscribe(s.module, "PaymentRefunded", s.paymentRefunded)
-	messaging.Subscribe(s.module, "EnrolmentGranted", s.enrolmentGranted)
-	messaging.Subscribe(s.module, "EnrolmentRejected", s.enrolmentRejected)
-	messaging.Subscribe(s.module, "EnrolmentRevoked", s.enrolmentRevoked)
+	messaging.SubscribeInTx(s.module, "PaymentCaptured", s.paymentCaptured)
+	messaging.SubscribeInTx(s.module, "PaymentFailed", s.paymentFailed)
+	messaging.SubscribeInTx(s.module, "PaymentRefunded", s.paymentRefunded)
+	messaging.SubscribeInTx(s.module, "EnrolmentGranted", s.enrolmentGranted)
+	messaging.SubscribeInTx(s.module, "EnrolmentRejected", s.enrolmentRejected)
+	messaging.SubscribeInTx(s.module, "EnrolmentRevoked", s.enrolmentRevoked)
 }
 
-// orderEvent holds the fields that ordering reads from the events of payments and learning.
-type orderEvent struct {
+// These hold the fields that ordering reads.
+
+type paymentEvent struct {
+	OrderID   uuid.UUID `json:"order_id"`
+	PaymentID uuid.UUID `json:"payment_id"`
+}
+
+type paymentFailed struct {
 	OrderID     uuid.UUID `json:"order_id"`
-	PaymentID   uuid.UUID `json:"payment_id"`   // only from payments
-	FailureCode *string   `json:"failure_code"` // only of PaymentFailed
+	PaymentID   uuid.UUID `json:"payment_id"`
+	FailureCode *string   `json:"failure_code"`
 }
 
-func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+type enrolmentEvent struct {
+	OrderID uuid.UUID `json:"order_id"`
+}
+
+func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e paymentEvent) error {
 	q := s.queries.WithTx(tx)
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil {
@@ -62,7 +72,7 @@ func (s *Service) paymentCaptured(ctx context.Context, tx *messaging.Tx, e order
 	return tx.Publish(ctx, public.OrderPaid{OrderID: order.ID, PaymentID: e.PaymentID, UserID: order.UserID, CourseIDs: courseIDs})
 }
 
-func (s *Service) paymentFailed(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+func (s *Service) paymentFailed(ctx context.Context, tx *messaging.Tx, e paymentFailed) error {
 	return s.endAttempt(ctx, s.queries.WithTx(tx), e.OrderID, e.PaymentID, e.FailureCode)
 }
 
@@ -78,7 +88,7 @@ func (s *Service) endAttempt(ctx context.Context, q *store.Queries, orderID, pay
 // paymentRefunded ends an order that was never delivered. A delivered one ends when learning has
 // taken the courses back, because a learner keeps them until the order is refunded. The refund
 // of an earlier attempt changes nothing.
-func (s *Service) paymentRefunded(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+func (s *Service) paymentRefunded(ctx context.Context, tx *messaging.Tx, e paymentEvent) error {
 	q := s.queries.WithTx(tx)
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil || order.PaymentID == nil || *order.PaymentID != e.PaymentID {
@@ -93,7 +103,7 @@ func (s *Service) paymentRefunded(ctx context.Context, tx *messaging.Tx, e order
 	return nil
 }
 
-func (s *Service) enrolmentGranted(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+func (s *Service) enrolmentGranted(ctx context.Context, tx *messaging.Tx, e enrolmentEvent) error {
 	q := s.queries.WithTx(tx)
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil || order.Status != "paid" {
@@ -102,7 +112,7 @@ func (s *Service) enrolmentGranted(ctx context.Context, tx *messaging.Tx, e orde
 	return q.CompleteOrder(ctx, store.CompleteOrderParams{ID: order.ID, Now: s.module.Now()})
 }
 
-func (s *Service) enrolmentRejected(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+func (s *Service) enrolmentRejected(ctx context.Context, tx *messaging.Tx, e enrolmentEvent) error {
 	q := s.queries.WithTx(tx)
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil || order.Status != "paid" {
@@ -118,7 +128,7 @@ func (s *Service) enrolmentRejected(ctx context.Context, tx *messaging.Tx, e ord
 }
 
 // enrolmentRevoked is the last step of a refund. Learning only revokes what was paid back.
-func (s *Service) enrolmentRevoked(ctx context.Context, tx *messaging.Tx, e orderEvent) error {
+func (s *Service) enrolmentRevoked(ctx context.Context, tx *messaging.Tx, e enrolmentEvent) error {
 	q := s.queries.WithTx(tx)
 	order, err := q.LockOrder(ctx, e.OrderID)
 	if err != nil || !slices.Contains([]string{"paid", "completed", "refund_pending"}, order.Status) {

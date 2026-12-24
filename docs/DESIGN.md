@@ -1,6 +1,6 @@
 # Design: everything-microservices
 
-Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules and their schemas exist, the outbox is a plan. Stage 3 is a plan.
+Status: stage 1 works and stays at the tag `stage-1-monolith`. Stage 2 is being built on `main`: the modules, their schemas and the outbox exist, the checkout still shares one transaction. Stage 3 is a plan.
 Decisions made while building are in [adr/](adr/). The HTTP rules are in
 [API_CONTRACT.md](../contracts/API_CONTRACT.md).
 
@@ -147,7 +147,7 @@ flowchart LR
 |---|---|
 | `internal/modules/<name>` | One module: `api`, `domain`, `store`, and `public` where others may ask or listen |
 | `internal/app` | Puts the modules together: connections, who may call whom, routes, background jobs |
-| `internal/messaging` | Transactions of a module and the events between modules |
+| `internal/messaging` | Transactions of a module, the outbox, the inbox, and the relay between them |
 | `internal/httpapi` | What all routes share: reading and checking requests, errors, who is calling |
 | `internal/database` | Connection pools and all migrations |
 | `internal/arch` | The import rule between the modules, as a test |
@@ -155,7 +155,7 @@ flowchart LR
 
 `auth`, `config`, `logging`, `money`, `page`, `problem`, `worker`, `web` and `testdb` are small packages next to them. The payment provider's client moved to `modules/payments/provider`.
 
-Events are delivered in the transaction that publishes them for now, so a purchase is still all or nothing. The outbox replaces that.
+Each module that publishes has an `outbox`, and each that listens an `inbox`, see [ADR 0006](adr/0006-outbox-and-inbox.md). The relay runs in the application process and wakes up at each commit, see [ADR 0019](adr/0019-relay.md). The events of the checkout are still delivered in the transaction that publishes them.
 
 ### Stage 3: microservices
 
@@ -241,12 +241,12 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 | `learning.reviews` | id, user_id, course_id, rating, body, created_at | one per learner and course, rating 1 to 5 |
 | `recommendations.courses` | id and all that a list shows, status, version, sales | local copy, filled by events. Older versions are ignored |
 | `recommendations.purchases` | order_id, course_id, user_id, revoked | who bought what. Pairs are counted when somebody asks |
-| `<module>.outbox` | id, type, payload, occurred_at, trace_context, published_at | written with the state change |
-| `<module>.inbox` | event_id, consumer, processed_at | written with the handler's changes |
+| `<module>.outbox` | id, type, payload, occurred_at, published_at, attempts, next_attempt_at | written with the state change |
+| `<module>.inbox` | event_id, processed_at | written with the handler's changes |
 
 ## 6. Events
 
-Subject: `market.<module>.<EventName>.v1`. Envelope:
+On the broker of stage 3 the subject will be `market.<module>.<EventName>.v1`, and the envelope gets a `traceparent`. The envelope now:
 
 ```json
 {
@@ -256,7 +256,6 @@ Subject: `market.<module>.<EventName>.v1`. Envelope:
   "occurred_at": "2027-01-05T10:15:30Z",
   "source": "payments",
   "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
-  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
   "data": {}
 }
 ```
@@ -277,10 +276,10 @@ Subject: `market.<module>.<EventName>.v1`. Envelope:
 Rules:
 
 - Delivery is at least once. Every handler is idempotent through the inbox.
-- Order is guaranteed per subject only as far as the outbox id. Handlers that copy state ignore an older `course_version`.
+- No order is promised. Handlers that copy state ignore an older `course_version` or a lower `rating_count`, and an event about an unknown course fails and comes again.
 - Adding an optional field is allowed. Anything else needs `.v2`, published next to `.v1` until no consumer is left.
-- JSON Schemas live in `contracts/events/`. Producer and consumer tests both validate against them.
-- After 5 failed attempts with backoff an event goes to the dead-letter stream. `market events replay` sends it again.
+- JSON Schemas live in `contracts/events/`. They list every field. A listener ignores what it does not know. Tests check both what is sent and what is read.
+- A handler that fails is asked again after 1, 2, 4 and so on up to 60 seconds, without an end. In stage 3 an event goes to the dead-letter stream after 5 attempts, and `market events replay` sends it again.
 
 Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentRefunded` needs neither the learner nor the courses.
 
@@ -366,6 +365,8 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does a purchase work from the first page to the refund? | Ten journeys against a running stage, in a real browser or through the API, see [ADR 0017](adr/0017-end-to-end-tests.md) |
 | Can everybody use it? | axe on every screen in both themes, at 360 and 1280 px, and a journey with the keyboard |
 | Does it survive odd input? | Schemathesis in CI |
+| Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
+| Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, and let two relays compete |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |

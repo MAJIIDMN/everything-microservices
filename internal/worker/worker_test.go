@@ -18,7 +18,7 @@ func TestAFailedRoundIsLoggedAndRepeated(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var logs bytes.Buffer
 		rounds := 0
-		w := Start(slog.New(slog.NewTextHandler(&logs, nil)), Job{"broken", time.Second, func(context.Context) error {
+		w := Start(slog.New(slog.NewTextHandler(&logs, nil)), Job{Name: "broken", Pause: time.Second, Run: func(context.Context) error {
 			rounds++
 			if rounds == 1 {
 				panic("a bug")
@@ -42,8 +42,8 @@ func TestASlowJobDoesNotHoldUpAnother(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var rounds atomic.Int32
 		w := Start(slog.New(slog.DiscardHandler),
-			Job{"slow", time.Second, func(context.Context) error { time.Sleep(time.Minute); return nil }},
-			Job{"quick", time.Second, func(context.Context) error { rounds.Add(1); return nil }})
+			Job{Name: "slow", Pause: time.Second, Run: func(context.Context) error { time.Sleep(time.Minute); return nil }},
+			Job{Name: "quick", Pause: time.Second, Run: func(context.Context) error { rounds.Add(1); return nil }})
 		time.Sleep(10500 * time.Millisecond)
 		if got := rounds.Load(); got != 11 {
 			t.Errorf("%d rounds, want 11", got)
@@ -55,7 +55,7 @@ func TestASlowJobDoesNotHoldUpAnother(t *testing.T) {
 func TestAStopWaitsForTheCurrentRound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var finished atomic.Bool
-		w := Start(slog.New(slog.DiscardHandler), Job{"slow", time.Second, func(ctx context.Context) error {
+		w := Start(slog.New(slog.DiscardHandler), Job{Name: "slow", Pause: time.Second, Run: func(ctx context.Context) error {
 			time.Sleep(5 * time.Second)
 			finished.Store(ctx.Err() == nil)
 			return nil
@@ -69,7 +69,7 @@ func TestAStopWaitsForTheCurrentRound(t *testing.T) {
 
 func TestARoundThatHangsIsCancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		w := Start(slog.New(slog.DiscardHandler), Job{"hangs", time.Second, func(ctx context.Context) error {
+		w := Start(slog.New(slog.DiscardHandler), Job{Name: "hangs", Pause: time.Second, Run: func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
 		}})
@@ -79,5 +79,23 @@ func TestARoundThatHangsIsCancelled(t *testing.T) {
 		if err := w.Stop(grace); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("got %v", err)
 		}
+	})
+}
+
+func TestAWakeUpEndsThePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		wake := make(chan struct{}, 1)
+		var rounds atomic.Int32
+		w := Start(slog.New(slog.DiscardHandler), Job{Name: "waits", Pause: time.Hour, Wake: wake, Run: func(context.Context) error {
+			rounds.Add(1)
+			return nil
+		}})
+		time.Sleep(time.Second)
+		wake <- struct{}{}
+		time.Sleep(time.Second)
+		if got := rounds.Load(); got != 2 {
+			t.Errorf("%d rounds, want 2", got)
+		}
+		_ = w.Stop(t.Context())
 	})
 }

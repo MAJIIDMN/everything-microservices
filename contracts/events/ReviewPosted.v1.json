@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ReviewPosted.v1.json",
+  "title": "ReviewPosted",
+  "description": "A course has a new review, and with it a new rating.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "ReviewPosted"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "learning"
+    },
+    "subject": {
+      "pattern": "^course:"
+    },
+    "data": {
+      "properties": {
+        "course_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rating_avg": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "rating_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Only grows. A listener ignores a lower one than it knows."
+        }
+      },
+      "required": [
+        "course_id",
+        "rating_avg",
+        "rating_count"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "ReviewPosted",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "learning",
+      "subject": "course:0193f0bf-2222-7abc-8def-000000000002",
+      "data": {
+        "course_id": "0193f0bf-2222-7abc-8def-000000000002",
+        "rating_avg": 4.5,
+        "rating_count": 2
+      }
+    }
+  ]
+}

@@ -70,11 +70,11 @@ func TestAModuleReadsItsOwnTablesOnly(t *testing.T) {
 	}
 	want := map[string][]string{
 		"identity":        {"identity.rate_limit_hits", "identity.refresh_tokens", "identity.users"},
-		"catalog":         {"catalog.categories", "catalog.course_cards", "catalog.courses", "catalog.lessons"},
-		"ordering":        {"ordering.cart_items", "ordering.order_lines", "ordering.orders"},
-		"payments":        {"payments.payments", "payments.provider_events"},
-		"learning":        {"learning.enrolments", "learning.progress", "learning.reviews"},
-		"recommendations": {"recommendations.courses", "recommendations.purchases"},
+		"catalog":         {"catalog.categories", "catalog.course_cards", "catalog.courses", "catalog.inbox", "catalog.lessons", "catalog.outbox"},
+		"ordering":        {"ordering.cart_items", "ordering.inbox", "ordering.order_lines", "ordering.orders", "ordering.outbox"},
+		"payments":        {"payments.inbox", "payments.outbox", "payments.payments", "payments.provider_events"},
+		"learning":        {"learning.enrolments", "learning.inbox", "learning.outbox", "learning.progress", "learning.reviews"},
+		"recommendations": {"recommendations.courses", "recommendations.inbox", "recommendations.purchases"},
 	}
 	for _, module := range modules {
 		if got := readable(t, url, module); !slices.Equal(got, want[module]) {

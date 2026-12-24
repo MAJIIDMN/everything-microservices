@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PaymentFailed.v1.json",
+  "title": "PaymentFailed",
+  "description": "An attempt to pay ended without money.",
+  "$ref": "envelope.json",
+  "properties": {
+    "type": {
+      "const": "PaymentFailed"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "payments"
+    },
+    "subject": {
+      "pattern": "^order:"
+    },
+    "data": {
+      "properties": {
+        "payment_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "failure_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null when the provider gave no reason."
+        }
+      },
+      "required": [
+        "payment_id",
+        "order_id",
+        "failure_code"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "id": "0193f0c2-7c1e-7b7e-9a57-0f7f6b1f2a11",
+      "type": "PaymentFailed",
+      "version": 1,
+      "occurred_at": "2027-01-05T10:15:30Z",
+      "source": "payments",
+      "subject": "order:0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+      "data": {
+        "payment_id": "0193f0c2-7000-7b7e-9a57-0f7f6b1f2a11",
+        "order_id": "0193f0c2-6a10-7d52-8f1e-2a9d3c4b5e6f",
+        "failure_code": "card_declined"
+      }
+    }
+  ]
+}
