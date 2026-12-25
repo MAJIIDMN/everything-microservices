@@ -26,6 +26,10 @@ The three stages will be measured against each other. Whatever watches the shop 
 
 **Five alerts look at the metrics.** Orders that are stuck, an old outbox, a listener that is behind, dead letters, and no metrics at all. Each names a part of the runbook, and `promtool` tries them against made-up numbers in CI. Prometheus shows them on its page. An Alertmanager that writes to somebody is left out, because this repository has nobody to write to.
 
+**One failed look does not silence the others.** The library sends no number at all when a callback returns an error. A broker that is away would then hide the age of the outbox, which is what its alert looks at. So the callbacks log an error and return none.
+
+**The core reports the lag of every consumer**, not only of its own modules. A service that has stopped cannot say how much waits for it.
+
 ## Alternatives
 
 - **Only a request id in the logs.** It is still there. It ends at the outbox, which is where the interesting part begins.

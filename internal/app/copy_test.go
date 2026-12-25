@@ -219,6 +219,10 @@ func TestTheServiceCatchesUp(t *testing.T) {
 	if report.Err() != nil || report.Behind == 0 || len(report.Moving) != 0 {
 		t.Errorf("a service that is behind is no mistake, and hides none: %s", report)
 	}
+	// A service that is away cannot tell how much waits for it, so the core does.
+	if waiting := s.gauges()["market.consumer.lag recommendations-service"]; waiting == 0 {
+		t.Error("nobody sees that the service is behind")
+	}
 	s.deliver()
 	s.same("after the break", ada, bob, courses...)
 	if report := s.audit(); report.Err() != nil || report.Behind != 0 {

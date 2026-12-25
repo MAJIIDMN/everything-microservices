@@ -173,6 +173,26 @@ func TestWhatWaitsIsMeasured(t *testing.T) {
 	}
 }
 
+// The library sends nothing at all when one look fails. But an outage of the broker is just when somebody
+// has to see how old the outbox gets.
+func TestAnOutageDoesNotSilenceTheMetrics(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	s.gauges() // the consumers are known before the broker goes
+	s.eventsWait.Store(true)
+	ada.do("POST", orderURL(order)+"/cancel", nil).want(200)
+	s.wait(2 * time.Minute)
+	s.broker.Cut()
+	found := s.gauges()
+	if found["market.outbox.age ordering"] < 120 {
+		t.Errorf("nobody sees that an event waits: %v", found)
+	}
+	if _, ok := found["market.orders.stuck paid"]; !ok {
+		t.Errorf("nobody sees the orders: %v", found)
+	}
+}
+
 func TestARouteIsMeasuredByItsPattern(t *testing.T) {
 	_, times := record()
 	s := newShop(t)

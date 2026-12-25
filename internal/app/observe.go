@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -20,7 +21,10 @@ func (a *App) Observe(meter metric.Meter) error {
 		for state, number := range numbers {
 			to.ObserveInt64(stuck, number, metric.WithAttributes(attribute.String("state", state)))
 		}
-		return err
+		if err != nil {
+			otel.Handle(err) // not returned, or the library would send none of the other numbers either
+		}
+		return nil
 	}, stuck)
 	return errors.Join(err, a.Bus.Observe(meter, a.Publishers))
 }

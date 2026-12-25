@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
@@ -47,31 +48,53 @@ func (b *Bus) Observe(meter metric.Meter, senders []*Module) error {
 				to.ObserveFloat64(age, seconds.Seconds(), metric.WithAttributes(attribute.String("module", module.Name)))
 			}
 		}
+		observeLag := func(info *jetstream.ConsumerInfo) {
+			to.ObserveInt64(lag, int64(info.NumPending)+int64(info.NumAckPending), metric.WithAttributes(attribute.String("consumer", info.Name)))
+		}
 		consumers, err := b.consumers(ctx)
-		if err != nil {
-			return errors.Join(append(errs, err)...)
-		}
-		for name, consumer := range consumers {
-			info, err := consumer.Info(ctx)
-			if errors.Is(err, jetstream.ErrConsumerNotFound) { // its module was retired, or the broker has lost its disk
-				b.forgetConsumers()
-				continue
+		errs = append(errs, err)
+		if b.StreamsOfOthers {
+			for _, consumer := range consumers {
+				info, err := consumer.Info(ctx)
+				if errors.Is(err, jetstream.ErrConsumerNotFound) { // the broker has lost its disk
+					b.forgetConsumers()
+					continue
+				}
+				errs = append(errs, err)
+				if err == nil {
+					observeLag(info)
+				}
 			}
-			errs = append(errs, err)
-			if err == nil {
-				to.ObserveInt64(lag, int64(info.NumPending)+int64(info.NumAckPending), metric.WithAttributes(attribute.String("consumer", name)))
-			}
+		} else if err == nil {
+			errs = append(errs, b.observeStreams(ctx, observeLag, func(letters int64) { to.ObserveInt64(dead, letters) }))
 		}
-		if !b.StreamsOfOthers {
-			stream, err := b.broker.js.Stream(ctx, b.broker.deadName())
-			errs = append(errs, err)
-			if err == nil {
-				to.ObserveInt64(dead, int64(stream.CachedInfo().State.Msgs))
-			}
+		if err := errors.Join(errs...); err != nil {
+			// Not returned: the library would then send none of the numbers. Those that are there count
+			// most when something is away.
+			otel.Handle(err)
 		}
-		return errors.Join(errs...)
+		return nil
 	}, age, lag, dead)
 	return err
+}
+
+// observeStreams looks at both streams, which is up to the core. It sees every consumer, also that of a
+// service that is away and cannot tell how much waits for it.
+func (b *Bus) observeStreams(ctx context.Context, lag func(*jetstream.ConsumerInfo), dead func(letters int64)) error {
+	events, err1 := b.broker.js.Stream(ctx, b.broker.name)
+	letters, err2 := b.broker.js.Stream(ctx, b.broker.deadName())
+	if err := errors.Join(err1, err2); err != nil {
+		if errors.Is(err, jetstream.ErrStreamNotFound) { // the broker has lost its disk
+			b.forgetConsumers()
+		}
+		return err
+	}
+	dead(int64(letters.CachedInfo().State.Msgs))
+	consumers := events.ListConsumers(ctx)
+	for info := range consumers.Info() {
+		lag(info)
+	}
+	return consumers.Err()
 }
 
 // OutboxAge is how long the oldest event of the module waits for the broker. It is 0 when none waits,
