@@ -249,12 +249,16 @@ func (b *Broker) bury(ctx context.Context, listener string, sequence uint64, pay
 }
 
 // DeadLetters lists the events that wait for somebody to look at them.
-func (b *Bus) DeadLetters(ctx context.Context) ([]DeadLetter, error) {
+func (b *Bus) DeadLetters(ctx context.Context) (letters []DeadLetter, err error) {
+	defer func() {
+		if err != nil && !b.broker.conn.IsConnected() {
+			err = ErrNoBroker // the client has several errors for this
+		}
+	}()
 	stream, err := b.deadStream(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var letters []DeadLetter
 	for next := uint64(1); ; {
 		message, err := stream.GetMsg(ctx, next, jetstream.WithGetMsgSubject(b.broker.deadName()+".>"))
 		if errors.Is(err, jetstream.ErrMsgNotFound) {

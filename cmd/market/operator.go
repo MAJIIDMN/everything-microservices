@@ -115,10 +115,8 @@ func waitFor(ctx context.Context, broker interface{ Ready(context.Context) error
 func operate(ctx context.Context, command string, cfg config.Config, shop *app.App) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	if err := waitFor(ctx, shop.Bus); err != nil {
-		return err
-	}
-	if command == "audit" {
+	err := waitFor(ctx, shop.Bus)
+	if command == "audit" { // it says by itself what it misses without the broker
 		report, err := audit.Run(ctx, audit.Sources{DatabaseURL: cfg.DatabaseURL, PaymentsDatabaseURL: cfg.PaymentsDatabaseURL,
 			RecommendationsDatabaseURL: cfg.RecommendationsDatabaseURL, Bus: shop.Bus})
 		if err != nil {
@@ -126,6 +124,9 @@ func operate(ctx context.Context, command string, cfg config.Config, shop *app.A
 		}
 		fmt.Print(report)
 		return report.Err()
+	}
+	if err != nil {
+		return err
 	}
 	letters, err := shop.Bus.DeadLetters(ctx)
 	if err != nil {

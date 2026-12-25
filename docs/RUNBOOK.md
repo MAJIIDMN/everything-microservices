@@ -9,7 +9,7 @@ dc="docker compose --file deploy/compose.stage3.yaml"
 
 ## Where to look first
 
-Start with the audit. It compares orders, payments, courses and copies, changes nothing and can run at any time.
+Start with the audit. It compares orders, payments, courses and copies, changes nothing and can run at any time, also without the broker. `$dc run --rm operator help` lists the other commands.
 
 ```bash
 $dc run --rm operator audit
@@ -24,6 +24,7 @@ $dc run --rm operator audit
 | events that failed | [Dead letters](#there-are-dead-letters) |
 | events wait for the recommendations service | [Recommendations](#the-recommendations-service-is-lost) |
 | payments is moving between the core and its service | [Cut-over](#a-cut-over-has-to-go-back) |
+| the broker does not answer | The databases were compared, the dead letters were not. [Bring the broker back](#the-outbox-grows), then look again |
 | mismatches | Keep the output. It names the rows, and none of the cases below should leave one |
 
 With `make up OBSERVE=1`, Prometheus watches the same signs. <http://127.0.0.1:18087/alerts> shows which alert is on, and each one names the part of this page that helps:

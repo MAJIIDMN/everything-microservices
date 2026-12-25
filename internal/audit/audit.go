@@ -35,14 +35,18 @@ type Report struct {
 	Behind                       int      // events that the recommendations service has not handled yet
 	Moving                       []string // orders that wait for a payment, an event or a refund
 	Mismatches                   []string
+	NoBroker                     bool // so nobody knows whether there are dead letters
 }
 
 // Err returns an error when something does not fit together.
 func (r Report) Err() error {
-	if len(r.Mismatches) == 0 {
-		return nil
+	switch {
+	case len(r.Mismatches) > 0:
+		return fmt.Errorf("%d mismatches", len(r.Mismatches))
+	case r.NoBroker:
+		return fmt.Errorf("the databases fit together, but %w", messaging.ErrNoBroker)
 	}
-	return fmt.Errorf("%d mismatches", len(r.Mismatches))
+	return nil
 }
 
 func (r Report) String() string {
@@ -58,6 +62,9 @@ func (r Report) String() string {
 	fmt.Fprintf(&text, "%d mismatches\n", len(r.Mismatches))
 	for _, line := range r.Mismatches {
 		fmt.Fprintf(&text, "  %s\n", line)
+	}
+	if r.NoBroker {
+		text.WriteString("the broker does not answer, so dead letters are missing here\n")
 	}
 	return text.String()
 }
@@ -194,11 +201,13 @@ type Sources struct {
 
 // Run looks at the databases and at the dead letters.
 func Run(ctx context.Context, from Sources) (Report, error) {
+	var report Report
 	letters, err := from.Bus.DeadLetters(ctx)
-	if err != nil {
+	if errors.Is(err, messaging.ErrNoBroker) {
+		report.NoBroker = true // an outage is when somebody needs the rest most
+	} else if err != nil {
 		return Report{}, fmt.Errorf("dead letters: %w", err)
 	}
-	var report Report
 	for _, letter := range letters {
 		report.Mismatches = append(report.Mismatches,
 			fmt.Sprintf("dead letter: %s failed on %s %s: %s", letter.Listener, letter.Event.Type, letter.Event.ID, letter.Reason))

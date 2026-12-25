@@ -2,12 +2,14 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MAJIIDMN/everything-microservices/internal/audit"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 )
 
 func (s *shop) audit() audit.Report {
@@ -94,6 +96,29 @@ func TestTheAuditNamesADeadLetter(t *testing.T) {
 		t.Errorf("after the replay: %s", report)
 	}
 	wantState(ada, order, "completed", "captured")
+}
+
+// During an outage of the broker the databases can still be compared, and that is when somebody asks.
+func TestTheAuditWorksWithoutTheBroker(t *testing.T) {
+	s := newShop(t)
+	s.own(s.signedIn("ada", "learner"), s.addCourse(course{}))
+	s.broker.Cut()
+	defer s.broker.Restore()
+	for s.app.Bus.Ready(t.Context()) == nil {
+		time.Sleep(time.Millisecond)
+	}
+	report := s.audit()
+	if report.Orders != 1 || len(report.Mismatches) != 0 || !report.NoBroker || !strings.Contains(report.String(), "dead letters are missing") {
+		t.Errorf("%s", report)
+	}
+	if err := report.Err(); !errors.Is(err, messaging.ErrNoBroker) {
+		t.Errorf("a script would take it for a full audit: %v", err)
+	}
+	s.exec("UPDATE catalog.courses SET sales = 7")
+	if report := s.audit(); len(report.Mismatches) == 0 || report.Err().Error() == "" {
+		t.Errorf("a mismatch is not found: %s", report)
+	}
+	s.exec("UPDATE catalog.courses SET sales = 1")
 }
 
 // Old events and notes are deleted. The audit then knows less, and must not take that for a mistake.

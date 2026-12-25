@@ -406,7 +406,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - Logs are JSON. The lines of a request have its `request_id`, and its `trace_id` when there is one. The lines of a failed event have its id, its type and the module. No emails, tokens or webhook bodies.
 - `make up OBSERVE=1` adds Jaeger and Prometheus, see [ADR 0024](adr/0024-traces-and-metrics.md). They are off by default. Prometheus has alerts for stuck orders, an old outbox, a listener that is behind and dead letters.
 - Metrics: `http.server.request.duration` by route and status, `market.outbox.age` by module, `market.consumer.lag` by listener, `market.dead_letters`, and `market.orders.stuck` by state for orders that wait more than 5 minutes.
-- `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
+- `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Without the broker it compares the rest and fails, so that no script takes it for a full audit. Run it after a crash or a migration.
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
 - `market cutover recommendations 10`: section 7. Any share from 0 to 100.
 - `market retire payments`: section 7. Only looks. With `for good` it removes the old tables, and there is no way back.
