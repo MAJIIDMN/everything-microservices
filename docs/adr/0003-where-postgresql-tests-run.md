@@ -15,3 +15,4 @@ Tests that need PostgreSQL skip themselves when `MARKET_TEST_DATABASE_URL` is no
 - `make test` stays free of Docker and covers what needs no database.
 - `make test-pg` runs all tests, also those without a database. It can run several times in parallel.
 - The container has `fsync` off. It is unfit for measurements.
+- Its password is hashed once and not 4096 times (`scram_iterations=1`), because the tests log in thousands of times. A wrong password is still refused.

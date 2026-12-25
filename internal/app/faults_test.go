@@ -115,7 +115,7 @@ func randomRun(t *testing.T, seed uint64) {
 			x.surprise(step)
 		case action == 13:
 			// Some events wait longer, so that others overtake them.
-			x.everywhere("TRUNCATE faults.broken_writes")
+			x.everywhere("DELETE FROM faults.broken_writes")
 			for _, module := range []string{"ordering", "payments", "learning"} {
 				if module == "payments" && x.standsStill() {
 					continue // the database refuses it, as it should
@@ -153,7 +153,7 @@ func randomRun(t *testing.T, seed uint64) {
 	x.fault.Store(noFault)
 	x.called.Store(noFault)
 	x.service.stopped.Store(false)
-	x.everywhere("TRUNCATE faults.broken_writes")
+	x.everywhere("DELETE FROM faults.broken_writes")
 	x.webhooksWork.Store(true)
 	x.reconnect()
 	x.cutover(x.chance(50))     // whatever the moves before have left behind
@@ -293,7 +293,7 @@ func (x *trouble) everywhere(sql string) {
 // breakWrites lets a few of the next writes of events fail. Their transactions roll back, as if
 // the process had died there.
 func (x *trouble) breakWrites() {
-	x.everywhere("TRUNCATE faults.broken_writes")
+	x.everywhere("DELETE FROM faults.broken_writes")
 	for range x.random.IntN(3) {
 		x.everywhere(fmt.Sprintf("INSERT INTO faults.broken_writes SELECT last_value + %d FROM faults.writes", 1+x.random.IntN(8)))
 	}

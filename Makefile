@@ -153,11 +153,13 @@ rollback:
 down: ## Stops all stages. Their data stays, `docker volume ls --filter name=everything-ms` lists it
 	for stage in 1 2 3; do STAGE_SOURCE=. docker compose --file deploy/compose.stage$$stage.yaml down --remove-orphans; done
 
-# The data lives in memory and is gone after `make db-down`.
+# The data lives in memory and is gone after `make db-down`. The tests log in thousands of times, and hashing this
+# password 4096 times for each login would take a sixth of their time.
 db-up: broker-up ## Throwaway PostgreSQL on 127.0.0.1:18433, and the broker
 	docker run --detach --rm --name $(PG_CONTAINER) --memory 1536m \
 		--publish 127.0.0.1:$(PG_PORT):5432 --tmpfs /var/lib/postgresql/data:size=1200m \
 		--env POSTGRES_USER=market --env POSTGRES_PASSWORD=throwaway --env POSTGRES_DB=market \
+		--env POSTGRES_INITDB_ARGS='-c scram_iterations=1' \
 		$(PG_IMAGE) -c fsync=off -c max_connections=300 -c max_wal_size=128MB
 	timeout 30 sh -c 'until docker exec $(PG_CONTAINER) pg_isready -q -h 127.0.0.1 -U market; do sleep 0.3; done'
 	docker exec $(PG_CONTAINER) createdb -U market payments

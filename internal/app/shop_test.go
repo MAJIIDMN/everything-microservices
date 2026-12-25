@@ -83,9 +83,14 @@ func newShop(t *testing.T) *shop {
 	s.stream = testnats.Name(t, testnats.URL(t))
 	s.copy.db = openPool(t, s.urls.recommendations, 4)
 	for _, db := range []*pgxpool.Pool{s.db, s.service.db, s.copy.db} {
-		_, err := db.Exec(context.Background(), `DO $$ BEGIN
-			EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables
-				WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories', 'ownership'));
+		// TRUNCATE makes new files for every table and index, and takes three times as long for a few rows.
+		_, err := db.Exec(context.Background(), `DO $$ DECLARE place record;
+		BEGIN
+			SET LOCAL session_replication_role = replica; -- in any order, without foreign keys and triggers
+			FOR place IN SELECT schemaname, tablename FROM pg_tables
+				WHERE schemaname = ANY(current_schemas(false)) AND tablename NOT IN ('schema_migrations', 'categories', 'ownership') LOOP
+				EXECUTE format('DELETE FROM %I.%I', place.schemaname, place.tablename);
+			END LOOP;
 		END $$`)
 		if err != nil {
 			t.Fatal(err)
