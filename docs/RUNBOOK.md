@@ -51,6 +51,17 @@ $dc exec payments-db psql -U payments -c "SELECT id, order_id, status, provider_
 
 Do not set a status by hand. The order, the payment and the access to the course live in three modules, and the next event would meet a state that no code path makes. Remove the cause, and the order goes on by itself.
 
+## The core is too slow
+
+Start a second one. The gateway finds it within a second and gives it every second request:
+
+```bash
+$dc up --detach --wait --no-recreate --scale core=2 core
+$dc up --detach --wait --no-recreate --scale core=1 core # and back
+```
+
+Both use the same database, so this helps when the programs are busy and not when PostgreSQL is. `docker stats` tells which of them it is.
+
 ## The outbox grows
 
 Every event waits in the outbox of its module until the broker has stored it. A growing outbox means that the broker does not answer or refuses to store.

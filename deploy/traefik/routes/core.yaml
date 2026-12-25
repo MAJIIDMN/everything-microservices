@@ -6,12 +6,26 @@ http:
       rule: PathPrefix(`/`)
       priority: 1
       service: core
+      middlewares: [other-core]
+  middlewares:
+    # The gateway needs a second to notice that a core is gone. Until then a request that found nobody
+    # goes to the other one. One that a core has received is never sent twice.
+    other-core:
+      retry:
+        attempts: 4 # other requests move the turn on, so a second try can meet the same core
   services:
     core:
       loadBalancer:
         serversTransport: neighbours
         servers:
-          - url: http://core:8080
+          # A name for each program. With one name for all of them, the gateway would keep its connections to
+          # the first one. The second one is not there most of the time, and the check leaves it out.
+          - url: http://{{ env "SHOP" }}-core-1:8080
+          - url: http://{{ env "SHOP" }}-core-2:8080
+        healthCheck:
+          path: /healthz
+          interval: 1s
+          timeout: 3s
     payments:
       loadBalancer:
         serversTransport: neighbours

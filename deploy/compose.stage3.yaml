@@ -94,7 +94,9 @@ services:
       TRAEFIK_PROVIDERS_FILE_WATCH: "true"
       TRAEFIK_GLOBAL_CHECKNEWVERSION: "false"
       TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE: "false"
-      TRAEFIK_LOG_LEVEL: WARN
+      TRAEFIK_LOG_LEVEL: WARN # it warns once per second while there is only one core
+      SHOP: ${STAGE3_NAME:-everything-ms} # for the names of the cores in core.yaml
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
     networks:
       front: { ipv4_address: "${STAGE3_SUBNET:-10.231.18}.2" } # the core trusts this address alone
     healthcheck:

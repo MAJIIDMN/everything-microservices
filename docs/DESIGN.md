@@ -427,7 +427,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Do the services work as services? | The same tests run a second time with payments and recommendations in their own databases and broker connections. Others lose the question or the answer of a call, and each service runs alone in a test without any core |
 | Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service |
 | Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
-| Is a purchase lost when servers die? | In a running stage 3 a crowd buys courses while databases, broker and programs restart or are killed, while a second core comes and goes, and while cut-overs die. Afterwards the money at the provider is compared with every order |
+| Is a purchase lost when servers die? | In a running stage 3 a crowd buys courses while databases, broker and programs restart or are killed, while a second core comes, takes its half of the requests and goes, and while cut-overs die. Afterwards the money at the provider is compared with every order |
 | Does an outage stay where it is? | Containers are stopped and paused in a running stage 3 while a learner browses, orders and pays |
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
@@ -443,5 +443,5 @@ Nothing here is measured yet. These are the places to look at first:
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
 - Every event is an insert and two updates in PostgreSQL, and an insert for each listener. The outbox needs a clean-up before it needs a broker.
-- A second core program works, and it takes over when the first one dies. But the gateway knows one address for both and keeps its open connections, so the new one gets far fewer requests. List each program in `deploy/traefik/routes/core.yaml` before you count on more of them.
+- A second core gets half of the requests, and it takes over when the first one dies, see [ADR 0020](adr/0020-gateway.md). `docker compose up --scale core=2` starts it. All cores share one database, so that is the next limit.
 - Password hashes take one processor core each. Logins are the first thing that needs more machines.

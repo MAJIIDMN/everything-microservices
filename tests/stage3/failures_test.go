@@ -221,30 +221,52 @@ func TestNoPurchaseIsLostWhenServersRestart(t *testing.T) {
 	c.settle()
 }
 
-// The gateway keeps its connections, so a second core gets few requests until the first one leaves.
+// A second core gets its half at once, also when the gateway has open connections to the first one.
 func TestTwoCoresShareTheWork(t *testing.T) {
 	gateway(t)
 	defer up(t, "--scale", "core=1", "core")
-	up(t, "--scale", "core=2", "core")
 	c := newCrowd(t, 6)
-	c.buysOn()
-	c.buysOn()
-	logs := compose(t, "logs", "--no-color", "--since", "10s", "core")
-	for _, name := range []string{"core-1 ", "core-2 "} {
-		if !strings.Contains(logs, name) {
-			t.Errorf("%s does nothing", name)
-		}
-	}
+	c.buysOn() // the first one alone
+	up(t, "--scale", "core=2", "core")
+	c.sharedFairly()
 	first := os.Getenv("STAGE3_NAME") + "-core-1"
 	if output, err := exec.Command("docker", "kill", first).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}
 	c.buysOn() // from the second one alone
 	up(t, "--scale", "core=2", "core")
-	c.buysOn()
+	c.sharedFairly()                   // the first one is a full member again
 	up(t, "--scale", "core=1", "core") // the second one leaves
 	c.buysOn()
 	c.settle()
+}
+
+// sharedFairly counts the requests that each of the two cores answers while the crowd buys.
+func (c *crowd) sharedFairly() {
+	c.t.Helper()
+	answered := func(core string) int {
+		output, err := exec.Command("docker", "logs", os.Getenv("STAGE3_NAME")+"-"+core).CombinedOutput()
+		if err != nil {
+			c.t.Fatalf("%v: %s", err, output)
+		}
+		return strings.Count(string(output), " /v1/")
+	}
+	for _, core := range []string{"core-1", "core-2"} { // the gateway looks for a new one once per second
+		for before, started := answered(core), time.Now(); answered(core) == before; time.Sleep(50 * time.Millisecond) {
+			if time.Since(started) > 5*time.Second {
+				c.t.Fatalf("%s does nothing", core)
+			}
+		}
+	}
+	first, second := answered("core-1"), answered("core-2")
+	for range 3 {
+		c.buysOn()
+	}
+	first, second = answered("core-1")-first, answered("core-2")-second
+	c.t.Logf("the cores answered %d and %d requests", first, second)
+	if all := first + second; all < 50 || min(first, second) < all*45/100 {
+		c.t.Errorf("of %d requests the first core answered %d and the second one %d", all, first, second)
+	}
 }
 
 // manyPayments adds failed attempts from long ago that nobody has asked the provider about yet.
