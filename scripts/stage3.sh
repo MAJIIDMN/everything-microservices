@@ -25,7 +25,7 @@ export BASE_URL=http://127.0.0.1:$STAGE3_PORT PROVIDER_URL=http://127.0.0.1:$STA
 stop() {
   status=$?
   trap - EXIT
-  if [ $status -ne 0 ]; then docker compose logs --no-color core payments recommendations fakepay gateway 2>&1 | grep -v '"level":"INFO"' | tail -n 200 >&2 || true; fi
+  if [ $status -ne 0 ]; then docker compose logs --no-color core payments recommendations fakepay gateway 2>&1 | grep -v -e '"level":"INFO"' -e 'Health check failed' | tail -n 200 >&2 || true; fi
   docker compose down --volumes --timeout 25 2>/dev/null
   rm -r "$work"
   exit $status
