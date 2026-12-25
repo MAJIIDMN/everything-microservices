@@ -160,7 +160,7 @@ Each module that publishes has an `outbox`, and each that listens an `inbox`, se
 Known limits of stage 2, next to those of stage 1:
 
 - When all six reports about a change get lost, the shop learns of it with the next recheck. A change more than 30 days after the end of a payment stays unknown then, and `market audit` does not see it either, see [ADR 0022](adr/0022-rechecks.md). The tags of stage 1 and stage 2 have no rechecks.
-- Sent events and the notes in the inboxes are never deleted.
+- Sent events and the notes in the inboxes are never deleted at the tag of stage 2. On `main` they go after three months.
 - Both stages cannot serve at the same time. The switch needs a restart.
 - After a crash, the events that were on their way wait for up to 30 seconds.
 
@@ -278,7 +278,7 @@ Money is an integer in minor units with a currency column. Ids are UUIDv7. All t
 | `recommendations.courses` | id and all that a list shows, status, version, sales | local copy, filled by events. Older versions are ignored |
 | `recommendations.purchases` | order_id, course_id, user_id, revoked | who bought what. Pairs are counted when somebody asks |
 | `<module>.outbox` | id, type, payload, occurred_at, published_at, attempts, next_attempt_at | written with the state change. `published_at` is when the broker had it |
-| `<module>.inbox` | event_id, processed_at | written with the handler's changes |
+| `<module>.inbox` | event_id, processed_at | written with the handler's changes. Kept for 92 days, and sent events for 91 |
 
 ## 6. Events
 
@@ -315,6 +315,7 @@ Rules:
 - No order is promised. Handlers that copy state ignore an older `course_version` or a lower `rating_count`, and an event about an unknown course fails and comes again.
 - Adding an optional field is allowed. Anything else needs `.v2`, published next to `.v1` until no consumer is left.
 - JSON Schemas live in `contracts/events/`. They list every field. A listener ignores what it does not know. Tests check both what is sent and what is read.
+- An event that is older than 90 days is refused, because the note about it may be deleted, see [ADR 0006](adr/0006-outbox-and-inbox.md).
 - An event counts as sent when the broker has stored it, and as handled when the transaction of the listener has committed.
 - A handler that fails is asked again after 1, 2, 4 and 8 seconds, and the events behind it go on. After 5 attempts the event goes to the dead letters, and `market events replay` sends it again.
 
@@ -423,7 +424,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does it survive odd input? | Schemathesis in CI, and fuzz tests for each part that reads what a stranger sends |
 | Do sender and listener agree on an event? | Every event that a test causes is checked against its schema, and the example of each schema goes through each listener's type |
 | Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, and with moves that die, each with an audit |
-| Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
+| Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, also after months, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
 | Do the services work as services? | The same tests run a second time with payments and recommendations in their own databases and broker connections. Others lose the question or the answer of a call, and each service runs alone in a test without any core |
 | Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service |
 | Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
@@ -442,6 +443,6 @@ Nothing here is measured yet. These are the places to look at first:
 - Course search and "bought together" read more rows with every sale. The next step is a table of pairs that events fill.
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
-- Every event is an insert and two updates in PostgreSQL, and an insert for each listener. The outbox needs a clean-up before it needs a broker.
+- Every event is an insert and two updates in PostgreSQL, and an insert for each listener. The tables keep three months of them. With many more events, partitions by month are the next step.
 - A second core gets half of the requests, and it takes over when the first one dies, see [ADR 0020](adr/0020-gateway.md). `docker compose up --scale core=2` starts it. All cores share one database, so that is the next limit.
 - Password hashes take one processor core each. Logins are the first thing that needs more machines.

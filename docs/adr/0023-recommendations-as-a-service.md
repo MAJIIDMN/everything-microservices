@@ -13,7 +13,7 @@ Two questions stay. Where does a new service get the data from before its first 
 **The service starts with a copy from the core.** Replaying all events would be nicer, and it does not work here:
 
 - The broker keeps an event only until every consumer has handled it, see [ADR 0010](0010-nats-jetstream.md). A new consumer finds the few events that somebody else has not finished yet, and nothing older.
-- The outboxes hold every event since stage 2, but nothing of stage 1. Its courses and sales became rows in a migration, without events. A replay would send sales of courses that nobody has introduced.
+- The outboxes hold the events of 91 days, and nothing of stage 1. Its courses and sales became rows in a migration, without events. A replay would send sales of courses that nobody has introduced.
 
 **The copy brings the list of events that are in it.** `market cutover recommendations 10` copies three tables from one moment of the core: courses, purchases, and the inbox. The order of the steps keeps every event:
 

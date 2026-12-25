@@ -24,13 +24,13 @@ const (
 	giveUp   = 20 * time.Second // earlier than that, so that two never work on the same event
 )
 
-// Relays are the jobs that send the events of this module.
+// Relays are the jobs that send the events of this module, and one that deletes old ones.
 func (m *Module) Relays() []worker.Job {
-	jobs := make([]worker.Job, relays)
-	for i := range jobs {
+	jobs := []worker.Job{{Name: "delete sent events of " + m.Name, Pause: cleaningPause, Run: m.DeleteSent}}
+	for range relays {
 		// A new event wakes a relay. The pause finds what was not sent the first time, and what
 		// another process has left behind.
-		jobs[i] = worker.Job{Name: "send events of " + m.Name, Pause: time.Second, Wake: m.wake, Run: m.sendAll}
+		jobs = append(jobs, worker.Job{Name: "send events of " + m.Name, Pause: time.Second, Wake: m.wake, Run: m.sendAll})
 	}
 	return jobs
 }

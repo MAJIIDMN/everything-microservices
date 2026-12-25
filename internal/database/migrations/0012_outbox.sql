@@ -1,8 +1,6 @@
 -- The way of an event: written into the outbox of its module together with the change that it
 -- tells, sent by the relay, and noted in the inbox of each listener together with its reaction.
---
--- shortcut: nobody deletes sent events or old notes. Delete those of last month once the tables
--- get large.
+-- Jobs delete old events and notes, see internal/messaging/cleanup.go.
 
 CREATE TABLE catalog.outbox (
     id              uuid PRIMARY KEY, -- of the event

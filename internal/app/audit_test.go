@@ -95,3 +95,32 @@ func TestTheAuditNamesADeadLetter(t *testing.T) {
 	}
 	wantState(ada, order, "completed", "captured")
 }
+
+// Old events and notes are deleted. The audit then knows less, and must not take that for a mistake.
+func TestTheAuditGoesOnAfterTheCleanup(t *testing.T) {
+	s := newShop(t)
+	ada, python := s.signedIn("ada", "learner"), s.addCourse(course{})
+	s.own(ada, python)
+	for _, age := range []time.Duration{91*day + time.Hour, day} { // only the events are gone, then their notes as well
+		s.wait(age)
+		for _, module := range s.publishers() {
+			if err := module.DeleteSent(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}
+		for _, module := range s.listeners() {
+			if err := module.DeleteNotes(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}
+		if left := s.count("SELECT count(*) FROM ordering.outbox") + s.count("SELECT count(*) FROM payments.outbox"); left != 0 {
+			t.Errorf("%d events are left", left)
+		}
+		if report := s.audit(); report.Orders != 1 || report.Events != 0 || len(report.Moving) != 0 || report.Err() != nil {
+			t.Errorf("after %s more: %s", age, report)
+		}
+	}
+	if left := s.count("SELECT count(*) FROM learning.inbox") + s.count("SELECT count(*) FROM payments.inbox"); left != 0 {
+		t.Errorf("%d notes are left", left)
+	}
+}

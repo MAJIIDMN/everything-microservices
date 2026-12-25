@@ -29,7 +29,7 @@ Three questions had no obvious answer: which broker, when an event counts as sen
 ## Alternatives
 
 - **Retry pauses at the broker** (`BackOff`, `MaxDeliver`). After the last attempt JetStream only sends a notice that somebody has to catch. The listener knows the reason of the failure, so it moves the event itself.
-- **Keep events for some days.** It would allow a new listener to read old events from the broker. But the limit would then be reached by history and not by a fault. The outboxes still hold every event.
+- **Keep events for some days.** It would allow a new listener to read old events from the broker. But the limit would then be reached by history and not by a fault. The outboxes hold the events of the last 91 days, see [ADR 0006](0006-outbox-and-inbox.md).
 
 ## Consequences
 

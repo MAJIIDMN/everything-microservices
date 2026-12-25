@@ -256,7 +256,7 @@ func (b *Bus) DeadLetters(ctx context.Context) ([]DeadLetter, error) {
 }
 
 // Replay sends a dead letter again as the event that it was, with five new attempts. All listeners
-// get it, and those that have handled it ignore it.
+// get it, and those that have handled it ignore it. An event that is too old stays where it is.
 func (b *Bus) Replay(ctx context.Context, letter DeadLetter) error {
 	stream, err := b.deadStream(ctx)
 	if err != nil {
@@ -265,6 +265,9 @@ func (b *Bus) Replay(ctx context.Context, letter DeadLetter) error {
 	event := letter.Event
 	if event.ID == uuid.Nil {
 		return errors.New("this is no event")
+	}
+	if b.tooOld(event) { // even those that have handled it would refuse it now
+		return ErrTooOld
 	}
 	// Not the id of the event alone, or the broker might take it for the first copy.
 	id := fmt.Sprintf("%s.replay.%d", event.ID, letter.Sequence)

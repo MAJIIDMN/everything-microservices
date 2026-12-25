@@ -29,12 +29,12 @@ const (
 	maxAttempts = 5 // then the event goes to the dead letters
 )
 
-// Listeners are the jobs that handle events for this module.
+// Listeners are the jobs that handle events for this module, and one that deletes old notes about them.
 func (m *Module) Listeners() []worker.Job {
-	jobs := make([]worker.Job, listeners)
-	for i := range jobs {
+	jobs := []worker.Job{{Name: "delete notes of " + m.Name, Pause: cleaningPause, Run: m.DeleteNotes}}
+	for range listeners {
 		again := make(chan struct{}, 1)
-		jobs[i] = worker.Job{Name: "listen for " + m.Name, Pause: time.Second, Wake: again, Run: func(ctx context.Context) error {
+		jobs = append(jobs, worker.Job{Name: "listen for " + m.Name, Pause: time.Second, Wake: again, Run: func(ctx context.Context) error {
 			_, err := m.listen(ctx, time.Second)
 			if errors.Is(err, ErrNoBroker) || errors.Is(err, errElsewhere) {
 				return nil // look again after the pause. The connection reports its loss by itself
@@ -43,7 +43,7 @@ func (m *Module) Listeners() []worker.Job {
 				again <- struct{}{} // without a pause
 			}
 			return err
-		}}
+		}})
 	}
 	return jobs
 }
@@ -170,6 +170,9 @@ func (m *Module) receive(ctx context.Context, event Event) (err error) {
 		isNew, err := noteEvent(ctx, tx, event.ID)
 		if err != nil || !isNew {
 			return err
+		}
+		if m.bus.tooOld(event) {
+			return ErrTooOld
 		}
 		return listening[i].handle(ctx, tx, event)
 	})

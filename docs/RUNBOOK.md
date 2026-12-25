@@ -104,6 +104,14 @@ $dc run --rm operator audit
 
 Sending an event twice does no harm: each module remembers what it has handled.
 
+It remembers for three months. An event that is older than 90 days is refused, and the replay says so. Look at its order or course, put right by hand what is missing, and remove the dead letters:
+
+```bash
+docker run --rm --network everything-ms_broker --env-file deploy/.env \
+  natsio/nats-box:0.19.2@sha256:8031d190c7ee24081f3f27cc939fb647a1eeb29ebb5c60fef9b5b6c7a846d6a2 \
+  sh -c 'nats --server nats://core:$NATS_CORE_PASSWORD@nats:4222 stream purge market-dead --force'
+```
+
 ## The payment provider is down
 
 | The provider | The learner | Afterwards |
@@ -178,7 +186,7 @@ If only the service stopped, start it. It reads what waited for it.
 
 ### Switch it off for good
 
-The broker keeps events for a listener that stays away, until the stream is full and no purchase goes on. So the listener has to go too. This is the only command here that brings a tool of its own:
+The broker keeps events for a listener that stays away, until the stream is full and no purchase goes on. So the listener has to go too. This command brings a tool of its own:
 
 ```bash
 make cutover-recommendations SHARE=0
