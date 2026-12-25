@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -93,10 +94,10 @@ func TestNotReachedAndNoAnswerAreDifferent(t *testing.T) {
 
 // The provider closes a connection that waited, just when the next charge is sent over it.
 func TestACallOnADeadConnectionIsAskedAgain(t *testing.T) {
-	calls := 0
+	var calls atomic.Int64 // each connection has a goroutine of its own
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
-		if calls++; calls == 2 {
+		if calls.Add(1) == 2 {
 			panic(http.ErrAbortHandler)
 		}
 		w.WriteHeader(201)
