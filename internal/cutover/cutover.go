@@ -253,9 +253,9 @@ func (m *move) fitRoute(ctx context.Context) error {
 
 // repairRoute is for a command whose connection was gone after it had written the route. The lock went with
 // the connection, so another command may have worked meanwhile, and the route may be wrong for what it did.
-// fit takes the lock again and corrects the route.
+// fit takes the lock again and corrects the route, also after Ctrl+C.
 func repairRoute(ctx context.Context, fit func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	const lost = "the connection to a database was lost while the route changed, and another command may have worked meanwhile"
 	for {

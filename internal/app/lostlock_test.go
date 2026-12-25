@@ -57,8 +57,16 @@ func TestACutoverOfRecommendationsThatLostItsLock(t *testing.T) {
 }
 
 func TestACutoverOfPaymentsThatLostItsLock(t *testing.T) {
-	for name, back := range map[string]bool{"into the service": false, "back into the core": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		back, interrupted bool
+	}{
+		{name: "into the service"},
+		{name: "back into the core", back: true},
+		{name: "and the operator presses Ctrl+C", interrupted: true}, // the route may not stay wrong for that
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			back := test.back
 			s := newShop(t)
 			s.move(false)
 			s.history(s.signedIn("ada", "learner"))
@@ -66,13 +74,18 @@ func TestACutoverOfPaymentsThatLostItsLock(t *testing.T) {
 				s.cutover(false)
 			}
 			options := s.cutoverOptions(&bytes.Buffer{})
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
 			options.After = func(step string) {
 				if step == "decided the route" {
+					if test.interrupted {
+						interrupt()
+					}
 					s.loseLocks(s.db, s.service.db)
 					s.cutover(!back) // somebody else wants the opposite
 				}
 			}
-			if err := cutover.Payments(t.Context(), options, back); err == nil || !strings.Contains(err.Error(), "lost") {
+			if err := cutover.Payments(ctx, options, back); err == nil || !strings.Contains(err.Error(), "lost") {
 				t.Errorf("the command answers %v", err)
 			}
 			_, err := os.Stat(s.service.route)
