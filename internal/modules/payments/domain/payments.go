@@ -7,6 +7,7 @@
 package domain
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,7 +83,13 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == "uq_payments_active" {
-		return payment, public.ErrInProgress
+		// The active payment may be this one: of two calls at the same moment, PostgreSQL can refuse
+		// the second one here, before it looks at the id.
+		known, err := s.queries.Known(ctx, []uuid.UUID{start.PaymentID})
+		if err == nil && len(known) == 0 {
+			err = public.ErrInProgress
+		}
+		return payment, cmp.Or(err, pgx.ErrNoRows)
 	}
 	return payment, moved(err)
 }

@@ -187,6 +187,29 @@ func TestAStoppedServiceTakesNoPayment(t *testing.T) {
 	equal(t, len(s.fakepay.Charges()), 1)
 }
 
+// The connection dies, so the same call arrives a second time while the first one still runs. The copy may
+// not hear that the order has another payment, or ordering gives up an attempt that is going on.
+func TestTwoCopiesOfACallAreOnePayment(t *testing.T) {
+	s := newServiceShop(t)
+	for range 100 {
+		start := payments.Start{PaymentID: uuid.New(), OrderID: uuid.New(), AmountMinor: 100, Currency: "USD", Token: "tok_ok"}
+		answers := make(chan error)
+		for range 2 {
+			go func() { answers <- s.service.app.Payments.Start(t.Context(), start) }()
+		}
+		if err := errors.Join(<-answers, <-answers); err != nil {
+			t.Fatal(err)
+		}
+		other := start
+		other.PaymentID = uuid.New()
+		if err := s.service.app.Payments.Start(t.Context(), other); !errors.Is(err, payments.ErrInProgress) {
+			t.Fatalf("another payment for the order: %v", err)
+		}
+	}
+	equal(t, len(s.fakepay.Charges()), 100)
+	equal(t, s.count("SELECT count(*) FROM payments"), 100)
+}
+
 func lost(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 
 func TestAQuestionThatGotLostCanBeAskedAgain(t *testing.T) {
