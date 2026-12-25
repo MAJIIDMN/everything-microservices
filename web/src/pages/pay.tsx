@@ -31,7 +31,7 @@ export function Pay() {
     <>
       <h1>Payment</h1>
       <div className="pay">
-        <div>
+        <div tabIndex={-1}>
           <State order={order} now={now} />
         </div>
         <aside aria-label="Your order">

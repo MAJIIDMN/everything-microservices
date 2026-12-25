@@ -42,7 +42,7 @@ export function Course() {
             <li>{rating(course.rating)}</li>
           </ul>
         </header>
-        <aside className="buy" aria-label="Buy this course">
+        <aside className="buy" aria-label="Buy this course" tabIndex={-1}>
           <p className="price">{money(course.price)}</p>
           <Buy courseId={course.id} />
           <p className="soft">You can ask for your money back within 14 days.</p>

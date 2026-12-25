@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { passFocusOn } from './focus'
 import { useOnline } from './online'
 
 /** A button that writes something. It does nothing offline, and nothing while the last click is on its way. */
@@ -10,6 +11,7 @@ export function ActionButton({
   const online = useOnline()
   return (
     <button
+      ref={passFocusOn}
       type="button"
       className="button"
       {...props}

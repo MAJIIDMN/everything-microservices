@@ -1,3 +1,5 @@
+import { passFocusOn } from './focus'
+
 /** Loads the next page of a list. */
 export function More({
   list,
@@ -14,7 +16,7 @@ export function More({
   if (!list.hasNextPage) return null
   return (
     <div className="more">
-      <button type="button" className="button quiet" onClick={() => list.fetchNextPage()}>
+      <button ref={passFocusOn} type="button" className="button quiet" onClick={() => list.fetchNextPage()}>
         {list.isFetchingNextPage ? 'Loading more' : children}
       </button>
       {list.isFetchNextPageError && (

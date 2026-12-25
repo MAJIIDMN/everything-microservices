@@ -223,8 +223,9 @@ button {
   background: var(--ink);
   color: var(--paper);
 }
-main:focus-visible {
-  outline: none; /* it only takes the focus after a change of page, for screen readers */
+main:focus-visible,
+:is(aside, div, section)[tabindex="-1"]:focus-visible {
+  outline: none; /* they only take the focus after a change of page or when a button goes, see ui/focus.ts */
 }
 main {
   flex: 1;

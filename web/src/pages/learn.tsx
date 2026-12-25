@@ -153,7 +153,7 @@ function OwnReview({ course }: { course: OwnedCourse }) {
   })
   if (course.own_review) {
     return (
-      <section>
+      <section tabIndex={-1}>
         <h2>Your review</h2>
         <Review review={course.own_review} />
       </section>
@@ -170,7 +170,7 @@ function OwnReview({ course }: { course: OwnedCourse }) {
     if (isComplete) publish.mutate({ rating, body })
   }
   return (
-    <section>
+    <section tabIndex={-1}>
       <h2>Review this course</h2>
       <form className="review-form" noValidate onSubmit={onSubmit}>
         <fieldset className="stars">

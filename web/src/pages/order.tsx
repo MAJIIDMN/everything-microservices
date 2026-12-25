@@ -28,7 +28,7 @@ export function OrderPage() {
     <>
       <h1>Order of {date(order.created_at)}</h1>
       <div className="pay">
-        <div>
+        <div tabIndex={-1}>
           <div role="status" className="state">
             <p>{statusName(order.status)}</p>
           </div>

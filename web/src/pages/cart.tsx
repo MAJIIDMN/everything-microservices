@@ -77,7 +77,7 @@ function Contents({ cart }: { cart: Schemas['Cart'] }) {
   })
 
   return (
-    <div className="cart">
+    <div className="cart" tabIndex={-1}>
       <ul className="lines">
         {cart.items.map(({ course, available }) => (
           <li key={course.id}>
