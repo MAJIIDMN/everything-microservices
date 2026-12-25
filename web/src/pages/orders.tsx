@@ -20,7 +20,7 @@ export function Orders() {
             {orders.map((order) => (
               <li key={order.id}>
                 <Link to={`/orders/${order.id}`}>{order.lines.map((line) => line.title).join(', ')}</Link>
-                <span>{statusName(order.status)}</span>
+                <span>{statusName(order)}</span>
                 <span className="soft">{date(order.created_at)}</span>
                 <span className="price">{money(order.total)}</span>
               </li>

@@ -150,3 +150,12 @@ test('a course without lessons does not crash', async () => {
   open('/learn/c1', learner)
   await waitFor(() => expect(screen.getByText('This course has no lessons at the moment.')).toBeVisible())
 })
+
+test('the last lesson done finishes the course and leads back to the library', async () => {
+  answer('getOwnedCourse', owned(['l1', 'l2']))
+  answer('completeLesson', { completed_lessons: 3, total_lessons: 3 })
+  const { user } = open('/learn/c1', learner)
+  await user.click(await screen.findByRole('button', { name: 'Mark as done' }))
+  expect(await screen.findByText('3 of 3 lessons done. You have finished this course.')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Back to your library' })).toHaveAttribute('href', '/library')
+})

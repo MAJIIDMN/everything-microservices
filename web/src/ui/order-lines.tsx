@@ -25,4 +25,7 @@ const statuses: Record<string, string> = {
   refund_pending: 'Refund on its way',
   refunded: 'Refunded',
 }
-export const statusName = (status: string) => statuses[status] ?? 'Unknown state'
+export const statusName = ({ status, payment }: Schemas['Order']) =>
+  status === 'pending_payment' && payment?.status === 'processing'
+    ? 'Payment is running'
+    : (statuses[status] ?? 'Unknown state')

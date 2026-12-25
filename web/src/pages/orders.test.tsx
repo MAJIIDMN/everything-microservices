@@ -144,3 +144,10 @@ test('a cancelled order puts back what is still for sale, and says what is not',
   expect(at()).toBe('/orders/o1')
   expect(screen.getByRole('link', { name: 'Go to your cart' })).toHaveAttribute('href', '/cart')
 })
+
+test('an order whose payment runs does not ask for a payment', async () => {
+  answer('getOrder', order({ payment: payment('processing') }))
+  open('/orders/o1', learner)
+  expect(await screen.findByText('Payment is running')).toBeVisible()
+  expect(screen.queryByText('Waiting for payment')).toBeNull()
+})

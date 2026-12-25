@@ -39,13 +39,17 @@ function Contents({ course }: { course: OwnedCourse }) {
   const chosen = position(params.get('lesson'))
   const index = chosen >= 0 ? chosen : position(start)
   const lesson = course.lessons[index]
+  const isFinished = course.lessons.length > 0 && course.lessons.every((one) => one.completed)
   return (
     <>
       <h1>{course.title}</h1>
       <div className="learn">
         <nav aria-label="Lessons">
           <Strip lessons={course.lessons} />
-          <p role="status">{progressText(course.progress)}</p>
+          <p role="status">
+            {progressText(course.progress)}
+            {isFinished && '. You have finished this course.'}
+          </p>
           <ol className="outline">
             {course.lessons.map((one) => (
               <li key={one.id}>
@@ -122,6 +126,7 @@ function LessonText({
           {lesson.completed ? 'Mark as not done' : 'Mark as done'}
         </ActionButton>
         {next && <Link to={{ search: `lesson=${encodeURIComponent(next.id)}` }}>Next: {next.title}</Link>}
+        {!next && lesson.completed && <Link to="/library">Back to your library</Link>}
       </div>
       <Problem>{mark.error ? explain(mark.error) : undefined}</Problem>
     </article>

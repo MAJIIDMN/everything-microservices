@@ -31,7 +31,7 @@ export function OrderPage() {
       <div className="pay">
         <div tabIndex={-1}>
           <div role="status" className="state">
-            <p>{statusName(order.status)}</p>
+            <p>{statusName(order)}</p>
           </div>
           <Actions order={order} />
         </div>
