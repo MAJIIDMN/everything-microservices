@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,10 @@ func answering(t *testing.T, status int, body string) *Client {
 	return New(server.URL)
 }
 
+func longID(length int) string {
+	return fmt.Sprintf(`{"id": "ch_%s", "status": "captured"}`, strings.Repeat("1", length-len("ch_")))
+}
+
 func TestWhatAnAnswerToANewChargeMeans(t *testing.T) {
 	for _, test := range []struct {
 		status int
@@ -39,12 +44,14 @@ func TestWhatAnAnswerToANewChargeMeans(t *testing.T) {
 		{201, "not json", ErrNoAnswer},
 		{201, `{"id": "ch_1", "status": "lost"}`, ErrNoAnswer},
 		{201, `{"status": "captured"}`, ErrNoAnswer},
+		{201, longID(LongestID), nil},
+		{201, longID(LongestID + 1), ErrNoAnswer},
 	} {
 		charge, err := answering(t, test.status, test.body).CreateCharge(context.Background(), "ref", 100, "USD", "tok_ok")
 		if !errors.Is(err, test.want) {
 			t.Errorf("%d %s: got %v, want %v", test.status, test.body, err, test.want)
 		}
-		if err == nil && (charge.ID != "ch_1" || charge.Status != "captured") {
+		if err == nil && (!strings.HasPrefix(charge.ID, "ch_") || charge.Status != "captured") {
 			t.Errorf("got %+v", charge)
 		}
 	}

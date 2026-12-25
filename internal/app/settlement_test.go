@@ -166,6 +166,29 @@ func TestAFrozenProviderDelaysAnOrderForSecondsOnly(t *testing.T) {
 	}
 }
 
+// The provider has trouble with one payment. The others do not wait behind it.
+func TestAPaymentWithoutAnAnswerDoesNotHoldUpTheNext(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	broken := buy(ada, s.addCourse(course{}))
+	pay(ada, broken, "tok_lost_webhook").want(202)
+	s.clock.advance(time.Second) // so that the worker comes to it first
+	next := buy(ada, s.addCourse(course{}))
+	pay(ada, next, "tok_lost_webhook").want(202)
+	reference := s.charge(broken).Reference
+	s.providerAnswers(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("reference") == reference {
+			w.WriteHeader(500)
+			return
+		}
+		s.fakepay.Handler().ServeHTTP(w, r)
+	})
+	s.wait(121 * time.Second)
+	s.work() // one round
+	wantState(ada, broken, "pending_payment", "processing")
+	wantState(ada, next, "completed", "captured")
+}
+
 func TestAnOutageOfTheProviderDelaysTheSettlement(t *testing.T) {
 	s := newShop(t)
 	ada := s.signedIn("ada", "learner")
@@ -341,6 +364,7 @@ func TestCancelling(t *testing.T) {
 	cancelled := cancel(ada, order).want(200)
 	equal(t, cancelled.at("status"), any("cancelled"))
 	equal(t, cancel(ada, order).want(200).JSON, cancelled.JSON)
+	equal(t, s.count("SELECT count(*) FROM ordering.outbox WHERE type = 'OrderCancelled'"), 1)
 	cancel(ada, s.own(ada, s.addCourse(course{}))).wantProblem(409, "order_already_paid")
 }
 
