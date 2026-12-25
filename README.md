@@ -174,14 +174,14 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions in Go, all run with the race detector | 308 | `make test-pg test-stage3 test-cores test-failures` |
+| Test functions in Go, all run with the race detector | 317 | `make test-pg test-stage3 test-cores test-failures` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
-| Component and unit tests of the frontend | 104 | `make test-web` |
+| Component and unit tests of the frontend | 106 | `make test-web` |
 | End-to-end tests, with ten journeys and axe on every screen | 22 | `make e2e` |
 | JavaScript of a visit that starts on the first page, compressed | 119 KB, the limit is 130 | `make web` |
 | The same for the largest page, a course | 156 KB, the limit is 165 | `make web` |
-| Statements covered, without generated code | 89 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
+| Statements covered, without generated code | 88 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
 | Latency, throughput, memory | To be determined | Measured at the end, on all three stages, see [the comparison](docs/COMPARISON.md) |
 
 ## Limitations

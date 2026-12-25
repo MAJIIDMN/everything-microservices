@@ -10,7 +10,7 @@ No run of 133 has been made yet. TBD means: measured at the end, on all three st
 |---|---|
 | Stage 1 | the tag `stage-1-monolith` |
 | Stage 2 | the tag `stage-2-modular` |
-| Stage 3 | `78de11399b2e2da1de66d86b441fa2cd972ea5b0` |
+| Stage 3 | `3ec17b4538c3cd7de035574aae2c7d1dad673ee1` |
 
 Stage 3 is a later commit of `main` and not its tag, because the tag still has faults that would be measured as costs of the architecture, see [ADR 0025](adr/0025-a-fair-comparison.md).
 
