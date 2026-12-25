@@ -179,7 +179,8 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 104 | `make test-web` |
 | End-to-end tests, with ten journeys and axe on every screen | 22 | `make e2e` |
-| JavaScript of the first page, compressed | 117 KB, the limit is 130 | `make web` |
+| JavaScript of a visit that starts on the first page, compressed | 119 KB, the limit is 130 | `make web` |
+| The same for the largest page, a course | 156 KB, the limit is 165 | `make web` |
 | Statements covered, without generated code | 89 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
 | Latency, throughput, memory | To be determined | Measured at the end, on all three stages, see [the comparison](docs/COMPARISON.md) |
 
