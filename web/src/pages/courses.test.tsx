@@ -103,3 +103,17 @@ test('the search in the header opens the list', async () => {
   await user.type(screen.getByRole('searchbox', { name: 'Search courses' }), 'light & shade{Enter}')
   expect(at()).toBe('/courses?q=light+%26+shade')
 })
+
+test('a screen reader hears how many courses a filter leaves', async () => {
+  answer('listCourses', { items: [card('Go basics'), card('Light')], next_cursor: 'next' })
+  const { user } = open('/courses')
+  const text = await screen.findByText('The first 2 courses')
+  const status = text.closest('[role=status]')
+  expect(status).not.toBeNull()
+  answer('listCourses', list(card('Go basics')))
+  await user.selectOptions(screen.getByLabelText('Level'), 'Advanced')
+  await waitFor(() => expect(status).toHaveTextContent(/^1 course$/))
+  answer('listCourses', list())
+  await user.selectOptions(screen.getByLabelText('Level'), 'Beginner')
+  await waitFor(() => expect(status).toHaveTextContent('No course matches this search.'))
+})

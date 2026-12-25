@@ -3,9 +3,9 @@ import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { type CourseFilters, categoriesQuery, coursesQuery } from '../api/queries'
 import { CourseList } from '../ui/course-list'
-import { levelName } from '../ui/format'
+import { count, levelName } from '../ui/format'
 import { More } from '../ui/more'
-import { Empty, Failure, Loading } from '../ui/states'
+import { Failure, Loading } from '../ui/states'
 import { useTitle } from '../ui/title'
 
 const levels = ['beginner', 'intermediate', 'advanced'] as const
@@ -110,30 +110,39 @@ function Choice(props: {
 
 function Results({ filters }: { filters: CourseFilters }) {
   const list = useInfiniteQuery({ ...coursesQuery(filters), placeholderData: keepPreviousData })
-  if (list.data) {
-    const courses = list.data.pages.flatMap((page) => page.items)
-    if (courses.length === 0) {
-      return (
-        <Empty
-          action={
+  const courses = list.data?.pages.flatMap((page) => page.items)
+  return (
+    <div aria-busy={list.isPlaceholderData}>
+      {/* Always there, so that a screen reader hears what a filter has changed. */}
+      <div role="status">
+        {courses?.length === 0 && <p className="notice">No course matches this search.</p>}
+        {courses && courses.length > 0 && (
+          <p className="soft">
+            {list.hasNextPage
+              ? `The first ${count(courses.length, 'course')}`
+              : count(courses.length, 'course')}
+          </p>
+        )}
+      </div>
+      {courses ? (
+        courses.length > 0 ? (
+          <>
+            <h2 className="hidden">Results</h2>
+            <CourseList courses={courses} />
+            <More list={list}>Show more courses</More>
+          </>
+        ) : (
+          <p className="more">
             <Link className="button quiet" to="/courses">
               Show all courses
             </Link>
-          }
-        >
-          No course matches this search.
-        </Empty>
-      )
-    }
-    return (
-      <div aria-busy={list.isPlaceholderData}>
-        <h2 className="hidden">Results</h2>
-        <CourseList courses={courses} />
-        <More list={list}>Show more courses</More>
-      </div>
-    )
-  }
-  if (list.error)
-    return <Failure what="The courses did not load." error={list.error} onRetry={list.refetch} />
-  return <Loading what="courses" lines={18} />
+          </p>
+        )
+      ) : list.error ? (
+        <Failure what="The courses did not load." error={list.error} onRetry={list.refetch} />
+      ) : (
+        <Loading what="courses" lines={18} />
+      )}
+    </div>
+  )
 }
