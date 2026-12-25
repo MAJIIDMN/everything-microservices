@@ -37,7 +37,7 @@ func newCrowd(t *testing.T, size int) *crowd {
 	t.Helper()
 	c := &crowd{t: t, base: gateway(t), done: make(chan struct{})}
 	instructor := register(t, c.base, "instructor")
-	courses := make([]string, 60)
+	courses := make([]string, 180) // enough for a slow computer, where the cut-overs take long
 	for i := range courses {
 		courses[i] = instructor.course()
 	}
