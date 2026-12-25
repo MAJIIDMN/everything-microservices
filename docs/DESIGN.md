@@ -443,4 +443,5 @@ Nothing here is measured yet. These are the places to look at first:
 - A popular course is one row that every sale of it locks. Counting sales in a table of their own would remove that queue.
 - One process settles payments one after the other. More processes share the work already, because they skip rows that are locked.
 - Every event is an insert and two updates in PostgreSQL, and an insert for each listener. The outbox needs a clean-up before it needs a broker.
+- A second core program works, and it takes over when the first one dies. But the gateway knows one address for both and keeps its open connections, so the new one gets far fewer requests. List each program in `deploy/traefik/routes/core.yaml` before you count on more of them.
 - Password hashes take one processor core each. Logins are the first thing that needs more machines.
