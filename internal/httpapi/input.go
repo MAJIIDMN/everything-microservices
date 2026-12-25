@@ -73,7 +73,17 @@ func Invalid(field, code string) error {
 	return problem.Invalid(problem.Field{Field: field, Code: code})
 }
 
+// The answer to a mistake leaves after the handler, so no Gate limits how many of them wait in memory for
+// a slow reader. These two keep it small. A course with nothing right in it has fewer mistakes.
+const (
+	mostMistakes = 500
+	longestName  = 64 // in bytes, of a field that we do not know
+)
+
 func (in *Input) mistake(name, code string) {
+	if len(*in.mistakes) == mostMistakes {
+		return
+	}
 	*in.mistakes = append(*in.mistakes, problem.Field{Field: in.path + name, Code: code})
 }
 
@@ -92,6 +102,9 @@ func (in *Input) IgnoreOthers() { clear(in.values) }
 
 func (in *Input) reportUnknown() {
 	for _, name := range slices.Sorted(maps.Keys(in.values)) {
+		if len(name) > longestName {
+			name = strings.ToValidUTF8(name[:longestName], "") + "…"
+		}
 		in.mistake(name, "unknown_field")
 	}
 	for _, inner := range in.inner {

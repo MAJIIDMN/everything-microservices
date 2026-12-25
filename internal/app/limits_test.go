@@ -47,6 +47,28 @@ func TestACourseLargerThan8MiBIsRefused(t *testing.T) {
 	}
 }
 
+// The answer to a mistake leaves after the gate in front of the handler has let the next request in. A slow
+// reader keeps it in memory for a minute, so it has to be small whatever the request was.
+func TestAnAnswerAboutManyMistakesIsShort(t *testing.T) {
+	grace := newShop(t).signedIn("grace", "instructor")
+	var many strings.Builder
+	for i := range 200_000 {
+		fmt.Fprintf(&many, `"%d":1,`, i)
+	}
+	for name, body := range map[string]string{
+		"many unknown fields": "{" + many.String() + `"x":1}`,
+		"a long unknown name": `{"` + strings.Repeat("😀", 1<<20) + `":1}`,
+	} {
+		answer := grace.plain("POST", ownCourses, []byte(body))
+		if answer.Code != 422 || !strings.Contains(answer.Body.String(), "unknown_field") {
+			t.Errorf("%s: got %d %.200s", name, answer.Code, answer.Body)
+		}
+		if size := answer.Body.Len(); size > 64<<10 {
+			t.Errorf("%s: the answer has %d bytes", name, size)
+		}
+	}
+}
+
 // Fifty courses of 8 MiB would be 400 MiB in the memory of the core, for one request.
 func TestAPageOfLargeCoursesIsShorter(t *testing.T) {
 	grace := newShop(t).signedIn("grace", "instructor")

@@ -15,6 +15,7 @@ Three smaller limits were missing as well. A cart could hold so many courses tha
 - **A gate in front of the requests that need much memory** (`httpapi.Gate`): 2 writes and 3 reads of own courses, and 6 reads of owned courses at once. The others wait, and answer 503 when their 10 seconds are over.
 - **A cart holds up to 100 courses.** One more answers 409 `cart_full`.
 - **100 wrong passwords per address in 15 minutes**, next to the 5 per account and address. Correct passwords do not count, because a school or an office shares one address. An IPv6 client counts with its /64.
+- **An answer about mistakes names at most 500 of them**, and shortens long names of unknown fields. It leaves after the gate has let the next request in, and one body of 8 MiB with 850,000 unknown fields made an answer of 33 MB.
 - **An answer has to be taken within a minute.** The server closes the connection then.
 - **Ids of the provider have up to 255 characters.** PostgreSQL does not index much longer ones, and the webhook answered 500.
 
@@ -22,6 +23,7 @@ Three smaller limits were missing as well. A cart could hold so many courses tha
 
 - With the same attack, the core stays below 230 MB of its 512 MB and never restarts.
 - An upload keeps its place at the gate while its body arrives. Someone who sends slowly from two connections makes other instructors wait. A place per user would only ask the attacker for more accounts. Buying and learning have places of their own.
+- A slow reader keeps its place too, for up to a minute. Someone who owns a course of 8 MiB and reads it from six connections makes other learners wait for their lessons. The other way, to give the place back before the answer has left, would bring the first attack back.
 - Attackers with many addresses still get 100 guesses from each. A shop on the internet needs a check against leaked passwords, or a second factor.
 - Stages 1 and 2 keep these gaps: their tags are never moved.
 

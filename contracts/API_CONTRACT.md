@@ -47,7 +47,7 @@ Every error is `application/problem+json`:
 }
 ```
 
-The frontend decides on `code`, never on `title` or `detail`. For `validation_failed`, `errors` lists `{ "field": "email", "code": "invalid_format" }`.
+The frontend decides on `code`, never on `title` or `detail`. For `validation_failed`, `errors` lists `{ "field": "email", "code": "invalid_format" }`. It names at most 500 mistakes, and it shortens long names of unknown fields.
 
 | Status | `code` | Frontend reaction |
 |---|---|---|
