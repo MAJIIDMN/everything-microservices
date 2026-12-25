@@ -10,7 +10,7 @@ A job in CI may take 8 minutes. The slowest one needed up to 7 minutes and 27 se
 
 **The tests share a cache of compiled dependencies.** `test-pg` compiles every test, so it alone writes the cache, once for each `go.sum` and version of Go. The other jobs only read it. The first job keeps its own cache, because that one also holds the linters and takes half a minute to unpack.
 
-**One job builds the images of stage 3.** `make images` builds them with the same Dockerfile and Compose file as before, and four jobs load them. The key is a hash of everything that goes into them. When nothing of that has changed, the images of an earlier run are the same, and nobody builds them.
+**One job builds the images of stage 3.** `make images` builds them with the same Dockerfile and Compose file as before, and four jobs load them. The key is a hash of everything that goes into them, from the names and contents that Git has. The function `hashFiles` of GitHub leaves the names out, so a renamed migration would get the images of before. When nothing of that has changed, the images of an earlier run are the same, and nobody builds them.
 
 **The tests of a running stage 3 are in three groups.** `test-cores` and `test-failures` name their tests, and `test-stage3` runs all others. A new test that nobody puts into a group runs there, so none can be forgotten.
 
@@ -18,7 +18,9 @@ A job in CI may take 8 minutes. The slowest one needed up to 7 minutes and 27 se
 
 ## What a cache may not do
 
-A cache may save work, and it may not decide whether a test passes. Go finds compiled packages by the content of their sources, so an old cache costs time and nothing else. All suites with a database or a stage run with `-count=1`, which never takes the result of an earlier run.
+A cache may save work, and it may not decide whether a test passes. Go finds compiled packages by the content of their sources, so an old cache costs time and nothing else. All suites run with `-count=1`, which never takes the result of an earlier run. Go would keep a result while the files that it saw are the same, and it does not see what a test lets `docker` or `go list` read.
+
+A target that names its tests would be green and empty after one of them gets another name. A test compares the names in the Makefile with the tests that exist.
 
 ## Alternatives
 

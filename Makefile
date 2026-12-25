@@ -32,7 +32,7 @@ lint-go:
 	go vet ./...
 	bin/staticcheck ./...
 	bin/sqlc diff
-	go test ./internal/arch # which module may import which
+	go test -count=1 ./internal/arch # which module may import which
 
 lint-web:
 	pnpm --filter web --filter e2e lint
@@ -51,7 +51,7 @@ vuln: ## Known vulnerabilities in the code that is used. An old patch version of
 test: test-go test-web ## Everything that needs no PostgreSQL
 
 test-go:
-	MARKET_TEST_DATABASE_URL= MARKET_TEST_NATS_URL= MARKET_TEST_NATS_IMAGE= go test -race ./...
+	MARKET_TEST_DATABASE_URL= MARKET_TEST_NATS_URL= MARKET_TEST_NATS_IMAGE= go test -race -count=1 ./... # Go does not see what docker and `go list` read, and would keep an old result
 
 test-web:
 	pnpm --filter web test
