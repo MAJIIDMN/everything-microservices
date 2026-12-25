@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"time"
 
 	"github.com/google/uuid"
@@ -92,6 +93,8 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 	if err != nil {
 		return nil, errors.Join(public.ErrUnavailable, err)
 	}
+	tries := 0 // each of them got a connection, so the question may have arrived
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { tries++ }})
 	request, err := http.NewRequestWithContext(ctx, "POST", c.url+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.Join(public.ErrUnavailable, err)
@@ -107,7 +110,7 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 	}
 	response, err := c.http.Do(request)
 	var network *net.OpError
-	if errors.As(err, &network) && network.Op == "dial" {
+	if errors.As(err, &network) && network.Op == "dial" && tries == 0 {
 		return nil, fmt.Errorf("%w: %w", public.ErrUnavailable, err) // the question never left
 	}
 	if err != nil {
@@ -122,6 +125,9 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 		return answer, nil
 	}
 	code, meaning := refusal(answer)
+	if tries > 1 {
+		meaning = public.ErrNoAnswer // it says what the last try did, and nothing about the one before
+	}
 	return nil, fmt.Errorf("%w: payments answered %d %s", meaning, response.StatusCode, code)
 }
 

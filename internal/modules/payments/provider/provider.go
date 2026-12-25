@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"time"
@@ -114,6 +115,8 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 		}
 		span.End()
 	}()
+	mayHaveArrived := false // also when a second try finds nobody
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { mayHaveArrived = true }})
 	request, err := http.NewRequestWithContext(ctx, method, c.URL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
@@ -124,7 +127,7 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 	request.Header["Idempotency-Key"] = nil
 	response, err := c.http.Do(request)
 	var network *net.OpError
-	if errors.As(err, &network) && network.Op == "dial" {
+	if errors.As(err, &network) && network.Op == "dial" && !mayHaveArrived {
 		return 0, nil, fmt.Errorf("%w: %w", ErrNotReached, err)
 	}
 	if err != nil {

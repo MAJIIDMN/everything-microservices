@@ -112,6 +112,30 @@ func TestACallOnADeadConnectionIsAskedAgain(t *testing.T) {
 	}
 }
 
+// The provider gets a charge and dies before it answers. net/http asks once more, and nobody is there.
+// The money may be taken, so this is not the same as a provider that was never reached.
+func TestAChargeThatMayHaveArrivedIsNeverCalledUnsent(t *testing.T) {
+	var calls atomic.Int64
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls.Add(1) == 2 {
+			_ = server.Listener.Close()
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(captured))
+	}))
+	defer server.Close()
+	client := New(server.URL)
+	if _, err := client.CreateCharge(t.Context(), "first", 100, "USD", "tok_ok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateCharge(t.Context(), "second", 100, "USD", "tok_ok"); !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("got %v after %d calls", err, calls.Load())
+	}
+}
+
 func TestOnlyAFreshSignatureOfThisSecretIsValid(t *testing.T) {
 	// The same value as in the test of the fake provider, made with openssl.
 	const signature = "026360fb6284f077f1148b1ae7c62679730497810a6a0321574de01e8b009e7a"
