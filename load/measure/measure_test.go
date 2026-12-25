@@ -177,6 +177,35 @@ func TestADryRunLeavesNoResults(t *testing.T) {
 	}
 }
 
+// Main goes on after the tags. What it changes in deploy/ must not reach a measurement.
+func TestStage3RunsAsItWasTagged(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/source.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(script), "ref=HEAD") {
+		t.Error("without its tag, stage 3 would be whatever main holds")
+	}
+	t.Chdir(t.TempDir())
+	bin := t.TempDir() // a docker that only says which files it is asked to use
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"$3 $STAGE_SOURCE\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	shop, err := newShop(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := shop.compose(t.Context(), "up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, _ := os.Getwd()
+	if want := ".stages/3/deploy/compose.stage3.yaml " + here + "/.stages/3\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestTheMemoryThatDockerTells(t *testing.T) {
 	for text, want := range map[string]float64{"12.5MiB / 1GiB\n": 12.5, "1.5GiB / 3GiB": 1536, "512KiB / 1GiB": 0.5} {
 		if got, err := megabytes(text); err != nil || got != want {

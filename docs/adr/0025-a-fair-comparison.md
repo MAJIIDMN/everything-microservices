@@ -8,7 +8,7 @@ The question of this project is what microservices cost and what they bring. The
 
 ## Decision
 
-**Each stage runs its own code.** `scripts/source.sh` takes stages 1 and 2 from their tags and builds them unchanged, with their own frontend. Stage 3 is the last commit until its tag exists. The Compose files and the Dockerfile are new for the first two stages. They only pack the programs.
+**Each stage runs its own code.** `scripts/source.sh` takes all three from their tags and builds them unchanged, with their own frontend. Stage 3 also brings its own Compose file, broker settings and routes, so nothing that changes on `main` later reaches a measurement. The first two stages had no containers. Their Compose files and the Dockerfile are on `main`, and they only pack the programs.
 
 **One budget for everything that serves the shop: 4 CPUs and 4 GB.** Gateway, programs, broker and databases are inside. A stage that needs more parts has to share the same computer among them. That is the cost that this comparison is about.
 

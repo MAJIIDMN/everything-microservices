@@ -77,8 +77,16 @@ func docker(ctx context.Context, args ...string) (string, error) {
 }
 
 func (s *Shop) compose(ctx context.Context, args ...string) (string, error) {
-	file := fmt.Sprintf("deploy/compose.stage%d.yaml", s.stage)
-	return command(ctx, s.env, "docker", append([]string{"compose", "--file", file}, args...)...)
+	return command(ctx, s.env, "docker", append([]string{"compose", "--file", deployed(s.stage, fmt.Sprintf("compose.stage%d.yaml", s.stage))}, args...)...)
+}
+
+// deployed is the path of a file that says how a stage runs. Stage 3 brings its own ones in its tag, so
+// a change on main changes nothing that is measured. The first two stages had none.
+func deployed(stage int, file string) string {
+	if stage < 3 {
+		return filepath.Join("deploy", file)
+	}
+	return filepath.Join(folder, fmt.Sprint(stage), "deploy", file)
 }
 
 // remove takes the stage away with its data. The seed stays.
@@ -444,7 +452,7 @@ func seedStage3(ctx context.Context) error {
 			return err
 		}
 	}
-	route, err := os.ReadFile("deploy/traefik/routes/core.yaml")
+	route, err := os.ReadFile(deployed(3, "traefik/routes/core.yaml"))
 	if err != nil {
 		return err
 	}
