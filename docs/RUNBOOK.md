@@ -7,6 +7,8 @@ export STAGE3_USER=$(id -u):$(id -g)
 dc="docker compose --file deploy/compose.stage3.yaml"
 ```
 
+## Where to look first
+
 Start with the audit. It compares orders, payments, courses and copies, changes nothing and can run at any time.
 
 ```bash
@@ -23,11 +25,21 @@ $dc run --rm operator audit
 | payments is moving between the core and its service | [Cut-over](#a-cut-over-has-to-go-back) |
 | mismatches | Keep the output. It names the rows, and none of the cases below should leave one |
 
-With `make up OBSERVE=1`, Prometheus on <http://127.0.0.1:18087> has the same signs as numbers: `market_orders_stuck`, `market_outbox_age_seconds`, `market_consumer_lag` and `market_dead_letters`.
+With `make up OBSERVE=1`, Prometheus watches the same signs. <http://127.0.0.1:18087/alerts> shows which alert is on, and each one names the part of this page that helps:
+
+| Alert | It means |
+| --- | --- |
+| `OrdersStuck` | An order waits in one state for more than 5 minutes |
+| `OutboxOld` | The broker has not taken an event for more than a minute |
+| `ConsumerBehind` | More than 100 events have waited for one listener for 5 minutes |
+| `DeadLetters` | A listener gave an event up |
+| `NoMetrics` | No core has sent anything for 7 minutes, so the other alerts are blind. Look at `$dc ps core` |
+
+Nobody gets a message: that needs an Alertmanager and an address to write to. The rules are in `deploy/prometheus/alerts.yml`, and `make test-alerts` tries them.
 
 ## An order is stuck
 
-An order counts as stuck when it waits for more than 5 minutes. A single order that waits for less is normal: when the provider gives no clear answer, payments asks again after 2 minutes.
+An order counts as stuck when it waits for more than 5 minutes. A single order that waits for less is normal: when a report of the provider gets lost, payments asks for it after 2 minutes.
 
 See what the order waits for:
 

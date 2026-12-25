@@ -1,0 +1,4 @@
+# The programs send their metrics, so there is nothing to scrape. The rules look at them.
+global:
+  evaluation_interval: 15s
+rule_files: [alerts.yml]

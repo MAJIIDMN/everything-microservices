@@ -1,7 +1,7 @@
 # Traces and metrics for stage 3, `make up OBSERVE=1`. They are not part of the shop and off by
 # default, because they cost memory and time that the measurements must not contain.
 #   Jaeger      http://127.0.0.1:18086   one purchase from the gateway to the end of the order
-#   Prometheus  http://127.0.0.1:18087   the metrics of docs/DESIGN.md, section 12
+#   Prometheus  http://127.0.0.1:18087   the metrics of docs/DESIGN.md, section 12, and the alerts on them
 x-send: &send
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://prometheus:9090/api/v1/otlp/v1/metrics
@@ -33,6 +33,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --web.enable-otlp-receiver]
+    volumes: ["./prometheus:/etc/prometheus:ro"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m

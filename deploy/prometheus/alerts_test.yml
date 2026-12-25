@@ -1,0 +1,89 @@
+# `make test-alerts`. A series is written as start+step x repetitions, with one value for each minute.
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: a shop that works is quiet
+    interval: 1m
+    input_series:
+      - { series: 'market_orders_stuck{state="paid"}', values: "0x20" }
+      - { series: 'market_outbox_age_seconds{module="ordering"}', values: "0 3 0 59 0 2 0x14" }
+      - { series: 'market_consumer_lag{consumer="learning"}', values: "0 90 400 300 10 0x15" } # a sale, handled in 3 minutes
+      - { series: "market_dead_letters", values: "0x20" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: OrdersStuck }
+      - { eval_time: 4m, alertname: OutboxOld }
+      - { eval_time: 4m, alertname: ConsumerBehind }
+      - { eval_time: 8m, alertname: ConsumerBehind }
+      - { eval_time: 20m, alertname: DeadLetters }
+      - { eval_time: 20m, alertname: NoMetrics }
+
+  - name: two cores see the same stuck orders, which is one alert
+    interval: 1m
+    input_series:
+      - { series: 'market_orders_stuck{state="paid", instance="core-1"}', values: "0 2x5 0x10" }
+      - { series: 'market_orders_stuck{state="paid", instance="core-2"}', values: "0 2x5 0x10" }
+      - { series: 'market_orders_stuck{state="processing", instance="core-1"}', values: "0x20" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: OrdersStuck }
+      - eval_time: 3m
+        alertname: OrdersStuck
+        exp_alerts:
+          - exp_labels: { state: paid }
+            exp_annotations:
+              summary: 2 orders wait in the state paid for more than 5 minutes
+              runbook: docs/RUNBOOK.md#an-order-is-stuck
+      - { eval_time: 8m, alertname: OrdersStuck } # it ends by itself
+
+  - name: the broker is away, and only the outbox with events grows
+    interval: 1m
+    input_series:
+      - { series: 'market_outbox_age_seconds{module="payments", job="core"}', values: "0x20" } # it has moved
+      - { series: 'market_outbox_age_seconds{module="payments", job="payments"}', values: "0+60x20" }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: OutboxOld }
+      - eval_time: 4m
+        alertname: OutboxOld
+        exp_alerts:
+          - exp_labels: { module: payments }
+            exp_annotations:
+              summary: An event of payments waits for the broker for 4m 0s
+              runbook: docs/RUNBOOK.md#the-outbox-grows
+
+  - name: a listener is away while the shop sells
+    interval: 1m
+    input_series:
+      - { series: 'market_consumer_lag{consumer="recommendations-service", job="core"}', values: "0+50x20" }
+      - { series: 'market_consumer_lag{consumer="recommendations-service", job="payments"}', values: "0+50x20" }
+    alert_rule_test:
+      - { eval_time: 7m, alertname: ConsumerBehind }
+      - eval_time: 9m
+        alertname: ConsumerBehind
+        exp_alerts:
+          - exp_labels: { consumer: recommendations-service }
+            exp_annotations:
+              summary: 450 events wait for recommendations-service. A full stream stops all purchases
+              runbook: docs/RUNBOOK.md#the-outbox-grows
+
+  - name: one dead letter is enough, at once
+    interval: 1m
+    input_series: [{ series: 'market_dead_letters{job="core"}', values: "0 1x10" }]
+    alert_rule_test:
+      - { eval_time: 0m, alertname: DeadLetters }
+      - eval_time: 1m
+        alertname: DeadLetters
+        exp_alerts:
+          - exp_annotations:
+              summary: "Dead letters, events that a listener failed on five times: 1"
+              runbook: docs/RUNBOOK.md#there-are-dead-letters
+
+  - name: the core has stopped
+    interval: 1m
+    input_series: [{ series: 'market_orders_stuck{state="paid"}', values: "0x5" }]
+    alert_rule_test:
+      - { eval_time: 11m, alertname: NoMetrics } # the last value still counts
+      - eval_time: 13m
+        alertname: NoMetrics
+        exp_alerts:
+          - exp_annotations:
+              summary: The core sends no metrics
+              runbook: docs/RUNBOOK.md#where-to-look-first

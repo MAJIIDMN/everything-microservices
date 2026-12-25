@@ -379,7 +379,7 @@ tools/              go.mod that pins the development tools
 web/                React app
 tests/              e2e/, stage3/, upgrade/. Unit, database and contract tests sit next to the code
 load/               k6 scripts, the runner in measure/, protocols and result files
-deploy/             Dockerfile, one Compose file per stage, compose.observe.yaml, traefik/, nats/, jaeger/
+deploy/             Dockerfile, one Compose file per stage, compose.observe.yaml, traefik/, nats/, jaeger/, prometheus/
 examples/           buy.sh, one purchase over HTTP
 docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 ```
@@ -403,7 +403,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 
 - `GET /healthz`: the process runs. `GET /readyz`: database and broker answer. It is a report for people: requests work without the broker, so nothing may stop sending them because of it.
 - Logs are JSON. The lines of a request have its `request_id`, and its `trace_id` when there is one. The lines of a failed event have its id, its type and the module. No emails, tokens or webhook bodies.
-- `make up OBSERVE=1` adds Jaeger and Prometheus, see [ADR 0024](adr/0024-traces-and-metrics.md). They are off by default.
+- `make up OBSERVE=1` adds Jaeger and Prometheus, see [ADR 0024](adr/0024-traces-and-metrics.md). They are off by default. Prometheus has alerts for stuck orders, an old outbox, a listener that is behind and dead letters.
 - Metrics: `http.server.request.duration` by route and status, `market.outbox.age` by module, `market.consumer.lag` by listener, `market.dead_letters`, and `market.orders.stuck` by state for orders that wait more than 5 minutes.
 - `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.

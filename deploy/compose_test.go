@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -89,6 +90,28 @@ func TestEveryStageHasTheSameBudget(t *testing.T) {
 		}
 		if math.Abs(cpus-4) > 1e-9 || memory != 4<<30 {
 			t.Errorf("%s: %.2f CPUs and %d MB, want 4 and 4096", file, cpus, memory>>20)
+		}
+	}
+}
+
+// An alert sends somebody to the runbook, so the part that it names has to be there.
+func TestEveryAlertHasAPageInTheRunbook(t *testing.T) {
+	rules, err := os.ReadFile("prometheus/alerts.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runbook, err := os.ReadFile("../docs/RUNBOOK.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headings := strings.ToLower(strings.ReplaceAll(string(runbook), " ", "-"))
+	pages := regexp.MustCompile(`RUNBOOK\.md#([a-z-]+)`).FindAllSubmatch(rules, -1)
+	if alerts := strings.Count(string(rules), "- alert:"); len(pages) != alerts {
+		t.Errorf("%d alerts name %d pages", alerts, len(pages))
+	}
+	for _, page := range pages {
+		if !strings.Contains(headings, "\n##-"+string(page[1])+"\n") {
+			t.Errorf("the runbook has no part %s", page[1])
 		}
 	}
 }

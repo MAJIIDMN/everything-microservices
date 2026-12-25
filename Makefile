@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz fuzz-parsers scan test-stage3 test-failures up cutover cutover-recommendations rollback down web e2e e2e-browsers test-load measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz fuzz-parsers scan test-stage3 test-failures up cutover cutover-recommendations rollback down web e2e e2e-browsers test-load test-alerts measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
 # Which stage `make up` starts. Stages 1 and 2 run the code of their tags, stage 3 the code in this folder.
@@ -112,6 +112,10 @@ test-load: ## Reads the k6 scripts without sending anything
 	for script in mixed checkout saturation; do \
 		docker run --rm --volume $(CURDIR)/load:/load:ro --volume $(CURDIR)/load/measure/testdata/visitors:/run:ro $(K6_IMAGE) \
 			inspect --env RATE=40 --env WARMUP=60 --env MEASURE=300 --env STEPS=15 /load/$$script.js >/dev/null || exit 1; done
+
+test-alerts: ## The rules that call somebody, against made-up metrics
+	docker run --rm --volume $(CURDIR)/deploy/prometheus:/rules:ro --workdir /rules --entrypoint promtool \
+		$$(sed -n 's/.*image: \(prom\/.*\)/\1/p' deploy/compose.observe.yaml) test rules alerts_test.yml
 
 measure-plan: ## What a measurement of all stages runs, and how long it takes. PROTOCOL=load/protocol-night.json is shorter
 	go run ./load/measure plan -protocol $(PROTOCOL)

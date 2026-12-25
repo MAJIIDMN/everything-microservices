@@ -24,6 +24,8 @@ The three stages will be measured against each other. Whatever watches the shop 
 
 **Nothing personal leaves.** Spans of our programs carry the pattern of a route, a status, a module, and the ids of an event and its order. Metrics carry patterns and names from our own code and no ids: each new value of a label is one more series to keep, and a client could make up as many as it likes. That includes the method, which is only there as a part of a known pattern. Traefik writes addresses, browsers and search words into its spans. Jaeger deletes them before it stores anything.
 
+**Five alerts look at the metrics.** Orders that are stuck, an old outbox, a listener that is behind, dead letters, and no metrics at all. Each names a part of the runbook, and `promtool` tries them against made-up numbers in CI. Prometheus shows them on its page. An Alertmanager that writes to somebody is left out, because this repository has nobody to write to.
+
 ## Alternatives
 
 - **Only a request id in the logs.** It is still there. It ends at the outbox, which is where the interesting part begins.

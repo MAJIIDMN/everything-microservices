@@ -1,0 +1,45 @@
+# When somebody has to look at the shop. Each alert names the part of docs/RUNBOOK.md that helps.
+#
+# Every core reports the same orders and events, and up to three programs the same consumer. So the
+# rules take the largest answer and never the sum. `max by` also makes one alert out of them.
+groups:
+  - name: shop
+    rules:
+      - alert: OrdersStuck
+        expr: max by (state) (market_orders_stuck) > 0
+        for: 1m # on top of the 5 minutes that the metric waits before it counts an order
+        annotations:
+          summary: "{{ $value }} orders wait in the state {{ $labels.state }} for more than 5 minutes"
+          runbook: "docs/RUNBOOK.md#an-order-is-stuck"
+
+      # The relay sends an event within a second, so a minute means that the broker does not take it.
+      - alert: OutboxOld
+        expr: max by (module) (market_outbox_age_seconds) > 60
+        for: 1m
+        annotations:
+          summary: "An event of {{ $labels.module }} waits for the broker for {{ $value | humanizeDuration }}"
+          runbook: "docs/RUNBOOK.md#the-outbox-grows"
+
+      # shortcut: a listener that hangs with fewer events is not seen here. If it holds up an order,
+      # OrdersStuck sees it. Compare the lag with the traffic when 100 events are normal for the shop.
+      - alert: ConsumerBehind
+        expr: max by (consumer) (market_consumer_lag) > 100
+        for: 5m
+        annotations:
+          summary: "{{ $value }} events wait for {{ $labels.consumer }}. A full stream stops all purchases"
+          runbook: "docs/RUNBOOK.md#the-outbox-grows"
+
+      - alert: DeadLetters
+        expr: max(market_dead_letters) > 0
+        annotations:
+          summary: "Dead letters, events that a listener failed on five times: {{ $value }}"
+          runbook: "docs/RUNBOOK.md#there-are-dead-letters"
+
+      # Without metrics the other rules would stay quiet, which looks like good news. A value counts for
+      # 5 minutes after it arrived, so this comes 7 minutes after the last core has stopped.
+      - alert: NoMetrics
+        expr: absent(market_orders_stuck)
+        for: 2m
+        annotations:
+          summary: "The core sends no metrics"
+          runbook: "docs/RUNBOOK.md#where-to-look-first"

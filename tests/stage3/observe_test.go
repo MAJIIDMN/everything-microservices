@@ -82,6 +82,40 @@ func spansOf(t *testing.T, traceID string) (spans []string, all string) {
 	return spans, string(text)
 }
 
+// The tests of the rules themselves use made-up numbers, see `make test-alerts`.
+func TestPrometheusKnowsTheAlerts(t *testing.T) {
+	gateway(t)
+	var answer struct {
+		Data struct {
+			Groups []struct {
+				Rules []struct{ Name, Health, State string }
+			}
+		}
+	}
+	quiet := 0
+	for started := time.Now(); quiet < 5 && time.Since(started) < 40*time.Second; time.Sleep(time.Second) {
+		_, found := ask(t, "GET", prometheus()+"/api/v1/rules", "")
+		text, err := json.Marshal(found)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(text, &answer); err != nil {
+			t.Fatal(err)
+		}
+		quiet = 0
+		for _, group := range answer.Data.Groups {
+			for _, rule := range group.Rules { // the first metrics may arrive after the first look
+				if rule.Health == "ok" && rule.State == "inactive" {
+					quiet++
+				}
+			}
+		}
+	}
+	if quiet != 5 {
+		t.Errorf("not all 5 alerts work and are quiet: %+v", answer.Data.Groups)
+	}
+}
+
 func TestTheMetricsArrive(t *testing.T) {
 	base := gateway(t)
 	status, _ := ask(t, "GET", base+"/v1/courses/"+uuid.NewString(), "")
