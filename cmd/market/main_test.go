@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,7 +128,29 @@ func TestTheCommandsForDeadLetters(t *testing.T) {
 	if err := market("audit"); err != nil {
 		t.Errorf("the audit after the replay: %v", err)
 	}
-	if err := market("events", "lost"); err == nil {
-		t.Error("an unknown command was accepted")
+}
+
+// Whoever looks for the right command may not have the settings yet.
+func TestHelpNeedsNoSettings(t *testing.T) {
+	market := func(args ...string) error {
+		return run(t.Context(), args, func(string) string { return "" }, io.Discard)
+	}
+	if err := market("help"); err != nil {
+		t.Error(err)
+	}
+	for _, args := range [][]string{{"events", "lost"}, {"cutover", "recommendations"}, {"cutover", "payments", "rolback"}, {"retire"}} {
+		if err := market(args...); err == nil || !strings.Contains(err.Error(), "market cutover payments rollback ") {
+			t.Errorf("%v does not name the commands: %v", args, err)
+		}
+	}
+	for line := range strings.Lines(usage) {
+		command, _, _ := strings.Cut(strings.TrimPrefix(line, "market"), "   ")
+		args := strings.Fields(command)
+		if len(args) > 0 && (args[0] == "token-key" || args[0] == "watch-cores") {
+			continue // they need no settings and would run
+		}
+		if err := market(args...); err == nil || strings.Contains(err.Error(), "unknown arguments") {
+			t.Errorf("market%s is in the list and is no command: %v", command, err)
+		}
 	}
 }

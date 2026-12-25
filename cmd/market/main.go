@@ -1,18 +1,5 @@
 // Command market is the application: the HTTP API and its background work in one process.
-//
-//	market          serve
-//	market migrate  bring the database up to date
-//	market migrate expand  only what can run while the stage before still serves
-//	market audit    compare what the modules know about orders, payments and courses
-//	market events   list the events that a listener failed on five times
-//	market events replay  send them again
-//	market cutover payments           move payments into its service
-//	market cutover payments rollback  and back into the core
-//	market cutover recommendations 10   send 10 % of these requests to the service, 0 brings them back
-//	market retire payments            see whether the core can give up its old tables, or those of recommendations
-//	market retire payments for good   and remove them. Nothing can move back afterwards
-//	market watch-cores /routes/cores.yaml  tell the gateway which cores run, until it is stopped
-//	market token-key          print the public key that checks access tokens, from MARKET_TOKEN_SECRET
+// `market help` lists what else it can do.
 package main
 
 import (
@@ -43,6 +30,21 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/web"
 )
 
+const usage = `market                                    serve
+market migrate                            bring the database up to date
+market migrate expand                     only what can run while the stage before still serves
+market audit                              compare what the modules know about orders, payments and courses
+market events                             list the events that a listener failed on five times
+market events replay                      send them again
+market cutover payments                   move payments into its service
+market cutover payments rollback          and back into the core
+market cutover recommendations 10         send 10 % of these requests to the service, 0 brings them back
+market retire payments                    see whether the core can give up its old tables, or those of recommendations
+market retire payments for good           and remove them. Nothing can move back afterwards
+market watch-cores /routes/cores.yaml     tell the gateway which cores run, until it is stopped
+market token-key                          print the public key that checks access tokens, from MARKET_TOKEN_SECRET
+`
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -59,10 +61,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		fmt.Println(base64.StdEncoding.EncodeToString(auth.Tokens{Secret: []byte(getenv("MARKET_TOKEN_SECRET"))}.PublicKey()))
 		return nil
 	}
+	switch command {
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
+	}
 	log := logging.New(logs)
 	if file, ok := strings.CutPrefix(command, "watch-cores "); ok { // it knows no secret
 		cutover.WatchCores(ctx, log, file)
 		return nil
+	}
+	if !isCommand(command) { // before the settings, which may be missing too
+		return fmt.Errorf("unknown arguments %q. These are the commands:\n\n%s", args, usage)
 	}
 	cfg, err := config.Load(getenv)
 	if err != nil {
@@ -84,7 +94,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return retire(ctx, cfg, module, forGood, log)
 	}
 	switch command {
-	case "", "audit", "events", "events replay":
 	case "cutover payments", "cutover payments rollback":
 		options, err := paymentsMove(cfg)
 		if err != nil {
@@ -95,8 +104,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return database.Migrate(ctx, cfg.DatabaseURL)
 	case "migrate expand":
 		return database.Expand(ctx, cfg.DatabaseURL)
-	default:
-		return fmt.Errorf("unknown arguments %q", args)
 	}
 	shop, err := newShop(cfg, log)
 	if err != nil {
@@ -122,6 +129,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		handler = web.Handler(os.DirFS(cfg.WebDir), handler)
 	}
 	return serve.Run(ctx, log, cfg.Address, handler, shop.Jobs()...)
+}
+
+func isCommand(command string) bool {
+	switch command {
+	case "", "audit", "events", "events replay", "migrate", "migrate expand", "cutover payments", "cutover payments rollback":
+		return true
+	}
+	return strings.HasPrefix(command, "cutover recommendations ") || strings.HasPrefix(command, "retire ")
 }
 
 func newShop(cfg config.Config, log *slog.Logger) (*app.App, error) {
