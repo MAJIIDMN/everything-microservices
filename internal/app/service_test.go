@@ -23,6 +23,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MAJIIDMN/everything-microservices/contracts"
@@ -30,7 +31,9 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/auth"
 	"github.com/MAJIIDMN/everything-microservices/internal/contracttest"
 	"github.com/MAJIIDMN/everything-microservices/internal/fakepay"
+	"github.com/MAJIIDMN/everything-microservices/internal/messaging"
 	paymentsclient "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/client"
+	paymentsdomain "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/domain"
 	payments "github.com/MAJIIDMN/everything-microservices/internal/modules/payments/public"
 )
 
@@ -208,6 +211,40 @@ func TestTwoCopiesOfACallAreOnePayment(t *testing.T) {
 	}
 	equal(t, len(s.fakepay.Charges()), 100)
 	equal(t, s.count("SELECT count(*) FROM payments"), 100)
+}
+
+// The order has an active payment, which may be this one. When the database goes away before payments can look,
+// nobody may say that nothing is stored, or the learner pays a second time.
+func TestADatabaseThatIsGoneInBetweenLeavesThePaymentOpen(t *testing.T) {
+	s := newServiceShop(t)
+	start := payments.Start{PaymentID: uuid.New(), OrderID: uuid.New(), AmountMinor: 100, Currency: "USD", Token: "tok_ok"}
+	if err := s.service.app.Payments.Start(t.Context(), start); err != nil {
+		t.Fatal(err)
+	}
+	config, err := pgxpool.ParseConfig(s.urls.payments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.AfterRelease = func(*pgx.Conn) bool { return false } // a new connection for each query
+	connections := 0
+	config.BeforeConnect = func(_ context.Context, config *pgx.ConnConfig) error {
+		if connections++; connections > 1 {
+			config.Host, config.Port, config.Fallbacks = "127.0.0.1", 1, nil // nobody is there
+		}
+		return nil
+	}
+	db, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log := slog.New(slog.DiscardHandler)
+	service := paymentsdomain.New(messaging.NewBus(nil, s.clock.Now, log).Module("payments", db), paymentsdomain.Options{Log: log})
+	start.PaymentID = uuid.New()
+	err = service.Start(t.Context(), start)
+	if err == nil || errors.Is(err, payments.ErrUnavailable) || errors.Is(err, payments.ErrInProgress) || connections < 2 {
+		t.Errorf("got %v after %d connections", err, connections)
+	}
 }
 
 func lost(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }

@@ -31,10 +31,6 @@ import (
 // payment does not start twice, so a caller may repeat a call that got lost.
 func (s *Service) Start(ctx context.Context, start public.Start) error {
 	payment, err := s.open(ctx, start)
-	var connect *pgconn.ConnectError
-	if errors.As(err, &connect) { // nothing reached the database, so nothing is stored
-		return errors.Join(public.ErrUnavailable, err)
-	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // an earlier call has started it, and the caller hears of the result like always
 	}
@@ -81,6 +77,10 @@ func (s *Service) open(ctx context.Context, start public.Start) (store.Payment, 
 		Now:         now,
 		Traceparent: trace(ctx),
 	})
+	var connect *pgconn.ConnectError
+	if errors.As(err, &connect) { // nothing reached the database, so nothing is stored
+		return payment, errors.Join(public.ErrUnavailable, err)
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == "uq_payments_active" {
 		// The active payment may be this one: of two calls at the same moment, PostgreSQL can refuse
