@@ -48,5 +48,6 @@ The command holds the same locks as a cut-over, so no move can start in between.
 
 - There is no way back. `market cutover payments rollback` and a share below 100 percent are refused with a clear message.
 - A later migration that changes tables of these two modules in the core has to accept that they are missing: `ALTER TABLE IF EXISTS`.
+- The views hold on to the columns that they read. A migration that removes or changes one of them in catalog or learning has to replace the view first.
 - If the service of recommendations is down, nobody sends its requests to the core any more. The pages hide the block, as before.
 - PostgreSQL gives the disk space back at once, because the tables are dropped and not emptied.
