@@ -20,7 +20,7 @@ A job in CI may take 8 minutes. The slowest one needed up to 7 minutes and 27 se
 
 A cache may save work, and it may not decide whether a test passes. Go finds compiled packages by the content of their sources, so an old cache costs time and nothing else. All suites run with `-count=1`, which never takes the result of an earlier run. Go would keep a result while the files that it saw are the same, and it does not see what a test lets `docker` or `go list` read.
 
-A target that names its tests would be green and empty after one of them gets another name. A test compares the names in the Makefile with the tests that exist.
+A target that names its tests would be green and empty after one of them gets another name. A test compares the names in the Makefile with the tests in the package of that target.
 
 ## Alternatives
 
