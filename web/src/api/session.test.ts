@@ -84,6 +84,18 @@ test('a guest who gets a 401 does not refresh', async () => {
   expect((await tab.cart()).response.status).toBe(401) // a refresh would be an unhandled request
 })
 
+test('a request is not repeated in the name of somebody else', async () => {
+  const tab = await openTab()
+  tab.shareSession(session('old'))
+  // While the request was on its way, another account signed in, in this tab or in another one.
+  const calls = answer('getCart', () => {
+    tab.shareSession({ ...session('of Grace'), user: { ...user, id: 'u2' } })
+    return problem(401, 'unauthenticated')
+  })
+  expect((await tab.cart()).response.status).toBe(401)
+  expect(calls).toHaveLength(1)
+})
+
 test('an expired token is replaced before the request, because public answers do not refuse it', async () => {
   const tab = await openTab()
   tab.shareSession(session('old', -1))

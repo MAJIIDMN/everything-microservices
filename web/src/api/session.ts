@@ -89,11 +89,13 @@ export async function sessionFetch(request: Request): Promise<Response> {
   if (new URL(request.url).pathname.startsWith('/v1/auth/')) return fetch(request)
   if (session && Date.now() >= expiresAt) await renew()
   const sentWith = session?.access_token
+  const sentBy = session?.user.id
   const again = request.clone()
   const response = await fetch(withToken(request))
   if (response.status !== 401 || !sentWith) return response
   if (session?.access_token === sentWith) await renew()
-  return session ? fetch(withToken(again)) : response
+  // Somebody else may have signed in meanwhile, and what the first one clicked is not theirs to do.
+  return session?.user.id === sentBy ? fetch(withToken(again)) : response
 }
 
 function withToken(request: Request) {
