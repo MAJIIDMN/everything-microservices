@@ -119,6 +119,9 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 		return 0, nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	// Never sent. It lets net/http ask once more when a connection that waited here turns out to be dead.
+	// The provider makes no second charge and no second refund for it.
+	request.Header["Idempotency-Key"] = nil
 	response, err := c.http.Do(request)
 	var network *net.OpError
 	if errors.As(err, &network) && network.Op == "dial" {

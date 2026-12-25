@@ -1,9 +1,12 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +117,51 @@ func TestAPaymentWithoutAnAnswerIsSettled(t *testing.T) {
 			wantState(ada, order, "pending_payment", "failed")
 			equal(t, ada.get(orderURL(order)).at("payment.failure_code"), any("not_received"))
 			pay(ada, order, "tok_ok").want(202)
+		})
+	}
+}
+
+// The provider hangs and comes back. Whoever paid in the meantime is not left waiting for minutes.
+func TestAFrozenProviderDelaysAnOrderForSecondsOnly(t *testing.T) {
+	for name, arrived := range map[string]bool{"it arrived": true, "it is still on its way": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newShop(t)
+			ada := s.signedIn("ada", "learner")
+			order, refund := buy(ada, s.addCourse(course{})), s.own(ada, s.addCourse(course{}))
+			var late *http.Request
+			s.providerAnswers(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				if r.Method == "POST" && r.URL.Path == "/charges" {
+					late = httptest.NewRequest(r.Method, r.URL.Path, bytes.NewReader(body))
+					if arrived {
+						s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), late)
+					}
+				}
+				panic(http.ErrAbortHandler)
+			})
+			pay(ada, order, "tok_ok").want(202)
+			askRefund(ada, refund).want(202)
+			for range 3 { // it still hangs
+				s.wait(11 * time.Second)
+				_ = s.settle(context.Background())
+			}
+			wantState(ada, order, "pending_payment", "processing")
+			wantState(ada, refund, "refund_pending", "captured")
+
+			s.providerAnswers(s.fakepay.Handler().ServeHTTP)
+			s.wait(11 * time.Second)
+			s.work()
+			s.wait(time.Second) // the refund takes a moment
+			wantState(ada, refund, "refunded", "refunded")
+			if !arrived {
+				// The provider knows nothing yet. That is no proof, so the attempt stays open.
+				wantState(ada, order, "pending_payment", "processing")
+				s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), late)
+				s.wait(11 * time.Second)
+				s.work()
+			}
+			wantState(ada, order, "completed", "captured")
+			equal(t, len(s.fakepay.Charges()), 2)
 		})
 	}
 }

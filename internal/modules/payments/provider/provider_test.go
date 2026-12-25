@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -80,6 +81,26 @@ func TestNotReachedAndNoAnswerAreDifferent(t *testing.T) {
 	defer hangUp.Close()
 	if _, err := New(hangUp.URL).CreateCharge(context.Background(), "ref", 100, "USD", "tok"); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("a broken connection: got %v", err)
+	}
+}
+
+// The provider closes a connection that waited, just when the next charge is sent over it.
+func TestACallOnADeadConnectionIsAskedAgain(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls++; calls == 2 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(captured))
+	}))
+	defer server.Close()
+	client := New(server.URL)
+	for range 2 {
+		if _, err := client.CreateCharge(context.Background(), "ref", 100, "USD", "tok_ok"); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

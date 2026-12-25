@@ -27,12 +27,16 @@ import (
 	"github.com/MAJIIDMN/everything-microservices/internal/telemetry"
 )
 
-// Start starts a payment. Its result comes later, by a webhook or because the worker asks.
+// Start starts a payment. Its result comes later, by a webhook or because the worker asks. The same
+// payment does not start twice, so a caller may repeat a call that got lost.
 func (s *Service) Start(ctx context.Context, start public.Start) error {
 	payment, err := s.open(ctx, start)
 	var connect *pgconn.ConnectError
 	if errors.As(err, &connect) { // nothing reached the database, so nothing is stored
 		return errors.Join(public.ErrUnavailable, err)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // an earlier call has started it, and the caller hears of the result like always
 	}
 	if err != nil {
 		return err
@@ -47,6 +51,9 @@ func (s *Service) Start(ctx context.Context, start public.Start) error {
 	case err != nil:
 		// There may be a charge. The payment stays open until the worker has asked.
 		s.options.Log.WarnContext(ctx, "payment without an answer", "payment", payment.ID, logging.Error(err))
+		if err := s.askSoon(ctx, payment); err != nil {
+			s.options.Log.ErrorContext(ctx, "the worker asks later", "payment", payment.ID, logging.Error(err))
+		}
 		return nil
 	}
 	if err := s.storeCharge(ctx, payment, charge.ID); err != nil {
@@ -54,6 +61,11 @@ func (s *Service) Start(ctx context.Context, start public.Start) error {
 		s.options.Log.ErrorContext(ctx, "charge not stored", "payment", payment.ID, logging.Error(err))
 	}
 	return nil
+}
+
+// askSoon lets the worker ask again in a moment, and not after CheckAfter: the provider is late already.
+func (s *Service) askSoon(ctx context.Context, payment store.Payment) error {
+	return s.queries.AskSoon(ctx, store.AskSoonParams{ID: payment.ID, NextCheck: s.module.Now().Add(askAgain)})
 }
 
 func (s *Service) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
@@ -238,6 +250,7 @@ func refunded(payment store.Payment) public.PaymentRefunded {
 // A payment that has ended can still change at the provider, and the reports about it can get lost.
 // So the worker keeps asking: after CheckAfter, and then each time after twice as long.
 const (
+	askAgain   = 10 * time.Second    // after a question that got no answer
 	keepAsking = 30 * 24 * time.Hour // after the end of a payment, see docs/adr/0022-rechecks.md
 	rechecks   = 10                  // per round, which bounds what a long queue asks of the provider
 )
@@ -272,6 +285,11 @@ func (s *Service) Settle(ctx context.Context) error {
 		if errors.Is(moved(err), public.ErrMoved) {
 			return nil // the other place asks the provider again
 		}
+		if isOpen && (errors.Is(err, provider.ErrNoAnswer) || errors.Is(err, provider.ErrNotReached)) {
+			if err := s.askSoon(ctx, payment); err != nil {
+				return err
+			}
+		}
 		if errors.Is(err, provider.ErrNoAnswer) {
 			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
 			if isOpen {
@@ -300,6 +318,9 @@ func (s *Service) settle(ctx context.Context, payment store.Payment) error {
 	hasCharge := !errors.Is(err, provider.ErrNoCharge)
 	if err != nil && hasCharge {
 		return err
+	}
+	if !hasCharge && s.module.Now().Before(payment.CreatedAt.Add(s.options.CheckAfter)) {
+		return s.askSoon(ctx, payment) // the call that starts the charge may still be on its way
 	}
 	return s.inTx(ctx, func(tx *messaging.Tx, q *store.Queries) error {
 		if _, err := q.LockPayment(ctx, payment.ID); err != nil {

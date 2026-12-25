@@ -51,7 +51,7 @@ func New(url string, tokens auth.ServiceTokens) *Client {
 	}}
 }
 
-// Start is not repeated here when it fails. After a lost answer only Known can tell more.
+// Start is not repeated here after a call that failed on a new connection. After a lost answer only Known can tell more.
 func (c *Client) Start(ctx context.Context, start public.Start) error {
 	_, err := c.call(ctx, "/internal/v1/payments", map[string]any{
 		"payment_id": start.PaymentID, "order_id": start.OrderID,
@@ -97,6 +97,10 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 		return nil, errors.Join(public.ErrUnavailable, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
+	// Payments may have closed a connection that waited here, after a restart for example. This entry
+	// is never sent. It tells net/http that it may ask once more on a new connection: the same
+	// payment does not start twice.
+	request.Header["Idempotency-Key"] = nil
 	request.Header.Set("Authorization", "Bearer "+token)
 	if traceparent := telemetry.Traceparent(ctx); traceparent != "" {
 		request.Header.Set(telemetry.Header, traceparent)

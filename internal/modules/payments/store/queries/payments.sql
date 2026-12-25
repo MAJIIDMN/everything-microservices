@@ -1,6 +1,8 @@
 -- name: CreatePayment :one
+-- Returns no row when the payment exists already, because the same call arrived twice.
 INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at, traceparent)
 VALUES ($1, $2, $3, $4, 'processing', sqlc.arg(next_check)::timestamptz, sqlc.arg(now), sqlc.arg(now), sqlc.narg(traceparent))
+ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
 -- name: LockPayment :one
@@ -51,6 +53,10 @@ WITH due AS MATERIALIZED (
 )
 UPDATE payments.payments SET next_check_at = sqlc.arg(next_check)::timestamptz FROM due WHERE payments.id = due.id
 RETURNING payments.*;
+
+-- name: AskSoon :exec
+UPDATE payments.payments SET next_check_at = LEAST(next_check_at, sqlc.arg(next_check)::timestamptz)
+WHERE id = $1 AND (status = 'processing' OR (refund_requested_at IS NOT NULL AND status <> 'refunded'));
 
 -- name: ClaimEnded :one
 -- A payment that has ended, to ask the provider once more. The next time comes after as long as it

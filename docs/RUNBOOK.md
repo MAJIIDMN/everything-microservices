@@ -20,6 +20,7 @@ $dc run --rm operator audit
 | `0 mismatches`, `0 orders in motion` | The data is right. Look at the containers: `$dc ps` |
 | orders in motion, and the same ones a few minutes later | [Stuck order](#an-order-is-stuck) |
 | many events on their way, and more each time | [Growing outbox](#the-outbox-grows) |
+| payment of an order that does not exist | [Core database](#the-database-of-the-core-is-lost) |
 | events that failed | [Dead letters](#there-are-dead-letters) |
 | events wait for the recommendations service | [Recommendations](#the-recommendations-service-is-lost) |
 | payments is moving between the core and its service | [Cut-over](#a-cut-over-has-to-go-back) |
@@ -129,7 +130,7 @@ docker run --rm --network everything-ms_broker --env-file deploy/.env \
 | The provider | The learner | Afterwards |
 | --- | --- | --- |
 | refuses the connection | gets 503 at once and can pay again | nothing to do |
-| does not answer | waits 5 seconds, then the order says `processing` | payments asks again after 2 minutes |
+| does not answer | waits 5 seconds, then the order says `processing` | payments asks every 10 seconds until it gets an answer |
 | takes the money and the report gets lost | sees `processing` | payments asks again after 2 minutes |
 
 So wait for the provider. Browsing, carts and the library do not need it. This shows how often it fails:
@@ -138,7 +139,7 @@ So wait for the provider. Browsing, carts and the library do not need it. This s
 $dc logs --since 10m payments | grep -c -e 'payment not started' -e 'payment without an answer' -e 'payment not settled'
 ```
 
-When the provider is back, look at the audit after 2 minutes: no order may be in motion for longer. To see all of this happen, take the fake provider away with `$dc pause fakepay` or `$dc stop fakepay`, and bring it back with `unpause` or `start`.
+When the provider is back, look at the audit after half a minute: only payments that never reached the provider are still in motion, and they end 2 minutes after they started. To see all of this happen, take the fake provider away with `$dc pause fakepay` or `$dc stop fakepay`, and bring it back with `unpause` or `start`.
 
 ## A cut-over has to go back
 
@@ -159,18 +160,6 @@ Recommendations has no data to bring back. One command sends all requests to the
 make cutover-recommendations SHARE=0
 ```
 
-## The database of payments is lost
-
-A backup, while the shop runs:
-
-```bash
-$dc exec -T payments-db pg_dump -U payments -Fc payments > payments.dump
-```
-
-Make one after each cut-over: a backup from before it belongs to an empty service, and the script refuses it. Keep it on another computer.
-
-The way back. If the volume itself is gone, `$dc up --detach --wait` makes an empty one first.
-
 Neither works after `market retire`, see [below](#the-old-tables-can-go).
 
 ## The old tables can go
@@ -186,6 +175,18 @@ $dc run --rm operator retire recommendations for good
 
 **Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again.
 
+## The database of payments is lost
+
+A backup, while the shop runs:
+
+```bash
+$dc exec -T payments-db pg_dump -U payments -Fc payments > payments.dump
+```
+
+Make one after each cut-over: a backup from before it belongs to an empty service, and the script refuses it. Keep it on another computer.
+
+The way back. If the volume itself is gone, `$dc up --detach --wait` makes an empty one first.
+
 ```bash
 scripts/restore-payments.sh payments.dump
 $dc run --rm operator audit
@@ -195,7 +196,47 @@ A backup alone is not enough. The core knows orders whose payments came later, a
 
 What does not come back: attempts that failed before the latest one of an order. The latest attempt is all that the core keeps.
 
-There is no such script for the database of the core. It is the only place that knows the learners, the courses and the orders. What came after its last backup is gone, and the audit then names payments without an order. Someone has to pay those back at the provider.
+## The database of the core is lost
+
+It is the only place that knows the learners, the courses and the orders. What came after its last backup is gone. But payments still has its events, so orders that are in the backup can go on. A backup, while the shop runs:
+
+```bash
+$dc exec -T core-db pg_dump -U market -Fc market > core.dump
+```
+
+The way back. If the volume itself is gone, `$dc up --detach --wait` makes an empty one first. The old database goes when the new one is complete:
+
+```bash
+$dc stop core
+$dc exec -T core-db psql -U market -d postgres -c 'CREATE DATABASE restored'
+$dc exec -T core-db pg_restore -U market -d restored --exit-on-error < core.dump
+$dc exec -T payments-db psql -U payments -Atc 'SELECT state FROM payments.ownership'
+```
+
+The last line says who owns payments. After `here`, tell the core so. **A backup from before the cut-over says something else, and then two places take money.** After `away` leave this command out:
+
+```bash
+$dc exec -T core-db psql -U market -d restored -c "UPDATE payments.ownership SET state = 'away'"
+```
+
+Then let payments send its events since the backup again. Write the time of the backup into the command, or an earlier one: what the core knows already changes nothing. The broker drops what it got a second time within 10 minutes, and a restart makes it forget that.
+
+```bash
+$dc exec -T core-db psql -U market -d postgres -c 'DROP DATABASE market WITH (FORCE)' -c 'ALTER DATABASE restored RENAME TO market'
+$dc restart nats
+$dc exec -T payments-db psql -U payments -c "UPDATE payments.outbox SET published_at = NULL, next_attempt_at = now()
+  WHERE occurred_at > '2026-12-25 02:00+00'"
+$dc up --detach --wait
+```
+
+The recommendations service knows sales that are gone now. [Give it a new copy](#the-recommendations-service-is-lost). Half a minute later the audit names what nobody can repair: each `payment of an order that does not exist` is a sale after the backup. Give the money back, with the id from the audit:
+
+```bash
+$dc exec payments-db psql -U payments -c "UPDATE payments.payments SET refund_requested_at = now(), next_check_at = now()
+  WHERE id = '...' AND status = 'captured'"
+```
+
+These payments stay in the audit, and their events end as [dead letters](#there-are-dead-letters) that you can remove. An order that was open for longer than 30 minutes is cancelled when the core starts, and a payment for it goes back by itself.
 
 ## The recommendations service is lost
 
@@ -209,6 +250,8 @@ $dc up --detach --wait recommendations
 make cutover-recommendations SHARE=100
 ```
 
+After `market retire recommendations` the core cannot answer. Leave out the first command: the pages hide the block until the last one is done.
+
 If only the service stopped, start it. It reads what waited for it.
 
 ### Switch it off for good
@@ -221,8 +264,6 @@ $dc stop recommendations
 docker run --rm --network everything-ms_broker --env-file deploy/.env \
   natsio/nats-box:0.19.2@sha256:8031d190c7ee24081f3f27cc939fb647a1eeb29ebb5c60fef9b5b6c7a846d6a2 \
   sh -c 'nats --server nats://core:$NATS_CORE_PASSWORD@nats:4222 consumer rm market recommendations-service --force'
-After `market retire recommendations` the core cannot answer. Leave out the first command: the pages hide the block until the last one is done.
-
 ```
 
 From now on its copy is old. To switch it on again, take the five commands above.

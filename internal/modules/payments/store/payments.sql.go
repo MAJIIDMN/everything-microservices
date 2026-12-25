@@ -12,6 +12,21 @@ import (
 	"github.com/google/uuid"
 )
 
+const askSoon = `-- name: AskSoon :exec
+UPDATE payments.payments SET next_check_at = LEAST(next_check_at, $2::timestamptz)
+WHERE id = $1 AND (status = 'processing' OR (refund_requested_at IS NOT NULL AND status <> 'refunded'))
+`
+
+type AskSoonParams struct {
+	ID        uuid.UUID
+	NextCheck time.Time
+}
+
+func (q *Queries) AskSoon(ctx context.Context, arg AskSoonParams) error {
+	_, err := q.db.Exec(ctx, askSoon, arg.ID, arg.NextCheck)
+	return err
+}
+
 const claimEnded = `-- name: ClaimEnded :one
 WITH due AS MATERIALIZED (
     SELECT p.id FROM payments.payments AS p
@@ -99,6 +114,7 @@ func (q *Queries) ClaimUnsettled(ctx context.Context, arg ClaimUnsettledParams) 
 const createPayment = `-- name: CreatePayment :one
 INSERT INTO payments.payments (id, order_id, amount_minor, currency, status, next_check_at, created_at, updated_at, traceparent)
 VALUES ($1, $2, $3, $4, 'processing', $5::timestamptz, $6, $6, $7)
+ON CONFLICT (id) DO NOTHING
 RETURNING id, order_id, amount_minor, currency, status, provider_ref, failure_code, refund_requested_at, next_check_at, created_at, updated_at, traceparent
 `
 
@@ -112,6 +128,7 @@ type CreatePaymentParams struct {
 	Traceparent *string
 }
 
+// Returns no row when the payment exists already, because the same call arrived twice.
 func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error) {
 	row := q.db.QueryRow(ctx, createPayment,
 		arg.ID,

@@ -16,7 +16,8 @@ paths:
       description: >-
         The caller chooses the id, so it can ask for the payment after a lost answer. The result
         comes later, as the event PaymentCaptured or PaymentFailed. After any answer that is not
-        listed here, and after none, the payment may exist.
+        listed here, and after none, the payment may exist. The same payment_id a second time starts
+        nothing and gets 202.
       requestBody:
         required: true
         content:

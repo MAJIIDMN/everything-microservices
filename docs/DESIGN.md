@@ -233,7 +233,7 @@ sequenceDiagram
 | Provider declines | `PaymentFailed`. The order stays `pending_payment` and the learner may try again |
 | No payment for 30 minutes | Order `cancelled`. A capture that arrives later is refunded |
 | Enrolment is impossible (course withdrawn) | `EnrolmentRejected`, then `RefundRequested`, then order `refunded` |
-| Webhook is lost | Reconciliation asks the provider about payments `processing` for more than 2 minutes |
+| Webhook is lost | Reconciliation asks the provider about payments `processing` for more than 2 minutes, and every 10 seconds while it gets no answer |
 | The provider changes a payment that has ended, and its reports are lost | Rechecks find it. A captured payment that went back ends the order as `refunded`, and money for a failed one is returned |
 | Event is delivered twice | The inbox table drops the second one |
 | Refund arrives before the order that it belongs to | `EnrolmentRejected` with `payment_refunded`, then order `refunded` |
@@ -350,6 +350,7 @@ When nobody wants to go back any more, `market retire payments` and `market reti
 | Core | Payments still accepts provider webhooks. The core hears of them after its restart |
 | One database | Only the owner's routes answer 503 |
 | The database of payments is lost | A backup comes back without the payments that came after it. `scripts/restore-payments.sh` asks the core which are missing and the provider what became of them. A capture that the core hears of a second time changes nothing |
+| The database of the core is lost | What came after its backup is gone. Payments sends its events again, so the orders in the backup go on, and sales without an order are paid back, see the [runbook](RUNBOOK.md#the-database-of-the-core-is-lost) |
 
 ## 9. Security
 
