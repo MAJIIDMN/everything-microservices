@@ -96,6 +96,26 @@ func TestARunHasToSellWhatItSays(t *testing.T) {
 	}
 }
 
+// Payments was away when it was asked, and has never heard of the payment. The learner can pay again.
+func TestAPaymentThatIsGivenUpIsNotLost(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		outage        time.Duration
+		sold, givenUp int
+		problem       string
+	}{
+		{"in an outage", time.Minute, 9, 1, ""},
+		{"in a shop that works", 0, 9, 1, "only 9 orders"},
+		{"one more is gone", time.Minute, 8, 1, "only 8 orders"},
+	} {
+		r := Result{Test: "L4", Settings: Test{Outage: Duration(test.outage)}, Measures: map[string]float64{"payments_accepted.count": 10}}
+		r.judge(counts{givenUp: 5}, counts{completed: test.sold, givenUp: 5 + test.givenUp})
+		if got := strings.Join(r.Problems, "; "); (got == "") != (test.problem == "") || !strings.Contains(got, test.problem) {
+			t.Errorf("%s: got %q, want %q", test.name, got, test.problem)
+		}
+	}
+}
+
 func TestTheHighestRateHeld(t *testing.T) {
 	test := Test{Rate: 40, Steps: 4, Measure: Duration(40 * time.Second)} // 8 seconds of each step count
 	good := func() map[string]float64 {

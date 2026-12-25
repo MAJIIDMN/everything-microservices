@@ -312,7 +312,7 @@ func (s *Shop) restartBroker(ctx context.Context, r Run, result *Result) error {
 }
 
 // counts is what the database knows about the orders.
-type counts struct{ completed, moving int }
+type counts struct{ completed, moving, givenUp int } // givenUp: nobody has ever heard of the accepted payment
 
 func (s *Shop) orders(ctx context.Context) (c counts, err error) {
 	db, err := s.connect(ctx, s.mainDatabase())
@@ -321,12 +321,14 @@ func (s *Shop) orders(ctx context.Context) (c counts, err error) {
 	}
 	defer func() { _ = db.Close(ctx) }()
 	sql := `SELECT count(*) FILTER (WHERE status = 'completed'),
-		count(*) FILTER (WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing') FROM ordering.orders`
+		count(*) FILTER (WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing'),
+		count(*) FILTER (WHERE payment_failure_code IN ('not_started', 'not_received')) FROM ordering.orders`
 	if s.stage == 1 {
 		sql = `SELECT count(*) FILTER (WHERE status = 'completed'), count(*) FILTER (WHERE status IN ('paid', 'refund_pending')
-			OR id IN (SELECT order_id FROM payments WHERE status = 'processing')) FROM orders`
+			OR id IN (SELECT order_id FROM payments WHERE status = 'processing')),
+			count(*) FILTER (WHERE id IN (SELECT order_id FROM payments WHERE failure_code IN ('not_started', 'not_received'))) FROM orders`
 	}
-	return c, db.QueryRow(ctx, sql).Scan(&c.completed, &c.moving)
+	return c, db.QueryRow(ctx, sql).Scan(&c.completed, &c.moving, &c.givenUp)
 }
 
 // settle waits until no order is on its way any more. What still moves after five minutes is stuck.
@@ -351,7 +353,15 @@ func (r *Result) judge(before, after counts) {
 	if sold == 0 {
 		r.problem("nobody has bought anything")
 	}
-	if sold+after.moving < accepted {
+	found := sold + after.moving
+	if r.Settings.Outage > 0 {
+		// During an outage payments may never hear of an accepted payment. No money moves, and a minute later
+		// the learner can pay again, see docs/adr/0007. In every other run that is a mistake.
+		givenUp := after.givenUp - before.givenUp
+		r.Measures["payments_given_up"] = float64(givenUp)
+		found += givenUp
+	}
+	if found < accepted {
 		r.problem("%d payments were accepted, and only %d orders are completed", accepted, sold)
 	}
 	// A visitor whose answer got lost does not count as accepted, and may still get the course.
