@@ -2,9 +2,13 @@ package cutover
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,31 +80,53 @@ func (s *side) sum(ctx context.Context, table, key string) (found sum, err error
 	return found, err
 }
 
-// copy makes the tables of to the same as those of from. It only touches rows that differ, so the
-// second time is quick. All tables of from are read as they were at one moment.
-func (m *move) copy(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, m.from.conn, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(pgx.Tx) error {
+// digest is what sum returns for a table with these checksums, without another look at the table.
+func digest(checksums map[string]string) sum {
+	all := md5.New()
+	for _, key := range slices.Sorted(maps.Keys(checksums)) {
+		all.Write([]byte(checksums[key]))
+	}
+	return sum{int64(len(checksums)), hex.EncodeToString(all.Sum(nil))}
+}
+
+// compared is what both sides hold of a table after a copy.
+type compared struct {
+	name     string
+	from, to sum
+}
+
+// copy makes the tables of to the same as those of from. It only touches rows that differ. All tables
+// of from are read as they were at one moment.
+func (m *move) copy(ctx context.Context) (all []compared, err error) {
+	err = pgx.BeginTxFunc(ctx, m.from.conn, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(pgx.Tx) error {
 		for _, t := range tables {
-			if err := m.copyTable(ctx, t); err != nil {
+			from, to, err := m.copyTable(ctx, t)
+			if err != nil {
 				return fmt.Errorf("copy %s: %w", t.name, err)
 			}
+			all = append(all, compared{t.name, from, to})
 		}
 		return nil
 	})
+	return all, err
 }
 
 const batch = 1000 // rows
 
-// shortcut: a checksum of every row is in memory, which is fine for some million payments. Compare
-// ranges of keys after that.
-func (m *move) copyTable(ctx context.Context, t table) error {
-	want, err := m.from.checksums(ctx, t)
-	if err != nil {
-		return err
-	}
-	have, err := m.to.checksums(ctx, t)
-	if err != nil {
-		return err
+// shortcut: a checksum of every row is in memory. The operator container has room for about 400,000
+// payments. Compare ranges of keys after that.
+//
+// Payments may stand still meanwhile, so each side reads its rows once, both at the same time. What the
+// copy has written is read again, because only that can differ from what was compared.
+func (m *move) copyTable(ctx context.Context, t table) (from, to sum, err error) {
+	var want, have map[string]string
+	var wantErr, haveErr error
+	var reads sync.WaitGroup
+	reads.Go(func() { want, wantErr = m.from.checksums(ctx, t, nil) })
+	reads.Go(func() { have, haveErr = m.to.checksums(ctx, t, nil) })
+	reads.Wait()
+	if err := errors.Join(wantErr, haveErr); err != nil {
+		return from, to, err
 	}
 	var wrong, missing []string
 	for key, checksum := range have {
@@ -114,9 +140,9 @@ func (m *move) copyTable(ctx context.Context, t table) error {
 		}
 	}
 	if len(wrong)+len(missing) == 0 {
-		return nil
+		return digest(want), digest(have), nil
 	}
-	return pgx.BeginFunc(ctx, m.to.conn, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, m.to.conn, func(tx pgx.Tx) error {
 		// The trigger lets nobody else write in a database that is not the owner.
 		if _, err := tx.Exec(ctx, "SET LOCAL market.moves_payments = 'yes'"); err != nil {
 			return err
@@ -141,10 +167,26 @@ func (m *move) copyTable(ctx context.Context, t table) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return from, to, err
+	}
+	for _, key := range wrong {
+		delete(have, key)
+	}
+	for keys := range slices.Chunk(slices.Concat(wrong, missing), batch) {
+		written, err := m.to.checksums(ctx, t, keys)
+		if err != nil {
+			return from, to, err
+		}
+		maps.Copy(have, written)
+	}
+	return digest(want), digest(have), nil
 }
 
-func (s *side) checksums(ctx context.Context, t table) (map[string]string, error) {
-	rows, err := s.conn.Query(ctx, fmt.Sprintf("SELECT %s::text, md5(t::text) FROM payments.%s AS t", t.key, t.name))
+// checksums returns one for each row. keys limits them to some rows, nil means all.
+func (s *side) checksums(ctx context.Context, t table, keys []string) (map[string]string, error) {
+	rows, err := s.conn.Query(ctx, fmt.Sprintf("SELECT %[1]s::text, md5(t::text) FROM payments.%[2]s AS t WHERE $1::text[] IS NULL OR %[1]s = ANY($1::text[]::%[3]s[])",
+		t.key, t.name, t.keyType), keys)
 	if err != nil {
 		return nil, err
 	}

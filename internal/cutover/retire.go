@@ -45,11 +45,11 @@ func RetirePayments(ctx context.Context, options Options, forGood bool) error {
 	}
 	// The service has gone on since the move, so its rows may say more by now. But none may be missing.
 	for _, t := range tables[:2] { // the other two only tell which events are done, and the service cleans them up
-		old, err := core.checksums(ctx, t)
+		old, err := core.checksums(ctx, t, nil)
 		if err != nil {
 			return err
 		}
-		now, err := service.checksums(ctx, t)
+		now, err := service.checksums(ctx, t, nil)
 		if err != nil {
 			return err
 		}

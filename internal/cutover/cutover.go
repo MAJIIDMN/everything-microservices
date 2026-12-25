@@ -111,7 +111,7 @@ func (m *move) step(ctx context.Context) (done bool, err error) {
 			}
 		}
 		m.say("copy the rows, payments works on in the %s", m.from.name)
-		if err := m.copy(ctx); err != nil {
+		if _, err := m.copy(ctx); err != nil {
 			return false, fmt.Errorf("nothing has changed: %w", err)
 		}
 		m.reached("copied")
@@ -195,24 +195,17 @@ func (m *move) change(ctx context.Context, side *side, old, state string) error 
 func (m *move) finish(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, copyTimeout)
 	defer cancel()
-	if err := m.copy(ctx); err != nil {
+	all, err := m.copy(ctx)
+	if err != nil {
 		return err
 	}
 	m.reached("copied the rest")
 	var errs []error
-	for _, table := range tables {
-		left, err := m.from.sum(ctx, "payments."+table.name, table.key)
-		if err != nil {
-			return err
-		}
-		right, err := m.to.sum(ctx, "payments."+table.name, table.key)
-		if err != nil {
-			return err
-		}
-		m.say("  %-16s %6d rows, checksum %s", table.name, left.rows, left.checksum)
-		if left != right {
+	for _, table := range all {
+		m.say("  %-16s %6d rows, checksum %s", table.name, table.from.rows, table.from.checksum)
+		if table.from != table.to {
 			errs = append(errs, fmt.Errorf("%s differs: %d rows with checksum %s in the %s, %d rows with checksum %s in the %s",
-				table.name, left.rows, left.checksum, m.from.name, right.rows, right.checksum, m.to.name))
+				table.name, table.from.rows, table.from.checksum, m.from.name, table.to.rows, table.to.checksum, m.to.name))
 		}
 	}
 	return errors.Join(errs...)

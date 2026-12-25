@@ -25,7 +25,7 @@ The way back is the same table with the places swapped. A command does not remem
 
 **The database keeps the old place from writing.** A trigger on each table of payments looks at the row. To close a place, the command waits for the transactions that write there. Those that come later see the new state and are refused. So it does not matter whether a process has noticed the move.
 
-**Counts and checksums are compared before the new place opens.** For each of the four tables both databases compute the number of rows and a checksum over all of them. On a difference the old place opens again, and the command fails with both numbers. The new place was never open, so nothing has to be undone.
+**Counts and checksums are compared before the new place opens.** For each of the four tables both databases return a checksum of every row, at the same time and once, because payments stands still meanwhile. The rows that the last copy has written are read again. The command counts them and makes one checksum per table of them. On a difference the old place opens again, and the command fails with both numbers. The new place was never open, so nothing has to be undone.
 
 **If opening the new place fails, the old one stays closed.** The answer may have got lost although it worked. Payments then stands still until somebody runs the command again, which reads what is true. Standing still costs a sale. Two owners cost money.
 
@@ -48,9 +48,9 @@ The way back is the same table with the places swapped. A command does not remem
 ## Consequences
 
 - The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
-- Payments stands still while both sides compute a checksum of all rows, so the time grows with the table. With 200,000 payments it is longer than the 5 seconds, and learners are asked to try again. After 30 seconds the command gives up and the old place goes on. A shop with a million payments has to compare ranges of keys, or only what changed since the first copy.
+- Payments stands still while both sides compute the checksums of all rows, so the time grows with the table. With 200,000 payments it is longer than the 5 seconds, and learners are asked to try again. After 30 seconds the command gives up and the old place goes on. A shop with a million payments has to compare ranges of keys, or only what changed since the first copy.
 - A command that died loses no report for good. The provider reports each change six times within 31 seconds, and the worker finds what was missed once payments works again, see [ADR 0022](0022-rechecks.md). Until then nobody can pay.
-- The command holds one checksum per row in memory. That is fine for some million payments.
+- The command holds one checksum per row of each side in memory, about 105 MB for 200,000 payments. The operator container may use 256 MB. Give it more before a shop with over 400,000 payments moves, or it swaps while payments stands still.
 - The old place keeps its rows as they were. They are overwritten when payments comes back. `market retire payments` drops them once nobody wants to go back, see [ADR 0027](0027-retiring-old-tables.md).
 - The command needs the rights of both database owners, so only the container `operator` gets them, and it only runs when somebody starts it.
 - The tests stop the command after each of its steps, in both directions, and then go on or turn around. The random runs with faults do the same.

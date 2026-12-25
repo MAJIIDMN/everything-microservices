@@ -146,6 +146,7 @@ services:
   operator: # `docker compose run --rm operator cutover payments`. It alone reaches all databases
     <<: [*once, *core]
     profiles: [operator]
+    mem_limit: 256m # a cut-over holds a checksum of every payment. With 64 MB it swaps at 200,000
     user: ${STAGE3_USER:-1000:1000} # who owns the folder with the routes
     environment:
       <<: *core-settings
