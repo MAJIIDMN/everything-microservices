@@ -104,7 +104,7 @@ func (s *Service) libraryItems(ctx context.Context, userID uuid.UUID, rows []sto
 	for _, ofCourse := range lessons {
 		allLessons = append(allLessons, ofCourse...)
 	}
-	completed, err := s.queries.CompletedLessons(ctx, store.CompletedLessonsParams{UserID: userID, LessonIds: allLessons})
+	completed, err := s.completed(ctx, userID, allLessons)
 	if err != nil {
 		return nil, err
 	}
@@ -120,10 +120,21 @@ func (s *Service) libraryItems(ctx context.Context, userID uuid.UUID, rows []sto
 	return items, nil
 }
 
-func countProgress(lessons, completed []uuid.UUID) Progress {
+// completed returns those of the lessons that the learner has done. A map, because a page of the library
+// asks for each lesson of up to 50 courses.
+func (s *Service) completed(ctx context.Context, userID uuid.UUID, lessons []uuid.UUID) (map[uuid.UUID]bool, error) {
+	ids, err := s.queries.CompletedLessons(ctx, store.CompletedLessonsParams{UserID: userID, LessonIds: lessons})
+	done := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		done[id] = true
+	}
+	return done, err
+}
+
+func countProgress(lessons []uuid.UUID, done map[uuid.UUID]bool) Progress {
 	progress := Progress{TotalLessons: int64(len(lessons))}
 	for _, id := range lessons {
-		if slices.Contains(completed, id) {
+		if done[id] {
 			progress.CompletedLessons++
 		}
 	}
@@ -163,7 +174,7 @@ func (s *Service) OwnedCourse(ctx context.Context, userID, courseID uuid.UUID) (
 	for i, lesson := range lessons {
 		ids[i] = lesson.ID
 	}
-	completed, err := s.queries.CompletedLessons(ctx, store.CompletedLessonsParams{UserID: userID, LessonIds: ids})
+	completed, err := s.completed(ctx, userID, ids)
 	if err != nil {
 		return course, err
 	}
@@ -174,7 +185,7 @@ func (s *Service) OwnedCourse(ctx context.Context, userID, courseID uuid.UUID) (
 			Title:     lesson.Title,
 			DurationS: lesson.DurationS,
 			Body:      lesson.Body,
-			Completed: slices.Contains(completed, lesson.ID),
+			Completed: completed[lesson.ID],
 		})
 	}
 	course.Progress = countProgress(ids, completed)
@@ -205,7 +216,7 @@ func (s *Service) SetCompleted(ctx context.Context, userID, courseID, lessonID u
 	if err != nil {
 		return Progress{}, err
 	}
-	done, err := s.queries.CompletedLessons(ctx, store.CompletedLessonsParams{UserID: userID, LessonIds: lessons[courseID]})
+	done, err := s.completed(ctx, userID, lessons[courseID])
 	return countProgress(lessons[courseID], done), err
 }
 
