@@ -29,6 +29,7 @@ test('after signing in the page that asked opens', async () => {
 test.each([
   'https://evil.example/',
   '//evil.example',
+  '//',
   '/\\evil.example',
   '/.//evil.example',
   'javascript:alert(1)',

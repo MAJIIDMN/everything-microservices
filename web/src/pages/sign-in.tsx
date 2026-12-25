@@ -25,7 +25,7 @@ const newPassword = (password: string) =>
 
 /** Only an address of this shop, so that a link cannot send somebody elsewhere after the login. */
 export function returnPath(next: string | null): string {
-  if (!next?.startsWith('/')) return '/'
+  if (!next?.startsWith('/') || !URL.canParse(next, location.origin)) return '/'
   const url = new URL(next, location.origin)
   // The path of "/.//evil.example" is "//evil.example", which is an address elsewhere again.
   return url.origin === location.origin && !url.pathname.startsWith('//') ? url.pathname + url.search : '/'
