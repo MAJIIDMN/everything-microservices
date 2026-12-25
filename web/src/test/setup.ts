@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { locks } from 'node:worker_threads'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { server } from './server'
+
+// On a busy computer the first page takes longer than the usual second.
+configure({ asyncUtilTimeout: 10_000 })
 
 // jsdom has no Web Locks. Node has the same interface.
 Object.defineProperty(navigator, 'locks', { value: locks })

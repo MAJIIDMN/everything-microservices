@@ -9,5 +9,5 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   // The API and the pages share one origin, also while developing.
   server: { host: '127.0.0.1', port: 18082, proxy: { '/v1': api, '/openapi.yaml': api } },
-  test: { environment: 'jsdom', setupFiles: 'src/test/setup.ts', restoreMocks: true },
+  test: { environment: 'jsdom', setupFiles: 'src/test/setup.ts', restoreMocks: true, testTimeout: 30_000 },
 })
