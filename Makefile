@@ -136,7 +136,7 @@ deploy/.env:
 up: deploy/.env $(if $(filter 3,$(STAGE)),web) ## STAGE=1, 2 or 3 in containers, on http://127.0.0.1:18080. OBSERVE=1 adds Jaeger and Prometheus to stage 3
 ifeq ($(STAGE),3)
 	docker volume inspect everything-ms_core-db >/dev/null 2>&1 || rm -f deploy/traefik/routes/payments.yaml deploy/traefik/routes/recommendations.yaml # of data that is gone
-	$(COMPOSE) up --build --detach --wait
+	STAGE3_USER=$$(id -u):$$(id -g) $(COMPOSE) up --build --detach --wait
 else
 	STAGE_SOURCE=$$(scripts/source.sh $(STAGE)) docker compose --file deploy/compose.stage$(STAGE).yaml up --build --detach --wait
 endif

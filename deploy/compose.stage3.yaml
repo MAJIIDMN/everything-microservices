@@ -80,8 +80,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    mem_limit: 256m
-    cpus: 0.6
+    mem_limit: 224m
+    cpus: 0.55
     ports: ["127.0.0.1:${STAGE3_PORT:-18080}:8080"]
     volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes:ro"]
     # What it does not trust is what matters most: it has no list of trusted proxies in front of it,
@@ -92,17 +92,32 @@ services:
       TRAEFIK_PING_ENTRYPOINT: health
       TRAEFIK_PROVIDERS_FILE_DIRECTORY: /routes # it notices new files by itself
       TRAEFIK_PROVIDERS_FILE_WATCH: "true"
+      TRAEFIK_PROVIDERS_PROVIDERSTHROTTLEDURATION: 100ms # by default it waits 2 seconds after a change before it takes the next one
       TRAEFIK_GLOBAL_CHECKNEWVERSION: "false"
       TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE: "false"
-      TRAEFIK_LOG_LEVEL: WARN # it warns once per second while there is only one core
-      SHOP: ${STAGE3_NAME:-everything-ms} # for the names of the cores in core.yaml
-    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+      TRAEFIK_LOG_LEVEL: WARN
     networks:
       front: { ipv4_address: "${STAGE3_SUBNET:-10.231.18}.2" } # the core trusts this address alone
     healthcheck:
       test: [CMD, traefik, healthcheck]
       interval: 1s
       timeout: 3s
+      retries: 30
+    depends_on: { cores: { condition: service_healthy } }
+
+  cores: # tells the gateway which cores run. `--scale core=2` needs nothing else
+    <<: *program
+    image: everything-ms-market:${STAGE_TAG:-latest}
+    command: [watch-cores, /routes/cores.yaml]
+    user: ${STAGE3_USER:-1000:1000} # who owns the folder with the routes
+    mem_limit: 32m
+    cpus: 0.05
+    volumes: ["${STAGE3_ROUTES:-./traefik/routes}:/routes"]
+    networks: [front]
+    depends_on: { core: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, test, -s, /routes/cores.yaml]
+      interval: 1s
       retries: 30
 
   core:

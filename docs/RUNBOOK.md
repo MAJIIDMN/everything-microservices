@@ -73,7 +73,7 @@ $dc up --detach --wait --no-recreate --scale core=2 core
 $dc up --detach --wait --no-recreate --scale core=1 core # and back
 ```
 
-Both use the same database, so this helps when the programs are busy and not when PostgreSQL is. `docker stats` tells which of them it is.
+Both use the same database, so this helps when the programs are busy and not when PostgreSQL is. `docker stats` tells which of them it is. If the gateway does not find the new core, look at `$dc logs cores` and at `deploy/traefik/routes/cores.yaml`.
 
 ## The outbox grows
 
@@ -173,7 +173,7 @@ $dc run --rm operator retire payments for good
 $dc run --rm operator retire recommendations for good
 ```
 
-**Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again. If it says that the gateway does not send all requests for recommendations although they have moved, an earlier version wrote the route: run `cutover recommendations 100` once more.
+**Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again.
 
 ## The database of payments is lost
 

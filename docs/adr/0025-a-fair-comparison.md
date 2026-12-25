@@ -14,7 +14,7 @@ The question of this project is what microservices cost and what they bring. The
 
 | Container | Stages 1 and 2 | Stage 3 |
 |---|---|---|
-| gateway | none | 0.6 CPU, 256 MB |
+| gateway | none | 0.6 CPU, 256 MB. On `main`, 0.05 CPU and 32 MB of it belong to the program that lists the cores, see [ADR 0020](0020-gateway.md) |
 | market, or core | 2 CPU, 1 GB | 0.85 CPU, 512 MB |
 | payments | inside | 0.25 CPU, 256 MB |
 | recommendations | inside | 0.25 CPU, 256 MB |

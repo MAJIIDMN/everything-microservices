@@ -6,6 +6,7 @@ secret() { echo "s$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"; }
 MARKET_TOKEN_SECRET=$(secret)
 export MARKET_TOKEN_SECRET
 echo "MARKET_TOKEN_SECRET=$MARKET_TOKEN_SECRET"
+echo "STAGE3_USER=$(id -u):$(id -g)" # who may write the routes of the gateway
 echo "TOKEN_KEY=$(cd "$(dirname "$0")/.." && go run ./cmd/market token-key)" # the public half
 for name in WEBHOOK_SECRET PAYMENTS_SERVICE_SECRET \
   CORE_DB_PASSWORD PAYMENTS_DB_PASSWORD RECOMMENDATIONS_DB_PASSWORD \

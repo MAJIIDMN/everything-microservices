@@ -194,7 +194,7 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `internal/database/payments`, `internal/database/recommendations` | The migrations of the services |
 | `cmd/recommendations`, `internal/app/recommendationsapp` | The recommendations service. It only listens, and starts with a copy from the core, see [ADR 0023](adr/0023-recommendations-as-a-service.md) |
 | `internal/serve` | Starts and stops a program. All programs share it |
-| `internal/cutover` | Moves payments between two databases, copies recommendations, writes the routes of the gateway, and removes the old tables |
+| `internal/cutover` | Moves payments between two databases, copies recommendations, writes the routes of the gateway and the list of its cores, and removes the old tables |
 | `internal/contracttest` | Compares answers with a contract, for the tests of both |
 | `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
 | `tests/stage3` | What only a running stage 3 can show |

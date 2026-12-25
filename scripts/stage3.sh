@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
 cp -r deploy/traefik/routes "$work/routes"
-rm -f "$work"/routes/{payments,recommendations}.yaml # of a stage that somebody else runs
+rm -f "$work"/routes/{cores,payments,recommendations}.yaml # of a stage that somebody else runs
 chmod -R a+rX "$work"
 scripts/stage3-env.sh >"$work/env"
 
@@ -25,7 +25,7 @@ export BASE_URL=http://127.0.0.1:$STAGE3_PORT PROVIDER_URL=http://127.0.0.1:$STA
 stop() {
   status=$?
   trap - EXIT
-  if [ $status -ne 0 ]; then docker compose logs --no-color core payments recommendations fakepay gateway 2>&1 | grep -v -e '"level":"INFO"' -e 'Health check failed' | tail -n 200 >&2 || true; fi
+  if [ $status -ne 0 ]; then docker compose logs --no-color core cores payments recommendations fakepay gateway 2>&1 | grep -v '"level":"INFO"' | tail -n 200 >&2 || true; fi
   docker compose down --volumes --timeout 25 2>/dev/null
   rm -r "$work"
   exit $status

@@ -65,17 +65,12 @@ func coreCanAnswer(ctx context.Context, url string) error {
 }
 
 const shareRoute = `# A cut-over writes this file into the folder of the gateway. It shares the requests for recommendations.
-# A request that found nobody is tried again, like in core.yaml, but nobody waits long for recommendations.
 http:
   routers:
     recommendations:
       rule: Path(` + "`/v1/recommendations`" + `)
       priority: 10
       service: recommendations-shared
-      middlewares: [recommendations-again]
-  middlewares:
-    recommendations-again:
-      retry: { attempts: 20, timeout: 300ms }
   services:
     recommendations-shared:
       weighted:

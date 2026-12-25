@@ -1,10 +1,8 @@
 package stage3
 
 import (
-	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -47,47 +45,6 @@ func TestRecommendationsMoveInParts(t *testing.T) {
 		if got := answered(t) - before; got < step.atLeast || got > step.most {
 			t.Errorf("%s %%: the service has answered %d of %d", step.percent, got, requests)
 		}
-	}
-}
-
-// After new routes the gateway takes every core for healthy until it has looked, also the second one that
-// is not there. Those who ask in that second must not notice.
-func TestNewRoutesFailNobody(t *testing.T) {
-	base := gateway(t)
-	t.Cleanup(func() { share(t, base, "0") })
-	var asking sync.WaitGroup
-	defer asking.Wait()
-	done := make(chan struct{})
-	defer close(done)
-	for i := range 6 {
-		path := []string{"/v1/categories", recommendations}[i%2]
-		asking.Go(func() {
-			answers := map[int]int{} // by status
-			for {
-				select {
-				case <-done:
-					if path == recommendations {
-						delete(answers, 504) // somebody was there, but slower than the 200 ms that the gateway allows
-					}
-					if len(answers) != 1 || answers[200] == 0 {
-						t.Errorf("%s answers %v, want only 200", path, answers)
-					}
-					return
-				default:
-				}
-				response, err := http.Get(base + path)
-				if err != nil {
-					t.Error(err)
-					continue
-				}
-				_, _ = io.Copy(io.Discard, response.Body)
-				_ = response.Body.Close()
-				answers[response.StatusCode]++
-			}
-		})
-	}
-	for _, percent := range []string{"40", "50", "60", "50", "40"} {
-		share(t, base, percent)
 	}
 }
 

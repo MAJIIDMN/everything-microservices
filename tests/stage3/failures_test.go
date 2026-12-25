@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,13 +32,16 @@ type crowd struct {
 	bought  atomic.Int64
 	refused atomic.Int64 // with an answer that says "try again"
 
-	mu     sync.Mutex
-	orders []string // that somebody tried to pay
+	mu      sync.Mutex
+	orders  []string       // that somebody tried to pay
+	answers map[string]int // how often each one came, like "POST /v1/orders 201"
 }
 
-func newCrowd(t *testing.T, size int) *crowd {
+const usual = 150 * time.Millisecond // between two courses that somebody buys
+
+func newCrowd(t *testing.T, size int, pause time.Duration) *crowd {
 	t.Helper()
-	c := &crowd{t: t, base: gateway(t), done: make(chan struct{})}
+	c := &crowd{t: t, base: gateway(t), done: make(chan struct{}), answers: map[string]int{}}
 	instructor := register(t, c.base, "instructor")
 	courses := make([]string, 180) // enough for a slow computer, where the cut-overs take long
 	for i := range courses {
@@ -52,7 +58,7 @@ func newCrowd(t *testing.T, size int) *crowd {
 					select {
 					case <-c.done:
 						return
-					case <-time.After(150 * time.Millisecond):
+					case <-time.After(pause):
 						c.buy(learner, course)
 					}
 				}
@@ -97,6 +103,7 @@ func (c *crowd) until(learner *person, method, path string, body any, want int) 
 		request.Header.Set("Idempotency-Key", key)
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
+			c.count(method, path, "no answer from the gateway")
 			c.refused.Add(1)
 			continue
 		}
@@ -104,7 +111,12 @@ func (c *crowd) until(learner *person, method, path string, body any, want int) 
 		_ = response.Body.Close()
 		var answer map[string]any
 		_ = json.Unmarshal(text, &answer)
-		switch code := answer["code"]; {
+		code, fromShop := answer["code"].(string)
+		if response.StatusCode >= 500 && !fromShop { // the shop sends a code with every error
+			code = "from the gateway"
+		}
+		c.count(method, path, fmt.Sprint(response.StatusCode, " ", code))
+		switch {
 		case response.StatusCode == want:
 			return answer
 		case code == "payment_in_progress", code == "order_already_paid": // an earlier try has worked
@@ -117,6 +129,14 @@ func (c *crowd) until(learner *person, method, path string, body any, want int) 
 	}
 	c.t.Errorf("%s %s did not work for a minute", method, path)
 	return nil
+}
+
+var anID = regexp.MustCompile(`[0-9a-f-]{36}`)
+
+func (c *crowd) count(method, path, answer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.answers[strings.TrimSpace(method+" "+anID.ReplaceAllString(path, "{id}")+" "+answer)]++
 }
 
 // buysOn waits until the crowd has bought some more.
@@ -209,7 +229,7 @@ func up(t *testing.T, args ...string) {
 func TestNoPurchaseIsLostWhenServersRestart(t *testing.T) {
 	gateway(t)
 	compose(t, "run", "--rm", "operator", "cutover", "payments")
-	c := newCrowd(t, 6)
+	c := newCrowd(t, 6, usual)
 	c.buysOn()
 	for _, server := range []string{"core-db", "payments-db", "nats", "core", "payments"} {
 		compose(t, "restart", server) // it can finish its work
@@ -225,7 +245,7 @@ func TestNoPurchaseIsLostWhenServersRestart(t *testing.T) {
 func TestTwoCoresShareTheWork(t *testing.T) {
 	gateway(t)
 	defer up(t, "--scale", "core=1", "core")
-	c := newCrowd(t, 6)
+	c := newCrowd(t, 6, usual)
 	c.buysOn() // the first one alone
 	up(t, "--scale", "core=2", "core")
 	c.sharedFairly()
@@ -239,6 +259,36 @@ func TestTwoCoresShareTheWork(t *testing.T) {
 	up(t, "--scale", "core=1", "core") // the second one leaves
 	c.buysOn()
 	c.settle()
+}
+
+// The gateway reads all its files again when one of them changes. Payments and recommendations move there
+// and back while learners buy without a pause, and the gateway may not refuse a single request. The shop
+// itself may: payments is closed for a moment, and says so.
+func TestNewRoutesFailNobody(t *testing.T) {
+	gateway(t)
+	for _, cores := range []string{"1", "2"} {
+		t.Run(cores, func(t *testing.T) {
+			up(t, "--scale", "core="+cores, "core")
+			defer up(t, "--scale", "core=1", "core")
+			c := newCrowd(t, 6, 0)
+			if cores == "2" {
+				c.sharedFairly()
+			}
+			for _, move := range []string{"payments", "recommendations 50", "payments rollback", "recommendations 0"} {
+				compose(t, append([]string{"run", "--rm", "--no-deps", "operator", "cutover"}, strings.Fields(move)...)...)
+				c.buysOn()
+				time.Sleep(time.Second) // for as long the gateway would trust a core that it has not checked
+			}
+			c.stop()
+			for _, answer := range slices.Sorted(maps.Keys(c.answers)) {
+				t.Logf("%6d %s", c.answers[answer], answer)
+				if strings.HasSuffix(answer, "the gateway") {
+					t.Error("the gateway has refused a request")
+				}
+			}
+			c.settle()
+		})
+	}
 }
 
 // sharedFairly counts the requests that each of the two cores answers while the crowd buys.
@@ -285,7 +335,7 @@ func TestAKilledCutoverCanBeRepeated(t *testing.T) {
 	const name = "everything-ms-killed-cutover"
 	compose(t, "run", "--rm", "operator", "cutover", "payments", "rollback") // whatever ran before
 	manyPayments(t, 20_000)
-	c := newCrowd(t, 4)
+	c := newCrowd(t, 4, usual)
 	for _, step := range []string{"copy the rows", "nobody writes payments now", "outbox ", "payments works in"} {
 		for _, direction := range [][]string{nil, {"rollback"}} { // there and back
 			args := append([]string{"operator", "cutover", "payments"}, direction...)

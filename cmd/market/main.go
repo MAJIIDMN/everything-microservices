@@ -11,6 +11,7 @@
 //	market cutover recommendations 10   send 10 % of these requests to the service, 0 brings them back
 //	market retire payments            see whether the core can give up its old tables, or those of recommendations
 //	market retire payments for good   and remove them. Nothing can move back afterwards
+//	market watch-cores /routes/cores.yaml  tell the gateway which cores run, until it is stopped
 //	market token-key          print the public key that checks access tokens, from MARKET_TOKEN_SECRET
 package main
 
@@ -59,6 +60,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		return nil
 	}
 	log := logging.New(logs)
+	if file, ok := strings.CutPrefix(command, "watch-cores "); ok { // it knows no secret
+		cutover.WatchCores(ctx, log, file)
+		return nil
+	}
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err

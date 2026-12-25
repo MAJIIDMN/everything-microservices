@@ -8,26 +8,13 @@ http:
       service: core
       middlewares: [other-core]
   middlewares:
-    # The gateway needs a second to notice that a core is gone. After every change of a route it takes
-    # both for healthy again, for as long. Until then a request that found nobody goes to the other
-    # one. One that a core has received is never sent twice.
+    # A core that stops stays in the list for a moment. Until then a request that found nobody goes to the
+    # other one. One that a core has received is never sent twice.
     other-core:
       retry:
-        attempts: 20 # other requests move the turn on, so the next try can meet the same core
-        timeout: 5s # after that no new try
+        attempts: 4 # other requests move the turn on, so a second try can meet the same core
   services:
-    core:
-      loadBalancer:
-        serversTransport: neighbours
-        servers:
-          # A name for each program. With one name for all of them, the gateway would keep its connections to
-          # the first one. The second one is not there most of the time, and the check leaves it out.
-          - url: http://{{ env "SHOP" }}-core-1:8080
-          - url: http://{{ env "SHOP" }}-core-2:8080
-        healthCheck:
-          path: /healthz
-          interval: 1s
-          timeout: 3s
+    # The service `core` is in cores.yaml. `market watch-cores` writes that file.
     payments:
       loadBalancer:
         serversTransport: neighbours
