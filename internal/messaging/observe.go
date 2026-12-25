@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
@@ -52,6 +53,10 @@ func (b *Bus) Observe(meter metric.Meter, senders []*Module) error {
 		}
 		for name, consumer := range consumers {
 			info, err := consumer.Info(ctx)
+			if errors.Is(err, jetstream.ErrConsumerNotFound) { // its module was retired, or the broker has lost its disk
+				b.forgetConsumers()
+				continue
+			}
 			errs = append(errs, err)
 			if err == nil {
 				to.ObserveInt64(lag, int64(info.NumPending)+int64(info.NumAckPending), metric.WithAttributes(attribute.String("consumer", name)))

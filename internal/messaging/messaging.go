@@ -89,6 +89,10 @@ type Module struct {
 	Consumer string
 	// Here tells whether the module works in this process. Without it, it always does.
 	Here func(ctx context.Context) (bool, error)
+	// AloneAtBroker is for a module whose name at the broker nobody else uses. When it is not here any
+	// more, the broker must not keep events for it. They would fill the stream, and nobody could sell.
+	AloneAtBroker bool
+
 	bus  *Bus
 	wake chan struct{} // tells the relays that an event was committed
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-//go:embed migrations/*.sql payments/*.sql recommendations/*.sql
+//go:embed migrations/*.sql payments/*.sql recommendations/*.sql contract/*.sql
 var migrations embed.FS
 
 // Any number works, as long as every process uses the same one.
@@ -41,6 +41,13 @@ func MigrateRecommendations(ctx context.Context, url string) error {
 // still needs, so they run after it has stopped. All others run while it serves.
 func Expand(ctx context.Context, url string) error {
 	return migrate(ctx, url, "migrations", func(file string) bool { return !strings.HasSuffix(file, ".contract.sql") })
+}
+
+// Retire removes the tables of a module that has moved into a service, from the database of the core.
+// No other call runs these files, because there is no way back. Package cutover checks first whether
+// the service has everything.
+func Retire(ctx context.Context, url, module string) error {
+	return migrate(ctx, url, "contract", func(file string) bool { return file == "contract/"+module+".sql" })
 }
 
 func migrate(ctx context.Context, url, directory string, wanted func(file string) bool) error {

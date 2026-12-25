@@ -18,21 +18,25 @@ import (
 // Before the first request goes there, the service needs the data that is older than its first
 // event. It is copied from the core, together with the list of the events that are in it.
 func Recommendations(ctx context.Context, options Options, share int) error {
-	say := func(format string, args ...any) { _, _ = fmt.Fprintf(options.Log, format+"\n", args...) }
 	if share < 0 || share > 100 {
 		return errors.New("the share is a number from 0 to 100")
+	}
+	if share < 100 {
+		if err := coreCanAnswer(ctx, options.CoreURL); err != nil {
+			return err
+		}
 	}
 	if share > 0 {
 		if err := options.Check(ctx); err != nil {
 			return fmt.Errorf("the service is not ready, nothing has changed: %w", err)
 		}
-		if err := fill(ctx, options, say); err != nil {
+		if err := fill(ctx, options); err != nil {
 			return fmt.Errorf("nothing has changed: %w", err)
 		}
 	}
 	switch {
 	case options.RouteFile == "":
-		say("no MARKET_RECOMMENDATIONS_GATEWAY_ROUTE, so the routes of the gateway stay as they are")
+		options.say("no MARKET_RECOMMENDATIONS_GATEWAY_ROUTE, so the routes of the gateway stay as they are")
 		return nil
 	case share == 0:
 		if err := removeRoute(options.RouteFile); err != nil {
@@ -43,8 +47,21 @@ func Recommendations(ctx context.Context, options Options, share int) error {
 			return err
 		}
 	}
-	say("done, the service answers %d %% of the requests", share)
+	options.say("done, the service answers %d %% of the requests", share)
 	return nil
+}
+
+func coreCanAnswer(ctx context.Context, url string) error {
+	core, err := connect(ctx, "core", url)
+	if err != nil {
+		return err
+	}
+	defer core.close()
+	retired, err := core.retired(ctx, "recommendations.courses")
+	if err == nil && retired {
+		err = errors.New("nothing has changed: the core has given up its copy, so the service has to answer 100 %")
+	}
+	return err
 }
 
 const shareRoute = `# A cut-over writes this file into the folder of the gateway. It shares the requests for recommendations.
@@ -71,16 +88,12 @@ var recommendationTables = []table{
 // fill copies the tables of the core, once. The service handles no event before, so nothing of its
 // own can get lost. Afterwards it gets all events that wait at the broker, and the copied inbox
 // tells it which of them are in the copy.
-func fill(ctx context.Context, options Options, say func(string, ...any)) error {
-	core, err := connect(ctx, "core", options.CoreURL)
+func fill(ctx context.Context, options Options) error {
+	core, service, err := bothSides(ctx, options)
 	if err != nil {
 		return err
 	}
 	defer core.close()
-	service, err := connect(ctx, "service", options.ServiceURL)
-	if err != nil {
-		return err
-	}
 	defer service.close()
 	var filled bool
 	if err := service.conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM recommendations.filled)").Scan(&filled); err != nil || filled {
@@ -109,7 +122,7 @@ func fill(ctx context.Context, options Options, say func(string, ...any)) error 
 					return fmt.Errorf("%s differs: %d rows with checksum %s in the core, %d rows with checksum %s in the service",
 						name, left.rows, left.checksum, right.rows, right.checksum)
 				}
-				say("  %-25s %6d rows, checksum %s", name, left.rows, left.checksum)
+				options.say("  %-25s %6d rows, checksum %s", name, left.rows, left.checksum)
 			}
 			_, err := tx.Exec(ctx, "INSERT INTO recommendations.filled DEFAULT VALUES")
 			return err
@@ -117,13 +130,13 @@ func fill(ctx context.Context, options Options, say func(string, ...any)) error 
 	})
 }
 
-// pipe streams a table from one database into the other, without holding it in memory.
+// pipe streams a table, or a view after `market retire`, from one database into the other, without holding it in memory.
 func pipe(ctx context.Context, from, to *pgx.Conn, table string) error {
 	reader, writer := io.Pipe()
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
-		_, err := from.PgConn().CopyTo(ctx, writer, "COPY "+table+" TO STDOUT")
+		_, err := from.PgConn().CopyTo(ctx, writer, "COPY (SELECT * FROM "+table+") TO STDOUT")
 		_ = writer.CloseWithError(err)
 	}()
 	_, err := to.PgConn().CopyFrom(ctx, reader, "COPY "+table+" FROM STDIN")

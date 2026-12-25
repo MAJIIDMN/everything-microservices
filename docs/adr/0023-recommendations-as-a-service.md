@@ -42,8 +42,8 @@ After a break the service finds its way back from the events that waited at the 
 
 ## Consequences
 
-- When the module leaves the core for good, the source of the copy goes with it. A backup of the service's own database has to take its place then.
-- While both places work, every event is handled twice. That is a cost of stage 3 in the measurements.
+- When the module leaves the core for good, views over catalog and learning become the source of the copy, see [ADR 0027](0027-retiring-old-tables.md).
+- While both places work, which ends with `market retire recommendations`, every event is handled twice. That is a cost of stage 3 in the measurements.
 - A service that stays away for long makes the broker keep all of its events. At 256 MB the broker refuses new ones, and then no purchase goes on. Whoever switches the service off for good has to delete its consumer, see [the runbook](../RUNBOOK.md).
 - Access tokens from before this change are not valid any more. The pages get a new one by themselves.
 - The time that the copy takes with many sales is to be determined, measured at the end, on all three stages.

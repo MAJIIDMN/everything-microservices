@@ -9,6 +9,8 @@
 //	market cutover payments           move payments into its service
 //	market cutover payments rollback  and back into the core
 //	market cutover recommendations 10   send 10 % of these requests to the service, 0 brings them back
+//	market retire payments            see whether the core can give up its old tables, or those of recommendations
+//	market retire payments for good   and remove them. Nothing can move back afterwards
 //	market token-key          print the public key that checks access tokens, from MARKET_TOKEN_SECRET
 package main
 
@@ -18,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -61,6 +64,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		fmt.Println(base64.StdEncoding.EncodeToString(auth.Tokens{Secret: []byte(getenv("MARKET_TOKEN_SECRET"))}.PublicKey()))
 		return nil
 	}
+	log := logging.New(logs)
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err
@@ -70,12 +74,24 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 		if err != nil {
 			return fmt.Errorf("%q is not a share in percent", share)
 		}
-		return moveRecommendations(ctx, cfg, percent)
+		options, err := recommendationsMove(cfg)
+		if err != nil {
+			return err
+		}
+		return cutover.Recommendations(ctx, options, percent)
+	}
+	if module, ok := strings.CutPrefix(command, "retire "); ok {
+		module, forGood := strings.CutSuffix(module, " for good")
+		return retire(ctx, cfg, module, forGood, log)
 	}
 	switch command {
 	case "", "audit", "events", "events replay":
 	case "cutover payments", "cutover payments rollback":
-		return movePayments(ctx, cfg, command == "cutover payments rollback")
+		options, err := paymentsMove(cfg)
+		if err != nil {
+			return err
+		}
+		return cutover.Payments(ctx, options, command == "cutover payments rollback")
 	case "migrate":
 		return database.Migrate(ctx, cfg.DatabaseURL)
 	case "migrate expand":
@@ -83,7 +99,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	default:
 		return fmt.Errorf("unknown arguments %q", args)
 	}
-	log := logging.New(logs)
 	var service payments.Payments
 	if cfg.PaymentsURL != "" {
 		service = client.New(cfg.PaymentsURL, auth.ServiceTokens{Secret: []byte(cfg.PaymentsSecret), Now: time.Now})
@@ -128,13 +143,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, logs io
 	return serve.Run(ctx, log, cfg.Address, handler, shop.Jobs()...)
 }
 
-// movePayments needs no running core. It works with the two databases.
-func movePayments(ctx context.Context, cfg config.Config, back bool) error {
+// paymentsMove says where the two sides of payments are. No running core is needed.
+func paymentsMove(cfg config.Config) (cutover.Options, error) {
 	if cfg.PaymentsURL == "" || cfg.PaymentsDatabaseURL == "" {
-		return errors.New("MARKET_PAYMENTS_URL and MARKET_PAYMENTS_DATABASE_URL are needed")
+		return cutover.Options{}, errors.New("MARKET_PAYMENTS_URL and MARKET_PAYMENTS_DATABASE_URL are needed")
 	}
 	service := client.New(cfg.PaymentsURL, auth.ServiceTokens{Secret: []byte(cfg.PaymentsSecret), Now: time.Now})
-	return cutover.Payments(ctx, cutover.Options{
+	return cutover.Options{
 		CoreURL:    cfg.DatabaseURL,
 		ServiceURL: cfg.PaymentsDatabaseURL,
 		RouteFile:  cfg.GatewayRoute,
@@ -146,14 +161,14 @@ func movePayments(ctx context.Context, cfg config.Config, back bool) error {
 			}
 			return nil
 		},
-	}, back)
+	}, nil
 }
 
-func moveRecommendations(ctx context.Context, cfg config.Config, share int) error {
+func recommendationsMove(cfg config.Config) (cutover.Options, error) {
 	if cfg.RecommendationsURL == "" || cfg.RecommendationsDatabaseURL == "" {
-		return errors.New("MARKET_RECOMMENDATIONS_URL and MARKET_RECOMMENDATIONS_DATABASE_URL are needed")
+		return cutover.Options{}, errors.New("MARKET_RECOMMENDATIONS_URL and MARKET_RECOMMENDATIONS_DATABASE_URL are needed")
 	}
-	return cutover.Recommendations(ctx, cutover.Options{
+	return cutover.Options{
 		CoreURL:    cfg.DatabaseURL,
 		ServiceURL: cfg.RecommendationsDatabaseURL,
 		RouteFile:  cfg.RecommendationsGatewayRoute,
@@ -175,18 +190,53 @@ func moveRecommendations(ctx context.Context, cfg config.Config, share int) erro
 			}
 			return nil
 		},
-	}, share)
+	}, nil
+}
+
+// retire removes the old tables of a module that has moved for good, or only looks whether it could.
+func retire(ctx context.Context, cfg config.Config, module string, forGood bool, log *slog.Logger) error {
+	switch module {
+	case "payments":
+		options, err := paymentsMove(cfg)
+		if err != nil {
+			return err
+		}
+		return cutover.RetirePayments(ctx, options, forGood)
+	case "recommendations":
+		options, err := recommendationsMove(cfg)
+		if err != nil {
+			return err
+		}
+		broker, err := messaging.Connect(cfg.BrokerURL, cfg.Stream, log)
+		if err != nil {
+			return err
+		}
+		defer broker.Close()
+		if err := waitFor(ctx, broker); err != nil {
+			return err
+		}
+		options.StopKeeping = func(ctx context.Context) error { return broker.StopKeeping(ctx, "recommendations") }
+		return cutover.RetireRecommendations(ctx, options, forGood)
+	}
+	return fmt.Errorf("only payments and recommendations can leave the core, not %q", module)
+}
+
+// waitFor gives the connection to the broker a moment. It is made in the background.
+func waitFor(ctx context.Context, broker interface{ Ready(context.Context) error }) error {
+	for started := time.Now(); broker.Ready(ctx) != nil; time.Sleep(50 * time.Millisecond) {
+		if time.Since(started) > 5*time.Second {
+			return messaging.ErrNoBroker
+		}
+	}
+	return nil
 }
 
 // operate runs a command for the people who look after the shop.
 func operate(ctx context.Context, command string, cfg config.Config, shop *app.App) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	// The connection to the broker is made in the background.
-	for started := time.Now(); shop.Bus.Ready(ctx) != nil; time.Sleep(50 * time.Millisecond) {
-		if time.Since(started) > 5*time.Second {
-			return messaging.ErrNoBroker
-		}
+	if err := waitFor(ctx, shop.Bus); err != nil {
+		return err
 	}
 	if command == "audit" {
 		report, err := audit.Run(ctx, audit.Sources{DatabaseURL: cfg.DatabaseURL, PaymentsDatabaseURL: cfg.PaymentsDatabaseURL,

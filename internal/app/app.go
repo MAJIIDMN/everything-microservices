@@ -113,6 +113,8 @@ func New(options Options) (*App, error) {
 	a.Ordering = ordering.New(modules["ordering"], a.Catalog, place, ordering.Options{TimeToPay: options.TimeToPay, Log: options.Log})
 	a.Learning = learning.New(modules["learning"], a.Catalog)
 	a.Recommendations = recommendations.New(modules["recommendations"])
+	modules["recommendations"].AloneAtBroker = true // the service listens under a name of its own
+	modules["recommendations"].Here = a.Recommendations.Here
 	return a, nil
 }
 

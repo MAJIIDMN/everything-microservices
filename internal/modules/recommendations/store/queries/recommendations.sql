@@ -66,3 +66,6 @@ ON CONFLICT DO NOTHING;
 
 -- name: AddSales :exec
 UPDATE recommendations.courses SET sales = sales + sqlc.arg(change) WHERE id = ANY(sqlc.arg(course_ids)::uuid[]);
+
+-- name: HasTables :one
+SELECT EXISTS (SELECT FROM pg_catalog.pg_tables WHERE schemaname = 'recommendations' AND tablename = 'inbox');

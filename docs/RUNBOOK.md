@@ -159,6 +159,21 @@ Make one after each cut-over: a backup from before it belongs to an empty servic
 
 The way back. If the volume itself is gone, `$dc up --detach --wait` makes an empty one first.
 
+Neither works after `market retire`, see [below](#the-old-tables-can-go).
+
+## The old tables can go
+
+The core keeps the tables of a module that has moved, for the way back. When all points of [ADR 0027](adr/0027-retiring-old-tables.md) are true, above all 30 days without a rollback and a backup of the service that somebody has tried, remove them:
+
+```bash
+$dc run --rm operator audit                             # 0 mismatches
+$dc run --rm operator retire payments                   # only looks, and says what it has found
+$dc run --rm operator retire payments for good
+$dc run --rm operator retire recommendations for good
+```
+
+**Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again.
+
 ```bash
 scripts/restore-payments.sh payments.dump
 $dc run --rm operator audit
@@ -194,6 +209,8 @@ $dc stop recommendations
 docker run --rm --network everything-ms_broker --env-file deploy/.env \
   natsio/nats-box:0.19.2@sha256:8031d190c7ee24081f3f27cc939fb647a1eeb29ebb5c60fef9b5b6c7a846d6a2 \
   sh -c 'nats --server nats://core:$NATS_CORE_PASSWORD@nats:4222 consumer rm market recommendations-service --force'
+After `market retire recommendations` the core cannot answer. Leave out the first command: the pages hide the block until the last one is done.
+
 ```
 
 From now on its copy is old. To switch it on again, take the five commands above.

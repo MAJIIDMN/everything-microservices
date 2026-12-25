@@ -194,7 +194,7 @@ Payments goes first: it has the clearest boundary and the strictest failure rule
 | `internal/database/payments`, `internal/database/recommendations` | The migrations of the services |
 | `cmd/recommendations`, `internal/app/recommendationsapp` | The recommendations service. It only listens, and starts with a copy from the core, see [ADR 0023](adr/0023-recommendations-as-a-service.md) |
 | `internal/serve` | Starts and stops a program. All programs share it |
-| `internal/cutover` | Moves payments between two databases, copies recommendations, and writes the routes of the gateway |
+| `internal/cutover` | Moves payments between two databases, copies recommendations, writes the routes of the gateway, and removes the old tables |
 | `internal/contracttest` | Compares answers with a contract, for the tests of both |
 | `deploy/` | Stage 3 in containers: images, networks, limits, the rights at the broker, the routes of the gateway |
 | `tests/stage3` | What only a running stage 3 can show |
@@ -336,7 +336,7 @@ A command that dies leaves a state from which the next one goes on, in either di
 
 Recommendations is simpler, because it only listens. `make cutover-recommendations SHARE=10` copies its rows from the core once, compares them, and sends 10 % of the requests to the service. 50 and 100 only change the weights at the gateway, and 0 brings all requests back. The module in the core goes on listening, so both places know the same at any share, see [ADR 0023](adr/0023-recommendations-as-a-service.md).
 
-The code of both modules stays in the core until nobody wants to go back any more. A later commit deletes it.
+When nobody wants to go back any more, `market retire payments` and `market retire recommendations` remove the old tables from the core. They refuse while a move is not complete or a row is missing in the service, and no migration does this by itself, see [ADR 0027](adr/0027-retiring-old-tables.md). The code of both modules stays, because stage 2 is the same program.
 
 ## 8. Failure rules
 
@@ -408,6 +408,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 - `market audit`: compares orders, payments, enrolments and copies, and names the dead letters. Run it after a crash or a migration.
 - `market cutover payments` and `market cutover payments rollback`: section 7. Safe to run again after any failure.
 - `market cutover recommendations 10`: section 7. Any share from 0 to 100.
+- `market retire payments`: section 7. Only looks. With `for good` it removes the old tables, and there is no way back.
 - `market events`: lists the dead letters. `market events replay` sends them again.
 - [RUNBOOK.md](RUNBOOK.md) covers a stuck order, a growing outbox, dead letters, a provider outage, a cut-over that has to go back, and the loss of a service's database.
 

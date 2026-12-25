@@ -123,6 +123,13 @@ func (b *Bus) consumers(ctx context.Context) (map[string]jetstream.Consumer, err
 	subjects := map[string][]string{}
 	for eventType, listeners := range b.subscribers {
 		for _, listener := range listeners {
+			if listener.module.AloneAtBroker {
+				if here, err := listener.module.here(ctx); err != nil {
+					return nil, err
+				} else if !here {
+					continue
+				}
+			}
 			subjects[listener.module.Consumer] = append(subjects[listener.module.Consumer], name+".*."+eventType+".v1")
 		}
 	}
@@ -184,6 +191,15 @@ func (b *Bus) streams(ctx context.Context) (jetstream.Stream, error) {
 // every event for them, also while nobody listens.
 func (b *Bus) Subscribed(ctx context.Context) error {
 	_, err := b.consumers(ctx)
+	return err
+}
+
+// StopKeeping makes the broker forget a consumer, and with it the events that wait for nobody else.
+func (b *Broker) StopKeeping(ctx context.Context, consumer string) error {
+	err := b.js.DeleteConsumer(ctx, b.name, consumer)
+	if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrStreamNotFound) {
+		return nil
+	}
 	return err
 }
 

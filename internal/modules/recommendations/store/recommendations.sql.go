@@ -119,6 +119,17 @@ func (q *Queries) BoughtTogether(ctx context.Context, arg BoughtTogetherParams) 
 	return items, nil
 }
 
+const hasTables = `-- name: HasTables :one
+SELECT EXISTS (SELECT FROM pg_catalog.pg_tables WHERE schemaname = 'recommendations' AND tablename = 'inbox')
+`
+
+func (q *Queries) HasTables(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasTables)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const lockCourses = `-- name: LockCourses :many
 SELECT id FROM recommendations.courses WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE
 `

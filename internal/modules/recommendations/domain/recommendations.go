@@ -21,6 +21,10 @@ func New(module *messaging.Module) *Service {
 	return s
 }
 
+// Here tells whether this database still has the tables of recommendations. `market retire` puts views
+// in their place, which nobody can write.
+func (s *Service) Here(ctx context.Context) (bool, error) { return s.queries.HasTables(ctx) }
+
 // CourseCard is a course in a list, as the contract shows it.
 type CourseCard struct {
 	ID             uuid.UUID   `json:"id"`

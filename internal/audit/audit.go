@@ -324,35 +324,42 @@ func lookAtCopy(ctx context.Context, url string, core querier) (bool, error) {
 	return true, look(ctx, service, core, "audit_copy", "audit_copy_purchases", "audit_copy_inbox")
 }
 
-// What the audit reads of the services.
+// What the audit reads of the services. The types are here, because the core may have given its own
+// tables up, see `market retire`.
 var copied = map[string]struct {
 	from    string
 	columns []string
 }{
-	"audit_payments_before": {"payments.payments", []string{"id", "order_id", "amount_minor", "currency", "status", "refund_requested_at"}},
-	"audit_payments":        {"payments.payments", []string{"id", "order_id", "amount_minor", "currency", "status", "refund_requested_at"}},
-	"audit_outbox":          {"payments.outbox", []string{"id", "type", "payload", "occurred_at", "published_at", "attempts", "next_attempt_at"}},
-	"audit_inbox":           {"payments.inbox", []string{"event_id"}},
-	"audit_copy":            {"recommendations.courses", []string{"id", "title", "price_minor", "status", "version", "sales", "rating_count", "rating_avg"}},
-	"audit_copy_purchases":  {"recommendations.purchases", []string{"course_id", "user_id", "order_id", "revoked"}},
-	"audit_copy_inbox":      {"recommendations.inbox", []string{"event_id"}},
+	"audit_payments_before": {"payments.payments", paymentColumns},
+	"audit_payments":        {"payments.payments", paymentColumns},
+	"audit_outbox": {"payments.outbox", []string{"id uuid", "type text", "payload jsonb", "occurred_at timestamptz",
+		"published_at timestamptz", "attempts integer", "next_attempt_at timestamptz"}},
+	"audit_inbox": {"payments.inbox", []string{"event_id uuid"}},
+	"audit_copy": {"recommendations.courses", []string{"id uuid", "title text", "price_minor integer", "status text",
+		"version integer", "sales integer", "rating_count integer", "rating_avg numeric(3, 2)"}},
+	"audit_copy_purchases": {"recommendations.purchases", []string{"course_id uuid", "user_id uuid", "order_id uuid", "revoked boolean"}},
+	"audit_copy_inbox":     {"recommendations.inbox", []string{"event_id uuid"}},
 }
+
+var paymentColumns = []string{"id uuid", "order_id uuid", "amount_minor bigint", "currency text", "status text", "refund_requested_at timestamptz"}
 
 // look copies tables of a service, as they are at one moment, into temporary tables of the core.
 func look(ctx context.Context, service *pgxpool.Pool, core querier, tables ...string) error {
 	return pgx.BeginTxFunc(ctx, service, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		for _, table := range tables {
 			source := copied[table]
-			columns := strings.Join(source.columns, ", ")
-			// The core has the same tables, although they may be empty or old there.
-			if _, err := core.Exec(ctx, "CREATE TEMPORARY TABLE "+table+" AS SELECT "+columns+" FROM "+source.from+" LIMIT 0"); err != nil {
+			if _, err := core.Exec(ctx, "CREATE TEMPORARY TABLE "+table+" ("+strings.Join(source.columns, ", ")+")"); err != nil {
 				return err
 			}
-			rows, err := tx.Query(ctx, "SELECT "+columns+" FROM "+source.from)
+			names := make([]string, len(source.columns))
+			for i, column := range source.columns {
+				names[i], _, _ = strings.Cut(column, " ")
+			}
+			rows, err := tx.Query(ctx, "SELECT "+strings.Join(names, ", ")+" FROM "+source.from)
 			if err != nil {
 				return err
 			}
-			_, err = core.CopyFrom(ctx, pgx.Identifier{table}, source.columns, rows)
+			_, err = core.CopyFrom(ctx, pgx.Identifier{table}, names, rows)
 			rows.Close()
 			if err != nil {
 				return err

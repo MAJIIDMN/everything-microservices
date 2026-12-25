@@ -52,23 +52,28 @@ type Options struct {
 
 	// Check asks the service whether it is ready, before anything changes.
 	Check func(ctx context.Context) error
-	Log   io.Writer // tells the operator what happens
+	// StopKeeping makes the broker forget what waits for the core. Only RetireRecommendations needs it.
+	StopKeeping func(ctx context.Context) error
+	Log         io.Writer // tells the operator what happens
 
 	After func(step string) // nil outside of tests, which stop here
 }
 
 // Payments moves payments into its service, or back into the core. It can always be run again.
 func Payments(ctx context.Context, options Options, back bool) (err error) {
-	core, err := connect(ctx, "core", options.CoreURL)
+	core, service, err := bothSides(ctx, options)
 	if err != nil {
 		return err
 	}
 	defer core.close()
-	service, err := connect(ctx, "service", options.ServiceURL)
-	if err != nil {
-		return err
-	}
 	defer service.close()
+	if back {
+		if retired, err := core.retired(ctx, "payments.payments"); err != nil {
+			return err
+		} else if retired {
+			return errors.New("nothing has changed: the core has given up its tables of payments, so payments cannot come back")
+		}
+	}
 	m := &move{Options: options, from: core, to: service, back: back}
 	if back {
 		m.from, m.to = service, core
@@ -151,8 +156,6 @@ func (m *move) step(ctx context.Context) (done bool, err error) {
 	}
 	return false, fmt.Errorf("the %s says %q and the %s says %q, which no move leaves behind", m.from.name, from, m.to.name, to)
 }
-
-func (m *move) say(format string, args ...any) { _, _ = fmt.Fprintf(m.Log, format+"\n", args...) }
 
 func (m *move) reached(step string) {
 	if m.After != nil {
