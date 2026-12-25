@@ -1,6 +1,26 @@
 package main
 
-import "testing"
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestAFailedSeedSaysWhatToDo(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"code": "email_taken"}`)
+	}))
+	if err := seed(server.URL, io.Discard); err == nil || !strings.Contains(err.Error(), "make down &&") {
+		t.Errorf("a second seed: %v", err)
+	}
+	server.Close()
+	if err := seed(server.URL, io.Discard); err == nil || !strings.Contains(err.Error(), "Is the shop running?") {
+		t.Errorf("without a shop: %v", err)
+	}
+}
 
 func TestTheCoursesFitTheContract(t *testing.T) {
 	courses, err := readCourses()

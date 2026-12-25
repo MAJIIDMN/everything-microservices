@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -105,10 +107,24 @@ func (c *client) register(email, name, role string) (password string, err error)
 	err = c.call("POST", "/auth/register",
 		map[string]string{"email": email, "password": password, "display_name": name, "role": role}, &session)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w (a shop is seeded once, `make db-down db-up` starts a new one)", email, err)
+		return "", fmt.Errorf("%s: %w%s", email, err, hint(err))
 	}
 	c.token = session.AccessToken
 	return password, nil
+}
+
+// hint says what to do about an error that a newcomer meets.
+func hint(err error) string {
+	switch {
+	case strings.Contains(err.Error(), "email_taken"):
+		return `
+A shop is seeded once, and the passwords are not stored. For a new and empty one:
+  after make up:   make down && docker volume rm $(docker volume ls --quiet --filter name=everything-ms_)
+  after make run:  make db-down db-up`
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "\nIs the shop running? `make up` or `make run` starts it."
+	}
+	return ""
 }
 
 // buy puts the courses into one order, pays, waits for them and finishes the first lesson.

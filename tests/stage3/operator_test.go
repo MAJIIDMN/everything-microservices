@@ -22,7 +22,7 @@ func TestTheSeedFillsAShop(t *testing.T) {
 	// The second one cannot know the passwords of the first one, so it says what to do instead.
 	seed = exec.Command("go", "run", "../../cmd/seed")
 	seed.Env = append(os.Environ(), "SEED_URL="+base)
-	if output, err := seed.CombinedOutput(); err == nil || !strings.Contains(string(output), "a shop is seeded once") {
+	if output, err := seed.CombinedOutput(); err == nil || !strings.Contains(string(output), "A shop is seeded once") {
 		t.Errorf("a second seed: %v\n%s", err, output)
 	}
 }
