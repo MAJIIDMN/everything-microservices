@@ -121,27 +121,32 @@ func (c *Client) call(ctx context.Context, path string, question any, expected i
 	if response.StatusCode == expected {
 		return answer, nil
 	}
+	code, meaning := refusal(answer)
+	return nil, fmt.Errorf("%w: payments answered %d %s", meaning, response.StatusCode, code)
+}
+
+// refusal translates the answer of a call that did not work. Without a code that is known here,
+// nobody knows what happened.
+func refusal(answer []byte) (code string, meaning error) {
 	var problem struct {
 		Code   string `json:"code"`
 		Errors []struct {
 			Field, Code string
 		} `json:"errors"`
 	}
-	_ = json.Unmarshal(answer, &problem) // without a code it is no clear answer
+	_ = json.Unmarshal(answer, &problem)
 	switch problem.Code {
 	case "payments_unavailable", "unauthenticated":
-		err = public.ErrUnavailable
+		return problem.Code, public.ErrUnavailable
 	case "payments_moved":
-		err = public.ErrMoved
+		return problem.Code, public.ErrMoved
 	case "payment_in_progress":
-		err = public.ErrInProgress
+		return problem.Code, public.ErrInProgress
 	case "validation_failed":
-		err = public.ErrUnavailable // a mistake in this code, and nothing was started
 		if len(problem.Errors) == 1 && problem.Errors[0].Field == "token" && problem.Errors[0].Code == "unknown" {
-			err = public.ErrUnknownToken
+			return problem.Code, public.ErrUnknownToken
 		}
-	default:
-		err = public.ErrNoAnswer
+		return problem.Code, public.ErrUnavailable // a mistake in this code, and nothing was started
 	}
-	return nil, fmt.Errorf("%w: payments answered %d %s", err, response.StatusCode, problem.Code)
+	return problem.Code, public.ErrNoAnswer
 }

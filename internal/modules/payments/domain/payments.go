@@ -65,7 +65,11 @@ func (s *Service) Start(ctx context.Context, start public.Start) error {
 
 // askSoon lets the worker ask again in a moment, and not after CheckAfter: the provider is late already.
 func (s *Service) askSoon(ctx context.Context, payment store.Payment) error {
-	return s.queries.AskSoon(ctx, store.AskSoonParams{ID: payment.ID, NextCheck: s.module.Now().Add(askAgain)})
+	err := s.queries.AskSoon(ctx, store.AskSoonParams{ID: payment.ID, NextCheck: s.module.Now().Add(askAgain)})
+	if errors.Is(moved(err), public.ErrMoved) {
+		return nil // the worker of the other place asks
+	}
+	return err
 }
 
 func (s *Service) Known(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
@@ -282,22 +286,23 @@ func (s *Service) Settle(ctx context.Context) error {
 			return err
 		}
 		err = s.settle(ctx, payment)
-		if errors.Is(moved(err), public.ErrMoved) {
-			return nil // the other place asks the provider again
+		noAnswer := errors.Is(err, provider.ErrNoAnswer)
+		if noAnswer {
+			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
 		}
-		if isOpen && (errors.Is(err, provider.ErrNoAnswer) || errors.Is(err, provider.ErrNotReached)) {
+		if isOpen && (noAnswer || errors.Is(err, provider.ErrNotReached)) {
 			if err := s.askSoon(ctx, payment); err != nil {
 				return err
 			}
 		}
-		if errors.Is(err, provider.ErrNoAnswer) {
-			s.options.Log.WarnContext(ctx, "payment not settled", "payment", payment.ID, logging.Error(err))
-			if isOpen {
-				continue
-			}
-			return nil // a recheck can wait until the provider answers again
-		}
-		if err != nil {
+		switch {
+		case err == nil, noAnswer && isOpen:
+			// Go on with the next one.
+		case noAnswer: // a recheck can wait until the provider answers again
+			return nil
+		case errors.Is(moved(err), public.ErrMoved): // the other place asks the provider again
+			return nil
+		default:
 			return fmt.Errorf("payment %s: %w", payment.ID, err) // the next round goes on with the others
 		}
 	}
