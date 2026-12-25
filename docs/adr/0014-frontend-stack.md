@@ -24,7 +24,9 @@ TypeScript stays at 5.9, because `openapi-typescript` needs the compiler interfa
 
 `web/` and `tests/e2e/` are two packages of one pnpm workspace with one lockfile. All versions are exact.
 
-`src/api/schema.d.ts` is generated and committed. `make lint` fails when it does not fit the contract, and `make web` fails when the first page loads more than 200 KB of compressed JavaScript.
+`src/api/schema.d.ts` is generated and committed. `make lint` fails when it does not fit the contract, and `make web` fails when the first page loads more than 130 KB of compressed JavaScript, or all pages together more than 200.
+
+Each page is a file of its own (since 2026-12-25). The first visit loads the frame of the shop and one page, without the part that shows course text. The others follow in the background once the first page is there. So a click needs no request, and the shop still opens pages when the network is gone or a new version has replaced the files.
 
 ## Consequences
 

@@ -3,9 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter } from 'react-router'
 import type { Schemas } from '../api/client'
 import { shareSession } from '../api/session'
-import { App, newQueryClient, routes } from '../app'
+import { App, loadAllPages, newQueryClient, routes } from '../app'
 import { session } from './data'
 import { answer, problem } from './server'
+
+await loadAllPages() // as in the browser, a moment after the first page
 
 /** Opens an address of the application, as a browser would. Without a user as a guest. */
 export function open(path: string, user?: Schemas['User']) {

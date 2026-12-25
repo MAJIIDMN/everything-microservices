@@ -1,46 +1,52 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { type ComponentType, useEffect } from 'react'
 import type { RouteObject } from 'react-router'
 import { RouterProvider, type RouterProviderProps } from 'react-router/dom'
 import { ApiError } from './api/errors'
 import { forgetOnUserChange } from './api/queries'
 import { getSession } from './api/session'
-import { Cart } from './pages/cart'
-import { Course } from './pages/course'
-import { Courses } from './pages/courses'
-import { Home } from './pages/home'
-import { Learn } from './pages/learn'
-import { Library } from './pages/library'
-import { OrderPage } from './pages/order'
-import { Orders } from './pages/orders'
-import { Pay } from './pages/pay'
-import { Login, Register } from './pages/sign-in'
 import { Layout } from './ui/layout'
 import { LearnersOnly } from './ui/learners-only'
 import { Broken, NoAccess, NotFound } from './ui/messages'
+import { Loading } from './ui/states'
+
+// Each file is loaded with the first page that needs it.
+const signIn = () => import('./pages/sign-in')
+const pages: [path: string, load: () => Promise<ComponentType>][] = [
+  ['/', async () => (await import('./pages/home')).Home],
+  ['/courses', async () => (await import('./pages/courses')).Courses],
+  ['/courses/:slug', async () => (await import('./pages/course')).Course],
+  ['/login', async () => (await signIn()).Login],
+  ['/register', async () => (await signIn()).Register],
+]
+const learnersPages: typeof pages = [
+  ['/cart', async () => (await import('./pages/cart')).Cart],
+  ['/orders', async () => (await import('./pages/orders')).Orders],
+  ['/orders/:id', async () => (await import('./pages/order')).OrderPage],
+  ['/library', async () => (await import('./pages/library')).Library],
+  ['/learn/:courseId', async () => (await import('./pages/learn')).Learn],
+  ['/orders/:id/pay', async () => (await import('./pages/pay')).Pay],
+]
+
+/** Loads all pages, so that a later click works offline and also after a new version was installed,
+ * which has other files. Without an answer the click itself tries again. */
+export const loadAllPages = () => Promise.allSettled([...pages, ...learnersPages].map(([, load]) => load()))
+
+const LoadingPage = () => <Loading what="the page" />
+
+const route = ([path, load]: (typeof pages)[number]): RouteObject => ({
+  path,
+  lazy: async () => ({ Component: await load() }),
+  HydrateFallback: LoadingPage, // when the visit starts here
+})
 
 export const routes: RouteObject[] = [
   {
     Component: Layout,
     ErrorBoundary: Broken,
     children: [
-      { path: '/', Component: Home },
-      { path: '/courses', Component: Courses },
-      { path: '/courses/:slug', Component: Course },
-      { path: '/login', Component: Login },
-      { path: '/register', Component: Register },
-      {
-        Component: LearnersOnly,
-        ErrorBoundary: NoAccess,
-        children: [
-          { path: '/cart', Component: Cart },
-          { path: '/orders', Component: Orders },
-          { path: '/orders/:id', Component: OrderPage },
-          { path: '/library', Component: Library },
-          { path: '/learn/:courseId', Component: Learn },
-          { path: '/orders/:id/pay', Component: Pay },
-        ],
-      },
+      ...pages.map(route),
+      { Component: LearnersOnly, ErrorBoundary: NoAccess, children: learnersPages.map(route) },
       { path: '*', Component: NotFound },
     ],
   },

@@ -14,7 +14,9 @@ export function Redirect({ to }: { to: string }) {
   const navigate = useNavigate()
   // Before the browser shows the page, so that nobody can click on it first.
   useLayoutEffect(() => {
-    if (router?.state.location.key === key) navigate(to, { replace: true })
+    const { location, navigation } = router?.state ?? {}
+    // While the file of the next page loads, the address is still the old one.
+    if (location?.key === key && navigation?.state === 'idle') navigate(to, { replace: true })
   }, [router, key, navigate, to])
   return null
 }

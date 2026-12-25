@@ -119,3 +119,16 @@ test('pages allow only their own scripts', async ({ request }) => {
   expect(policy).not.toContain('unsafe')
   expect(type).toBe('nosniff')
 })
+
+test('a page that nobody has opened yet still opens without a network', async ({ page, context }) => {
+  const file = page.waitForResponse(/\/assets\/sign-in-.*\.js/) // it follows the first page
+  await page.goto('/')
+  await (await file).finished()
+  const signIn = page.getByRole('link', { name: 'Sign in' })
+  await expect(signIn).toBeVisible()
+  await expect(page.getByText('Loading')).toHaveCount(0)
+  await context.setOffline(true)
+  await signIn.click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+  await expect(page.getByText('You are offline.')).toBeVisible()
+})

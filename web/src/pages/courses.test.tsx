@@ -75,7 +75,7 @@ test('filters live in the address, so they survive a reload', async () => {
   expect(await screen.findByLabelText('Level')).toHaveValue('advanced')
   expect(screen.getByLabelText('Price')).toHaveValue('5000')
   expect(screen.getByLabelText('Sort by')).toHaveValue('price_asc')
-  expect(query(again.at(-1))).toEqual(query(calls.at(-1)))
+  await waitFor(() => expect(query(again.at(-1))).toEqual(query(calls.at(-1))))
 })
 
 test('a search sorts by relevance, and a broken filter in the address is ignored', async () => {

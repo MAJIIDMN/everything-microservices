@@ -104,7 +104,7 @@ A transaction that pays, delivers or refunds locks the order first and then its 
 - The session follows [ADR 0016](adr/0016-one-session-for-all-tabs.md): one refresh for requests that fail together, and one for tabs that load together.
 - An order is asked for again after 0.5, 1, 2, 3 and then every 5 seconds while it moves. After 60 seconds in one state the page says that it may be closed.
 - The key of a checkout stays in `sessionStorage` until the order exists. A second try after a lost answer finds the first order.
-- A change of the contract breaks the type check, and `make web` fails when the first page loads more than 200 KB of compressed JavaScript.
+- A change of the contract breaks the type check, and `make web` fails when the first page loads more than 130 KB of compressed JavaScript, or all pages together more than 200.
 - Yellow marks what the learner has done, and nothing else. A course is a strip of boxes, one per lesson, as wide as the lesson is long.
 
 Known limits:

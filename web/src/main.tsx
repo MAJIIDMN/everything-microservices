@@ -4,7 +4,7 @@ import './styles.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
-import { App, newQueryClient, routes } from './app'
+import { App, loadAllPages, newQueryClient, routes } from './app'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('index.html has no #root')
@@ -13,3 +13,4 @@ createRoot(root).render(
     <App router={createBrowserRouter(routes)} client={newQueryClient()} />
   </StrictMode>,
 )
+addEventListener('load', loadAllPages)
