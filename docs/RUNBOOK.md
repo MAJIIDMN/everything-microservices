@@ -173,7 +173,7 @@ $dc run --rm operator retire payments for good
 $dc run --rm operator retire recommendations for good
 ```
 
-**Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again.
+**Afterwards nothing can move back.** The command refuses while a cut-over is not complete or the service lacks a row. If it was interrupted, run it again. If it says that the gateway does not send all requests for recommendations although they have moved, an earlier version wrote the route: run `cutover recommendations 100` once more.
 
 ## The database of payments is lost
 

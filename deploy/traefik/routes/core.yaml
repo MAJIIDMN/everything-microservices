@@ -8,11 +8,13 @@ http:
       service: core
       middlewares: [other-core]
   middlewares:
-    # The gateway needs a second to notice that a core is gone. Until then a request that found nobody
-    # goes to the other one. One that a core has received is never sent twice.
+    # The gateway needs a second to notice that a core is gone. After every change of a route it takes
+    # both for healthy again, for as long. Until then a request that found nobody goes to the other
+    # one. One that a core has received is never sent twice.
     other-core:
       retry:
-        attempts: 4 # other requests move the turn on, so a second try can meet the same core
+        attempts: 20 # other requests move the turn on, so the next try can meet the same core
+        timeout: 5s # after that no new try
   services:
     core:
       loadBalancer:
