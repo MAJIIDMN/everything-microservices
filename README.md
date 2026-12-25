@@ -59,7 +59,7 @@ make cutover-recommendations SHARE=10  # 10 % of the requests for recommendation
 make rollback                          # payments comes back, with all payments made in the meantime
 ```
 
-A cut-over compares both databases before it opens the new one. If it is interrupted, run it again: it goes on from where it was, see [ADR 0021](docs/adr/0021-cutover.md).
+A cut-over compares both databases before it opens the new one. If it is interrupted, run it again: it goes on from where it was, see [ADR 0021](docs/adr/0021-cutover.md). `go run ./cmd/market help` lists every command of an operator, and the [runbook](docs/RUNBOOK.md) says when to use which.
 
 `make down` stops everything. `make up STAGE=1` and `make up STAGE=2` start the stages before, from their tags, with the same page at the same address. Run `make down` between two stages.
 
@@ -174,11 +174,11 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions in Go, all run with the race detector | 317 | `make test-pg test-stage3 test-cores test-failures` |
+| Test functions in Go, all run with the race detector | 321 | `make test-pg test-stage3 test-cores test-failures` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
-| Component and unit tests of the frontend | 106 | `make test-web` |
-| End-to-end tests, with ten journeys and axe on every screen | 22 | `make e2e` |
+| Component and unit tests of the frontend | 119 | `make test-web` |
+| End-to-end tests, with eleven journeys and axe on every screen | 23 | `make e2e` |
 | JavaScript of a visit that starts on the first page, compressed | 119 KB, the limit is 130 | `make web` |
 | The same for the largest page, a course | 156 KB, the limit is 165 | `make web` |
 | Statements covered, without generated code | 88 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
