@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,6 +23,9 @@ type container struct {
 		HostIP string `json:"host_ip"`
 	}
 	Environment map[string]string
+	Networks    map[string]any
+	DNSOptions  []string `json:"dns_opt"`
+	DNSSearch   []string `json:"dns_search"`
 }
 
 func config(t *testing.T, file string) map[string]container {
@@ -91,6 +95,27 @@ func TestEveryStageHasTheSameBudget(t *testing.T) {
 		if math.Abs(cpus-4) > 1e-9 || memory != 4<<30 {
 			t.Errorf("%s: %.2f CPUs and %d MB, want 4 and 4096", file, cpus, memory>>20)
 		}
+	}
+}
+
+// Docker asks the DNS of the computer for the name of a container that does not run. Some networks answer every
+// name with an address of their own, which would then get passwords, card tokens and service tokens. With ndots
+// Docker keeps names without a dot to itself, and without a search domain no program adds one.
+func TestNoNameOfAContainerLeavesTheComputer(t *testing.T) {
+	outside := 0
+	for _, file := range []string{"compose.stage1.yaml", "compose.stage2.yaml", "compose.stage3.yaml"} {
+		for name, c := range config(t, file) {
+			if _, ok := c.Networks["front"]; !ok {
+				continue // the other networks are internal, and Docker asks nobody for them
+			}
+			outside++
+			if !slices.Equal(c.DNSOptions, []string{"ndots:1"}) || !slices.Equal(c.DNSSearch, []string{"."}) {
+				t.Errorf("%s: %s asks the DNS of the computer for other containers", file, name)
+			}
+		}
+	}
+	if outside < 9 {
+		t.Errorf("only %d containers are in the front network", outside)
 	}
 }
 

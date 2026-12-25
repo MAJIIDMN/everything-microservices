@@ -7,6 +7,9 @@ name: ${STAGE1_NAME:-everything-ms-1}
 services:
   market: &market
     image: everything-ms-market:stage-1
+    # Names of containers stay on this computer, see compose.stage3.yaml.
+    dns_opt: ["ndots:1"]
+    dns_search: .
     build: { context: "${STAGE_SOURCE:?}", dockerfile: deploy/Dockerfile, target: market }
     init: true
     read_only: true
@@ -62,6 +65,8 @@ services:
 
   fakepay: # the payment provider, which is somebody else's computer. The same in every stage
     image: everything-ms-fakepay
+    dns_opt: ["ndots:1"]
+    dns_search: .
     build: { context: .., dockerfile: deploy/Dockerfile, target: fakepay }
     init: true
     read_only: true

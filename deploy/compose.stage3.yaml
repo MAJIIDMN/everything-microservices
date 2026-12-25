@@ -3,7 +3,14 @@
 # world, are published, and only on 127.0.0.1. `make up` fills deploy/.env with secrets and starts it.
 name: ${STAGE3_NAME:-everything-ms}
 
+# Docker asks the DNS of the computer for a container that does not run. Some networks answer every name, and
+# whoever is there would get passwords and card tokens. With ndots, names without a dot stay here.
+x-names: &names
+  dns_opt: ["ndots:1"]
+  dns_search: .
+
 x-program: &program
+  <<: *names
   init: true
   read_only: true
   cap_drop: [ALL]
@@ -75,6 +82,7 @@ x-database: &database
 
 services:
   gateway:
+    <<: *names
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     read_only: true
     cap_drop: [ALL]
