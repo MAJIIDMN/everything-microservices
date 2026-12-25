@@ -174,7 +174,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions in Go, all run with the race detector | 297 | `make test-pg test-stage3 test-failures` |
+| Test functions in Go, all run with the race detector | 297 | `make test-pg test-stage3 test-cores test-failures` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 104 | `make test-web` |
@@ -208,6 +208,7 @@ make test-upgrade  # stage 1 becomes stage 2 while it serves, needs its tag
 make fuzz          # generated requests, needs uv as well
 make e2e           # journeys against a fresh stage 3, with payments in both places
 make test-stage3   # the gateway, the networks, traces and outages in a fresh stage 3
+make test-cores    # a second core comes and goes, and routes change, while a crowd buys courses
 make test-failures # servers restart or die while a crowd buys courses
 make fuzz-parsers  # random bytes for everything that reads input
 make scan          # scanners for packages, containers and code

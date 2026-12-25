@@ -1,4 +1,4 @@
-.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz fuzz-parsers scan test-stage3 test-failures up cutover cutover-recommendations rollback down web e2e e2e-browsers test-load test-alerts measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
+.PHONY: setup lint lint-go lint-web generate format vuln test test-go test-web test-pg test-service test-upgrade test-faults fuzz fuzz-parsers scan images test-stage3 test-cores test-failures up cutover cutover-recommendations rollback down web e2e e2e-browsers test-load test-alerts measure-plan measure measure-dry comparison db-up db-down broker-up migrate run audit events events-replay run-provider run-payments run-recommendations seed
 
 FAULT_RUNS := 200
 # Which stage `make up` starts. Stages 1 and 2 run the code of their tags, stage 3 the code in this folder.
@@ -97,11 +97,21 @@ e2e-browsers: web ## The same journeys in Firefox and WebKit. Takes about five m
 	pnpm --filter e2e exec playwright install firefox webkit
 	scripts/stage3.sh scripts/browsers.sh
 
-test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
-	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v -skip '$(FAILURES)' ./tests/stage3
+images: ## The programs of stage 3 as images, also in bin/images.tar. The targets below take them with STAGE3_PREBUILT=yes
+	mkdir -p bin
+	env $$(grep -o '[A-Z_]*:?' deploy/compose.stage3.yaml | sort -u | sed 's/:?/=unused/') $(COMPOSE) build --quiet # it wants all secrets and uses none
+	docker save --output bin/images.tar $(addprefix everything-ms-,market payments recommendations fakepay)
 
-FAILURES = TestNoPurchaseIsLost|TestTwoCores|TestAKilledCutover
-test-failures: web ## Servers restart, a second core starts and cut-overs are killed, while a crowd buys courses
+test-stage3: web ## What only a running stage 3 can show: the gateway, the network, a service that is away
+	OBSERVE=1 scripts/stage3.sh go test -race -count=1 -v -skip '$(CORES)|$(FAILURES)' ./tests/stage3
+
+# Two groups of long tests, so that CI can give each a computer. What is in neither runs in test-stage3.
+CORES = TestTwoCores|TestNewRoutes
+test-cores: web ## A second core starts and dies, and the routes change, while a crowd buys courses
+	scripts/stage3.sh go test -race -count=1 -v -run '$(CORES)' ./tests/stage3
+
+FAILURES = TestNoPurchaseIsLost|TestAKilledCutover
+test-failures: web ## Servers restart and cut-overs are killed, while a crowd buys courses
 	scripts/stage3.sh go test -race -count=1 -v -run '$(FAILURES)' ./tests/stage3
 
 # Pinned in load/measure/shop.go.

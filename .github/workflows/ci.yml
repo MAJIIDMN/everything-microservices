@@ -8,6 +8,7 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+# Who keeps what, and why, is in docs/adr/0028.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -47,21 +48,64 @@ jobs:
           fetch-depth: 0 # the upgrade test needs the tag of stage 1
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
         with:
           go-version: 1.26.x # the newest patch, for its security fixes
           check-latest: true
-          cache: false # the other job writes the cache, with the tools that this one does not need
+          cache: false # that one also holds the tools of the first job, and takes half a minute to unpack
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: compiled
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tests-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-tests-${{ steps.go.outputs.go-version }}-
       - if: contains(matrix.targets, 'fuzz')
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # it only runs Schemathesis
       - run: make db-up # with more connections than the default, which the tests need
       - run: make ${{ matrix.targets }}
+      # One job fills the cache, because it compiles all tests. A new go.sum or a new Go needs a new one.
+      - if: matrix.targets == 'test-pg' && steps.compiled.outputs.cache-hit != 'true'
+        run: go build ./cmd/... # without the race detector, for the upgrade test
+      - if: matrix.targets == 'test-pg' && steps.compiled.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
+  images: # once for all jobs with a stage 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      key: ${{ steps.images.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: images
+        with:
+          path: bin/images.tar
+          # Everything that goes into the images, and how they are built. The base images are pinned by digest.
+          key: images-${{ hashFiles('go.mod', 'go.sum', 'cmd/**', 'internal/**', 'contracts/**', 'deploy/Dockerfile', 'deploy/compose.stage3.yaml', '.dockerignore', 'Makefile') }}
+          lookup-only: true
+      - if: steps.images.outputs.cache-hit != 'true'
+        run: make images
+      - if: steps.images.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin/images.tar
+          key: ${{ steps.images.outputs.cache-primary-key }}
   stage3: # each starts a stage 3 of its own, and one after the other they take more than 8 minutes
+    needs: images
     strategy:
       fail-fast: false
       matrix:
-        target: [e2e, test-stage3, test-failures]
+        target: [e2e, test-stage3, test-cores, test-failures]
     name: ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -69,18 +113,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: matrix.target != 'e2e' # with the images there, the browser tests need no Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
         with:
           go-version: 1.26.x # the newest patch, for its security fixes
           check-latest: true
-          cache: false # the first job writes the cache
+          cache: false # the next step does it
+      - if: matrix.target != 'e2e'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tests-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-tests-${{ steps.go.outputs.go-version }}-
       - run: corepack enable pnpm # the version is in package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin/images.tar
+          key: ${{ needs.images.outputs.key }}
+          fail-on-cache-miss: true
+      - run: docker load --quiet --input bin/images.tar
       - run: make ${{ matrix.target }}
+        env:
+          STAGE3_PREBUILT: "yes"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

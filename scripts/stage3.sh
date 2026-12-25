@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+export STAGE3_PREBUILT=${STAGE3_PREBUILT:-} # not empty: the images are here already, see `make images`
 work=$(mktemp -d)
 cp -r deploy/traefik/routes "$work/routes"
 rm -f "$work"/routes/{cores,payments,recommendations}.yaml # of a stage that somebody else runs
@@ -32,7 +33,7 @@ stop() {
 }
 trap stop EXIT
 
-docker compose build --quiet
+if [ -z "$STAGE3_PREBUILT" ]; then docker compose build --quiet; fi
 docker compose up --detach --wait --quiet-pull 2>"$work/up.log" || { cat "$work/up.log" >&2; exit 1; }
 curl --silent --show-error --fail --output /dev/null "$BASE_URL/readyz"
 "$@"
