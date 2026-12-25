@@ -92,3 +92,31 @@ test('the last part of a list leaves the focus on the page', async () => {
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Show older orders' })).toBeNull())
   await focusIsIn('main')
 })
+
+test('a new search and a way out of an empty list lead to the new results', async () => {
+  answer('listCourses', list(card('Light')))
+  const { user } = open('/courses?q=light')
+  await screen.findByRole('link', { name: 'Light' })
+  answer('listCourses', list())
+  const search = screen.getByRole('searchbox', { name: 'Search courses' })
+  await user.clear(search)
+  await user.type(search, 'nothing{Enter}')
+  await screen.findByText('No course matches this search.')
+  await focusIsIn('main')
+
+  await user.selectOptions(screen.getByLabelText('Level'), 'Advanced')
+  answer('listCourses', list(card('Light')))
+  await user.click(screen.getByRole('link', { name: 'Show all courses' }))
+  await screen.findByRole('link', { name: 'Light' })
+  await focusIsIn('main')
+})
+
+test('the way out of an empty filter keeps the focus on the page', async () => {
+  answer('listCourses', list())
+  const { user } = open('/courses?level=advanced')
+  const all = await screen.findByRole('link', { name: 'Show all courses' })
+  answer('listCourses', list(card('Light')))
+  await user.click(all)
+  await screen.findByRole('link', { name: 'Light' })
+  await focusIsIn('main')
+})

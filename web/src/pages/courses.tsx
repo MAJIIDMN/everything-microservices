@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { type CourseFilters, categoriesQuery, coursesQuery } from '../api/queries'
 import { CourseList } from '../ui/course-list'
+import { passFocusOn } from '../ui/focus'
 import { count, levelName } from '../ui/format'
 import { More } from '../ui/more'
 import { Failure, Loading } from '../ui/states'
@@ -132,7 +133,7 @@ function Results({ filters }: { filters: CourseFilters }) {
             <More list={list}>Show more courses</More>
           </>
         ) : (
-          <p className="more">
+          <p ref={passFocusOn} className="more">
             <Link className="button quiet" to="/courses">
               Show all courses
             </Link>

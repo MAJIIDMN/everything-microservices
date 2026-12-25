@@ -64,14 +64,15 @@ function Search() {
   )
 }
 
-/** After a change of page the focus moves to the content, as it would after a real page load. */
+/** After a change of page or a new search the focus moves to the content, as it would after a real page load. */
 function useMainFocus() {
   const main = useRef<HTMLElement>(null)
-  const { pathname } = useLocation()
-  const shown = useRef(pathname)
+  const { pathname, search } = useLocation()
+  const page = `${pathname}?${new URLSearchParams(search).get('q') ?? ''}`
+  const shown = useRef(page)
   useEffect(() => {
-    if (shown.current !== pathname) main.current?.focus({ preventScroll: true })
-    shown.current = pathname
-  }, [pathname])
+    if (shown.current !== page) main.current?.focus({ preventScroll: true })
+    shown.current = page
+  }, [page])
   return main
 }
