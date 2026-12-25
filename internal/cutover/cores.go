@@ -43,8 +43,20 @@ func runningCores(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	networks, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
 	var cores []string
 	for _, address := range addresses {
+		// Without a core, Docker asks the DNS of the computer for the name. Whatever that finds is a stranger.
+		isNeighbour := slices.ContainsFunc(networks, func(network net.Addr) bool {
+			own, ok := network.(*net.IPNet)
+			return ok && own.Contains(net.ParseIP(address))
+		})
+		if !isNeighbour {
+			continue
+		}
 		names, err := net.DefaultResolver.LookupAddr(ctx, address)
 		if err != nil {
 			return nil, err
