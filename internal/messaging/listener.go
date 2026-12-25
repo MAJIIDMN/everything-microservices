@@ -40,7 +40,10 @@ func (m *Module) Listeners() []worker.Job {
 				return nil // look again after the pause. The connection reports its loss by itself
 			}
 			if err == nil {
-				again <- struct{}{} // without a pause
+				select {
+				case again <- struct{}{}: // without a pause
+				default: // the last request still lies there, see TestAListenerDoesNotWaitForItself
+				}
 			}
 			return err
 		}})

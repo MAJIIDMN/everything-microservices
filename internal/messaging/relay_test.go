@@ -571,3 +571,25 @@ func TestAModuleListensOnceToAType(t *testing.T) {
 	}()
 	listen()
 }
+
+// The computer may sleep between two rounds. Then the pause is over although the last round asked for
+// none, and that request still lies there when the next round makes its own.
+func TestAListenerDoesNotWaitForItself(t *testing.T) {
+	p := newWorld(t).process()
+	learning := p.module("learning")
+	messaging.Subscribe(learning, "Noted", func(context.Context, *messaging.Tx, noted) error { return nil })
+	jobs := learning.Listeners()
+	done := make(chan error, 1)
+	go func() {
+		last := jobs[len(jobs)-1]
+		done <- errors.Join(last.Run(t.Context()), last.Run(t.Context()))
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the second round never ends")
+	}
+}
