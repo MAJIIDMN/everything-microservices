@@ -127,6 +127,10 @@ func (b *Bus) consumers(ctx context.Context) (map[string]jetstream.Consumer, err
 				if here, err := listener.module.here(ctx); err != nil {
 					return nil, err
 				} else if !here {
+					// One may be left from before the module was retired, and nobody would ever empty it.
+					if err := b.broker.StopKeeping(ctx, listener.module.Consumer); err != nil {
+						return nil, err
+					}
 					continue
 				}
 			}

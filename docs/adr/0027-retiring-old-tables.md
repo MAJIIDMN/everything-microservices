@@ -36,7 +36,7 @@ The command holds the same locks as a cut-over, so no move can start in between.
 
 **Views take the place of the copy of recommendations.** They have the same names and columns, and get their rows from catalog and learning. So a service that lost its database still gets a new copy with `market cutover recommendations 100`, and the audit can still compare. They are slow, but only these two commands read them.
 
-**The broker forgets the core's consumer for recommendations.** Without that it would keep every event for a module that never comes, until the stream is full and nobody can buy. A core that starts in that moment can make the consumer again, and a command that dies can leave it. So a core without the tables removes it as well. The consumer of payments stays, because both places share one.
+**The broker forgets the core's consumer for recommendations.** Without that it would keep every event for a module that never comes, until the stream is full and nobody can buy. A core that starts in that moment can make the consumer again, and a command that dies can leave it. So a core without the tables removes it as well, when it starts and while it runs. The consumer of payments stays, because both places share one.
 
 ## Alternatives
 

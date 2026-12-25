@@ -260,6 +260,11 @@ func TestNoRequestGoesBackToACoreThatIsRetiredMeanwhile(t *testing.T) {
 // A core that starts just then, or a command that dies before its last step, leaves a consumer behind that
 // nobody empties. The broker would keep events for it until it is full, and nobody could buy.
 func TestACoreWithoutRecommendationsCleansUpAtTheBroker(t *testing.T) {
+	t.Run("a core that runs on", func(t *testing.T) { cleansUpAtTheBroker(t, false) })
+	t.Run("a core that starts later", func(t *testing.T) { cleansUpAtTheBroker(t, true) })
+}
+
+func cleansUpAtTheBroker(t *testing.T, restarted bool) {
 	s := newShopToRetire(t)
 	if inService {
 		t.Skip("this test starts the service itself")
@@ -273,6 +278,9 @@ func TestACoreWithoutRecommendationsCleansUpAtTheBroker(t *testing.T) {
 	}
 	if err := cutover.RetireRecommendations(t.Context(), options, true); err == nil {
 		t.Fatal("the command did not die")
+	}
+	if restarted {
+		s.start(app.Options{RegistrationsPerAddress: 20})
 	}
 	s.copy.routed = true
 	s.own(s.signedIn("ada", "learner"), python)

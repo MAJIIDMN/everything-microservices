@@ -79,11 +79,7 @@ func (m *Module) listen(ctx context.Context, wait time.Duration) (found bool, er
 	}
 	if !here {
 		if m.AloneAtBroker && consumers[m.Consumer] != nil {
-			// It was made just before the module was retired, and nobody would ever empty it.
-			if err := m.bus.broker.StopKeeping(ctx, m.Consumer); err != nil {
-				return false, err
-			}
-			m.bus.forgetConsumers()
+			m.bus.forgetConsumers() // the next look at them removes this one from the broker
 		}
 		return false, errElsewhere
 	}
