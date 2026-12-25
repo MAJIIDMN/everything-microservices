@@ -177,7 +177,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | Test functions in Go, all run with the race detector | 321 | `make test-pg test-stage3 test-cores test-failures` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
-| Component and unit tests of the frontend | 119 | `make test-web` |
+| Component and unit tests of the frontend | 121 | `make test-web` |
 | End-to-end tests, with eleven journeys and axe on every screen | 23 | `make e2e` |
 | JavaScript of a visit that starts on the first page, compressed | 119 KB, the limit is 130 | `make web` |
 | The same for the largest page, a course | 156 KB, the limit is 165 | `make web` |
