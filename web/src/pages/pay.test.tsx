@@ -3,7 +3,7 @@ import { act } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../api/client'
 import { pollDelay } from '../api/polling'
-import { categories, learner, list, order, payment } from '../test/data'
+import { card, categories, learner, list, order, payment, usd } from '../test/data'
 import { open, screen, waitFor } from '../test/render'
 import { answer, never, problem } from '../test/server'
 
@@ -78,7 +78,11 @@ const states: [string, Partial<Schemas['Order']>, string | RegExp][] = [
     { status: 'paid', payment: payment('captured'), expires_at: null },
     'Payment received. Opening your course.',
   ],
-  ['cancelled', { status: 'cancelled', expires_at: null }, 'This order expired. Nothing was charged.'],
+  [
+    'cancelled',
+    { status: 'cancelled', expires_at: null },
+    'This order was cancelled, or its time ran out. Nothing was charged.',
+  ],
   [
     'cancelled while a payment ran',
     { status: 'cancelled', payment: payment('processing'), expires_at: null },
@@ -117,14 +121,19 @@ test.each(states)(
   },
 )
 
-test('a declined card can be replaced, and an expired order leads to the cart', async () => {
+test('a declined card can be replaced, and the courses of an expired order go back into the cart', async () => {
   answer('getOrder', order({ payment: payment('failed', 'card_declined') }))
-  const { goTo, client } = open('/orders/o1/pay', learner)
+  const { user, at, client } = open('/orders/o1/pay', learner)
   expect(await screen.findByRole('button', { name: 'Pay $49.00' })).toBeEnabled()
   answer('getOrder', order({ status: 'cancelled', expires_at: null }))
   await client.resetQueries({ queryKey: ['getOrder'] })
-  expect(await screen.findByRole('link', { name: 'Back to your cart' })).toHaveAttribute('href', '/cart')
-  await goTo('/')
+  const calls = answer('addToCart', {
+    items: [{ course: card('Go basics'), available: true }],
+    total: usd(4900),
+  })
+  await user.click(await screen.findByRole('button', { name: 'Put back into your cart' }))
+  await waitFor(() => expect(at()).toBe('/cart'))
+  expect(calls.map((call) => new URL(call.url).pathname)).toEqual(['/v1/cart/items/id-Go%20basics'])
 })
 
 test('after 60 seconds in one state the page may be closed, also when it was loaded again', async () => {
@@ -161,7 +170,7 @@ test('when the time runs out the order is asked for again', async () => {
   await screen.findByRole('button', { name: 'Pay $49.00' })
   answer('getOrder', order({ status: 'cancelled', expires_at: null }))
   await pass(10)
-  expect(await screen.findByText('This order expired. Nothing was charged.')).toBeVisible()
+  expect(await screen.findByText(/its time ran out/)).toBeVisible()
 })
 
 test.each([

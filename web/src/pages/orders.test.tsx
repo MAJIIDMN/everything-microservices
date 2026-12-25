@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../api/client'
-import { categories, learner, list, order, payment } from '../test/data'
+import { card, categories, learner, list, order, payment, usd } from '../test/data'
 import { open, screen, waitFor } from '../test/render'
 import { answer, never, problem } from '../test/server'
 
@@ -125,4 +125,22 @@ test('a state that this version does not know has a neutral name', async () => {
   answer('getOrder', order({ status: 'on_hold' as 'paid', expires_at: null }))
   open('/orders/o1', learner)
   expect(await screen.findByText('Unknown state')).toBeVisible()
+})
+
+test('a cancelled order puts back what is still for sale, and says what is not', async () => {
+  const lines = ['Go basics', 'Gone'].map((title) => ({ course_id: title, title, price: usd(4900) }))
+  answer('getOrder', order({ status: 'cancelled', lines, expires_at: null }))
+  answer('addToCart', problem(409, 'course_unavailable'))
+  const { user, at } = open('/orders/o1', learner)
+  await user.click(await screen.findByRole('button', { name: 'Put back into your cart' }))
+  expect(await screen.findByText('What was in this order is no longer for sale.')).toBeVisible()
+  answer('addToCart', ({ url }) =>
+    url.endsWith('Gone')
+      ? problem(409, 'course_unavailable')
+      : { items: [{ course: card('Go basics'), available: true }], total: usd(4900) },
+  )
+  await user.click(screen.getByRole('button', { name: 'Put back into your cart' }))
+  expect(await screen.findByText(/^1 of 2 courses went into your cart\./)).toBeVisible()
+  expect(at()).toBe('/orders/o1')
+  expect(screen.getByRole('link', { name: 'Go to your cart' })).toHaveAttribute('href', '/cart')
 })

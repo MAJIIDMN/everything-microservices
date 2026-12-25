@@ -6,7 +6,7 @@ import { hasCode, read } from '../api/errors'
 import { stateSince, useNow, useWatchedOrder } from '../api/polling'
 import { invalidate, orderQuery } from '../api/queries'
 import { ActionButton, Problem } from '../ui/action-button'
-import { learnPath } from '../ui/buy'
+import { BuyAgain, learnPath } from '../ui/buy'
 import { explain } from '../ui/explain'
 import { count, money } from '../ui/format'
 import { NotFound } from '../ui/messages'
@@ -109,7 +109,8 @@ function stateText(order: Order, isLate: boolean): string | undefined {
       if (payment === 'captured' || payment === 'refunded') {
         return 'This order expired before your payment arrived. Your money is on its way back.'
       }
-      return 'This order expired. Nothing was charged.'
+      // The contract does not tell the two apart.
+      return 'This order was cancelled, or its time ran out. Nothing was charged.'
     case 'refund_pending':
       return 'We could not add this course. Your refund is on its way.'
     case 'refunded':
@@ -128,13 +129,7 @@ function NextStep({ order, isLate }: { order: Order; isLate: boolean }) {
       </Link>
     )
   }
-  if (order.status === 'cancelled') {
-    return (
-      <Link className="button" to="/cart">
-        Back to your cart
-      </Link>
-    )
-  }
+  if (order.status === 'cancelled') return <BuyAgain order={order} />
   if (isLate || order.status === 'refund_pending' || order.status === 'refunded') {
     return <Link to={`/orders/${order.id}`}>See the order</Link>
   }

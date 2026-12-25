@@ -201,3 +201,46 @@ test('J10 a course that is withdrawn during the payment is paid back', async ({
   expect(await charge(payment)).toMatchObject({ status: 'refunded' })
   expect((await learner.call<{ items: unknown[] }>('GET', '/library')).items).toEqual([])
 })
+
+test('J11 a learner filters, changes the cart, cancels the order and buys after all', async ({
+  page,
+  person,
+  course,
+}) => {
+  const { course: knots } = await course()
+  const { course: ropes } = await course()
+  const learner = await person('Ada')
+  await signIn(page, learner)
+  for (const title of [knots.title, ropes.title]) {
+    await page.getByRole('searchbox').fill(title)
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+    await page.getByLabel('Level').selectOption('advanced')
+    await expect(page.getByText('No course matches this search.')).toBeVisible()
+    await page.getByLabel('Level').selectOption('beginner')
+    await page.getByLabel('Category').selectOption('Design')
+    await expect(page).toHaveURL(/level=beginner&category=design/)
+    await page.getByRole('link', { name: title }).click()
+    await page.getByRole('button', { name: 'Add to cart' }).press('Enter')
+    // The button is gone, and the next Tab leads on from its place.
+    await expect(page.getByRole('link', { name: 'Go to your cart' })).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'Go to your cart' })).toBeFocused()
+  }
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: `Remove ${knots.title}` }).click()
+  await expect(page.getByRole('link', { name: /^Cart.*1 course/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Check out' }).click()
+  await expect(page.getByRole('button', { name: 'Pay $49.00' })).toBeVisible()
+
+  await page.goto('/orders')
+  await page.getByRole('link', { name: ropes.title }).click()
+  await page.getByRole('button', { name: 'Cancel order' }).click()
+  await expect(page.getByText('Cancelled')).toBeVisible()
+  await page.getByRole('button', { name: 'Put back into your cart' }).click()
+  await page.getByRole('button', { name: 'Check out' }).click()
+  await page.getByRole('button', { name: 'Pay $49.00' }).click()
+  await expect(page.getByText('This course is yours.')).toBeVisible()
+  const { items } = await learner.call<{ items: Schemas['Order'][] }>('GET', '/orders')
+  expect(items.map((order) => order.status)).toEqual(['completed', 'cancelled'])
+})

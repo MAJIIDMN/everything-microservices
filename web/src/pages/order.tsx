@@ -6,6 +6,7 @@ import { ApiError, hasCode, read } from '../api/errors'
 import { useWatchedOrder } from '../api/polling'
 import { invalidate, orderQuery } from '../api/queries'
 import { ActionButton, Problem } from '../ui/action-button'
+import { BuyAgain } from '../ui/buy'
 import { explain } from '../ui/explain'
 import { date } from '../ui/format'
 import { NotFound } from '../ui/messages'
@@ -85,6 +86,8 @@ function Actions({ order }: { order: Order }) {
       </Problem>
       {order.status === 'completed' && <Link to="/library">Open your library</Link>}
       {order.status === 'completed' && canRefund && <Refund order={order} until={order.refundable_until} />}
+      {order.status === 'cancelled' && <BuyAgain order={order} />}
+      {order.status === 'refunded' && <Link to="/courses">Browse courses</Link>}
       {order.status === 'refund_pending' && (
         <p>You keep the courses of this order until the money is back.</p>
       )}
