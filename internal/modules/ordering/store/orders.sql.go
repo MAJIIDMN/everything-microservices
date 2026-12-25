@@ -551,9 +551,10 @@ func (q *Queries) StartAttempt(ctx context.Context, arg StartAttemptParams) erro
 }
 
 const stuckOrders = `-- name: StuckOrders :many
-SELECT CASE WHEN status = 'pending_payment' THEN 'processing' ELSE status END::text AS waits_in, count(*) AS number
+SELECT CASE WHEN payment_status = 'processing' THEN 'processing' WHEN status = 'cancelled' THEN 'refund_pending'
+            ELSE status END::text AS waits_in, count(*) AS number
 FROM ordering.orders
-WHERE (status IN ('paid', 'refund_pending') OR payment_status = 'processing')
+WHERE (status IN ('paid', 'refund_pending') OR payment_status = 'processing' OR status = 'cancelled' AND payment_status = 'captured')
   AND COALESCE(moving_since, created_at) < $1::timestamptz
 GROUP BY 1
 `
@@ -563,7 +564,8 @@ type StuckOrdersRow struct {
 	Number  int64
 }
 
-// Orders that wait for a payment, a course or a refund since before this time.
+// Orders that wait for a payment, a course or a refund since before this time. A cancelled order waits
+// too: its payment may still be running, and money that came too late has to go back.
 func (q *Queries) StuckOrders(ctx context.Context, before time.Time) ([]StuckOrdersRow, error) {
 	rows, err := q.db.Query(ctx, stuckOrders, before)
 	if err != nil {

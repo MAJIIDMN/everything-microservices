@@ -108,9 +108,11 @@ UPDATE ordering.orders SET status = 'cancelled' FROM expired WHERE orders.id = e
 RETURNING orders.id;
 
 -- name: StuckOrders :many
--- Orders that wait for a payment, a course or a refund since before this time.
-SELECT CASE WHEN status = 'pending_payment' THEN 'processing' ELSE status END::text AS waits_in, count(*) AS number
+-- Orders that wait for a payment, a course or a refund since before this time. A cancelled order waits
+-- too: its payment may still be running, and money that came too late has to go back.
+SELECT CASE WHEN payment_status = 'processing' THEN 'processing' WHEN status = 'cancelled' THEN 'refund_pending'
+            ELSE status END::text AS waits_in, count(*) AS number
 FROM ordering.orders
-WHERE (status IN ('paid', 'refund_pending') OR payment_status = 'processing')
+WHERE (status IN ('paid', 'refund_pending') OR payment_status = 'processing' OR status = 'cancelled' AND payment_status = 'captured')
   AND COALESCE(moving_since, created_at) < sqlc.arg(before)::timestamptz
 GROUP BY 1;

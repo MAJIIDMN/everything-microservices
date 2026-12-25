@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -171,6 +172,42 @@ func TestWhatWaitsIsMeasured(t *testing.T) {
 	if age := s.gauges()["market.outbox.age ordering"]; age < 90 || age > 100 { // the clock goes on by itself
 		t.Errorf("the oldest event waits for %v seconds, want 90", age)
 	}
+}
+
+// The order is over for the shop, and the learner still waits for their money.
+func TestAnExpiredOrderWithoutItsRefundIsStuck(t *testing.T) {
+	s := newShop(t)
+	ada := s.signedIn("ada", "learner")
+	order := buy(ada, s.addCourse(course{}))
+	s.clock.advance(29 * time.Minute)
+	s.renew(ada)
+	s.webhooksWork.Store(false)
+	pay(ada, order, "tok_ok").want(202)
+	s.clock.advance(time.Minute)
+	if err := s.app.Ordering.ExpireOrders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantState(ada, order, "cancelled", "processing")
+	s.wait(6 * time.Minute)
+	stuck := s.gauges()
+	equal(t, stuck["market.orders.stuck processing"], 1.0)
+	if _, ok := stuck["market.orders.stuck cancelled"]; ok {
+		t.Error("a state that is never reported as 0 again")
+	}
+
+	s.work() // the provider says that it has the money, and nobody has sent it back yet
+	wantState(ada, order, "cancelled", "captured")
+	stuck = s.gauges()
+	equal(t, stuck["market.orders.stuck processing"], 0.0)
+	equal(t, stuck["market.orders.stuck refund_pending"], 1.0)
+
+	s.webhooksWork.Store(true)
+	s.work()
+	s.wait(3 * time.Minute)
+	s.work()
+	s.renew(ada)
+	wantState(ada, order, "cancelled", "refunded")
+	equal(t, s.gauges()["market.orders.stuck refund_pending"], 0.0)
 }
 
 // The library sends nothing at all when one look fails. But an outage of the broker is just when somebody

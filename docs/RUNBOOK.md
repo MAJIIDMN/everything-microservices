@@ -46,13 +46,15 @@ See what the order waits for:
 
 ```bash
 $dc exec core-db psql -U market -c "SELECT id, status, payment_status, payment_id, moving_since FROM ordering.orders
-  WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing' ORDER BY moving_since LIMIT 20"
+  WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing' OR status = 'cancelled' AND payment_status = 'captured'
+  ORDER BY moving_since LIMIT 20"
 ```
 
 | Order | It waits for | Look at |
 | --- | --- | --- |
 | `pending_payment`, `processing` | the provider, or the event of payments | [Provider](#the-payment-provider-is-down), then [outbox](#the-outbox-grows) |
 | `paid` | learning, which gives access to the courses | [Dead letters](#there-are-dead-letters) |
+| `cancelled`, `captured` | the provider: the money came too late and goes back. The alert calls it `refund_pending` | [Provider](#the-payment-provider-is-down), then [outbox](#the-outbox-grows) |
 | `refund_pending` | the provider, or learning | [Provider](#the-payment-provider-is-down), then [dead letters](#there-are-dead-letters) |
 
 The payment itself:
