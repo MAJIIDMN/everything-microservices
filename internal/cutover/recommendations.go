@@ -21,16 +21,29 @@ func Recommendations(ctx context.Context, options Options, share int) error {
 	if share < 0 || share > 100 {
 		return errors.New("the share is a number from 0 to 100")
 	}
+	// Held until the route is written. Otherwise the core could be retired in between, and get requests afterwards.
+	core, err := connect(ctx, "core", options.CoreURL)
+	if err != nil {
+		return err
+	}
+	defer core.close()
 	if share < 100 {
-		if err := coreCanAnswer(ctx, options.CoreURL); err != nil {
+		retired, err := core.retired(ctx, "recommendations.courses")
+		if err != nil {
 			return err
+		}
+		if retired {
+			return errors.New("nothing has changed: the core has given up its copy, so the service has to answer 100 %")
+		}
+		if options.After != nil {
+			options.After("the core can answer")
 		}
 	}
 	if share > 0 {
 		if err := options.Check(ctx); err != nil {
 			return fmt.Errorf("the service is not ready, nothing has changed: %w", err)
 		}
-		if err := fill(ctx, options); err != nil {
+		if err := fill(ctx, options, core); err != nil {
 			return fmt.Errorf("nothing has changed: %w", err)
 		}
 	}
@@ -49,19 +62,6 @@ func Recommendations(ctx context.Context, options Options, share int) error {
 	}
 	options.say("done, the service answers %d %% of the requests", share)
 	return nil
-}
-
-func coreCanAnswer(ctx context.Context, url string) error {
-	core, err := connect(ctx, "core", url)
-	if err != nil {
-		return err
-	}
-	defer core.close()
-	retired, err := core.retired(ctx, "recommendations.courses")
-	if err == nil && retired {
-		err = errors.New("nothing has changed: the core has given up its copy, so the service has to answer 100 %")
-	}
-	return err
 }
 
 const shareRoute = `# A cut-over writes this file into the folder of the gateway. It shares the requests for recommendations.
@@ -88,12 +88,11 @@ var recommendationTables = []table{
 // fill copies the tables of the core, once. The service handles no event before, so nothing of its
 // own can get lost. Afterwards it gets all events that wait at the broker, and the copied inbox
 // tells it which of them are in the copy.
-func fill(ctx context.Context, options Options) error {
-	core, service, err := bothSides(ctx, options)
+func fill(ctx context.Context, options Options, core *side) error {
+	service, err := connect(ctx, "service", options.ServiceURL)
 	if err != nil {
 		return err
 	}
-	defer core.close()
 	defer service.close()
 	var filled bool
 	if err := service.conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM recommendations.filled)").Scan(&filled); err != nil || filled {

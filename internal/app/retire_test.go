@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -224,6 +225,59 @@ func TestRecommendationsLeavesTheCoreForGood(t *testing.T) {
 	if report := s.audit(); report.Err() != nil || report.Behind != 0 {
 		t.Error(report)
 	}
+}
+
+// One operator retires recommendations while another one brings some requests back to the core. Only one
+// of them may win, or the gateway sends requests to a core that cannot answer.
+func TestNoRequestGoesBackToACoreThatIsRetiredMeanwhile(t *testing.T) {
+	for _, share := range []int{0, 50} {
+		t.Run(fmt.Sprint(share), func(t *testing.T) {
+			s := newShopToRetire(t)
+			if s.copy.app == nil {
+				s.startCopy()
+			}
+			options := s.copyOptions()
+			options.StopKeeping = func(context.Context) error { return nil }
+			if err := cutover.Recommendations(t.Context(), options, 100); err != nil {
+				t.Fatal(err)
+			}
+			back := options
+			back.After = func(step string) {
+				if step == "the core can answer" {
+					_ = cutover.RetireRecommendations(t.Context(), options, true)
+				}
+			}
+			_ = cutover.Recommendations(t.Context(), back, share)
+			route, _ := os.ReadFile(options.RouteFile)
+			all := strings.Contains(string(route), "{ name: core, weight: 0 }")
+			if !s.hasTable("recommendations.courses") && !all {
+				t.Errorf("the core has no tables, and the gateway sends it requests: %q", route)
+			}
+		})
+	}
+}
+
+// A core that starts just then, or a command that dies before its last step, leaves a consumer behind that
+// nobody empties. The broker would keep events for it until it is full, and nobody could buy.
+func TestACoreWithoutRecommendationsCleansUpAtTheBroker(t *testing.T) {
+	s := newShopToRetire(t)
+	if inService {
+		t.Skip("this test starts the service itself")
+	}
+	python := s.addCourse(course{})
+	s.startCopy()
+	options := s.copyOptions()
+	options.StopKeeping = func(context.Context) error { return errors.New("pulled the plug") }
+	if err := cutover.Recommendations(t.Context(), options, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := cutover.RetireRecommendations(t.Context(), options, true); err == nil {
+		t.Fatal("the command did not die")
+	}
+	s.copy.routed = true
+	s.own(s.signedIn("ada", "learner"), python)
+	s.deliver()
+	wantConsumers(t, s.stream, "catalog", "learning", "ordering", "payments", "recommendations-service")
 }
 
 func wantConsumers(t *testing.T, stream string, want ...string) {

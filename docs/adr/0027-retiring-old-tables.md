@@ -22,7 +22,7 @@ Removing them ends the possibility to go back. A migration that runs with the ne
 
 For recommendations: the service is ready and has its copy, and the gateway sends it 100 percent.
 
-The command holds the same locks as a cut-over, so no move can start in between. The migration of payments looks at the owner once more, in the transaction that drops the tables.
+The command holds the same locks as a cut-over, so no move can start in between. A change of the share of recommendations holds its lock until the route is written, or the gateway could send requests to a core that was retired a moment before. The migration of payments looks at the owner once more, in the transaction that drops the tables.
 
 **What a program cannot check, the operator decides.** All of these have to be true:
 
@@ -36,7 +36,7 @@ The command holds the same locks as a cut-over, so no move can start in between.
 
 **Views take the place of the copy of recommendations.** They have the same names and columns, and get their rows from catalog and learning. So a service that lost its database still gets a new copy with `market cutover recommendations 100`, and the audit can still compare. They are slow, but only these two commands read them.
 
-**The broker forgets the core's consumer for recommendations.** Without that it would keep every event for a module that never comes, until the stream is full and nobody can buy. The consumer of payments stays, because both places share one.
+**The broker forgets the core's consumer for recommendations.** Without that it would keep every event for a module that never comes, until the stream is full and nobody can buy. A core that starts in that moment can make the consumer again, and a command that dies can leave it. So a core without the tables removes it as well. The consumer of payments stays, because both places share one.
 
 ## Alternatives
 
