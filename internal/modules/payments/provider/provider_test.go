@@ -136,6 +136,32 @@ func TestAChargeThatMayHaveArrivedIsNeverCalledUnsent(t *testing.T) {
 	}
 }
 
+// The first copy of a charge may have taken the money. A refusal of the second one, whose token is used up
+// by now for example, says nothing about it.
+func TestARefusalOfARepeatedChargeIsNoClearAnswer(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		switch calls.Add(1) {
+		case 1:
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(captured))
+		case 2:
+			panic(http.ErrAbortHandler)
+		default:
+			w.WriteHeader(422)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL)
+	if _, err := client.CreateCharge(t.Context(), "first", 100, "USD", "tok_ok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateCharge(t.Context(), "second", 100, "USD", "tok_ok"); !errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrUnknownToken) {
+		t.Errorf("got %v after %d calls", err, calls.Load())
+	}
+}
+
 func TestOnlyAFreshSignatureOfThisSecretIsValid(t *testing.T) {
 	// The same value as in the test of the fake provider, made with openssl.
 	const signature = "026360fb6284f077f1148b1ae7c62679730497810a6a0321574de01e8b009e7a"

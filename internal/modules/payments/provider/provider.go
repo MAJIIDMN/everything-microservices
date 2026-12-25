@@ -115,8 +115,8 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 		}
 		span.End()
 	}()
-	mayHaveArrived := false // also when a second try finds nobody
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { mayHaveArrived = true }})
+	tries := 0 // each of them got a connection, so the request may have arrived
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { tries++ }})
 	request, err := http.NewRequestWithContext(ctx, method, c.URL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
@@ -127,7 +127,7 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 	request.Header["Idempotency-Key"] = nil
 	response, err := c.http.Do(request)
 	var network *net.OpError
-	if errors.As(err, &network) && network.Op == "dial" && !mayHaveArrived {
+	if errors.As(err, &network) && network.Op == "dial" && tries == 0 {
 		return 0, nil, fmt.Errorf("%w: %w", ErrNotReached, err)
 	}
 	if err != nil {
@@ -137,6 +137,10 @@ func (c *Client) call(ctx context.Context, does, method, path string, body []byt
 	answer, err = io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	}
+	if tries > 1 && response.StatusCode == http.StatusUnprocessableEntity {
+		// It refuses the last try, and says nothing about the one before.
+		return response.StatusCode, nil, fmt.Errorf("%w: status 422 for a repeated request", ErrNoAnswer)
 	}
 	return response.StatusCode, answer, nil
 }
