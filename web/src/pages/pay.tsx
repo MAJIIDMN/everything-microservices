@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, type Schemas } from '../api/client'
-import { hasCode, read } from '../api/errors'
+import { hasCode, isNowhere, read } from '../api/errors'
 import { stateSince, useNow, useWatchedOrder } from '../api/polling'
 import { invalidate, orderQuery } from '../api/queries'
 import { ActionButton, Problem } from '../ui/action-button'
@@ -22,7 +22,7 @@ export function Pay() {
   const { data: order, error, refetch } = useWatchedOrder(id)
   useTitle('Payment')
 
-  if (hasCode(error, 'not_found')) return <NotFound />
+  if (isNowhere(error)) return <NotFound />
   if (!order) {
     if (error) return <Failure what="Your order did not load." error={error} onRetry={refetch} />
     return <Loading what="your order" lines={9} />

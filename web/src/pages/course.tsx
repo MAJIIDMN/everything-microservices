@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router'
 import type { Schemas } from '../api/client'
-import { hasCode } from '../api/errors'
+import { isNowhere } from '../api/errors'
 import { courseQuery, reviewsQuery } from '../api/queries'
 import { Buy } from '../ui/buy'
 import { Level, useCategoryName } from '../ui/course-list'
@@ -21,7 +21,7 @@ export function Course() {
   const categoryName = useCategoryName()
   useTitle(course?.title)
 
-  if (hasCode(error, 'not_found')) return <NotFound />
+  if (isNowhere(error)) return <NotFound />
   if (!course) {
     if (error) return <Failure what="The course did not load." error={error} onRetry={refetch} />
     return <Loading what="the course" lines={12} />

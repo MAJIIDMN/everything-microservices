@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { api, type Schemas } from '../api/client'
-import { hasCode, read } from '../api/errors'
+import { hasCode, isNowhere, read } from '../api/errors'
 import { invalidate, ownedCourseQuery } from '../api/queries'
 import { ActionButton, Problem } from '../ui/action-button'
 import { explain } from '../ui/explain'
@@ -21,7 +21,7 @@ export function Learn() {
   const { courseId = '' } = useParams()
   const { data: course, error, refetch } = useQuery(ownedCourseQuery(courseId))
   useTitle(course?.title)
-  if (hasCode(error, 'not_found')) return <NotFound />
+  if (isNowhere(error)) return <NotFound />
   if (!course) {
     if (error) return <Failure what="The course did not load." error={error} onRetry={refetch} />
     return <Loading what="the course" lines={15} />

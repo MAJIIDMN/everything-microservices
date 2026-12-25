@@ -23,6 +23,9 @@ export class ApiError extends Error {
 export const hasCode = (error: unknown, ...codes: string[]) =>
   error instanceof ApiError && codes.includes(error.code)
 
+/** Nothing is at the address of a page. An id that cannot exist is refused as invalid and not as unknown. */
+export const isNowhere = (error: unknown) => hasCode(error, 'not_found', 'validation_failed')
+
 /** Waits for a call of `api` and returns its body, or throws an ApiError. */
 export async function read<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call.catch(() => {
