@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -76,9 +77,10 @@ func TestAChargeThatStartsLateIsPaidBack(t *testing.T) {
 	s := newShop(t)
 	ada := s.signedIn("ada", "learner")
 	order := buy(ada, s.addCourse(course{}))
-	var request []byte
+	var request atomic.Pointer[[]byte] // without an answer, nothing else orders the two sides
 	s.providerAnswers(func(_ http.ResponseWriter, r *http.Request) {
-		request, _ = io.ReadAll(r.Body)
+		body, _ := io.ReadAll(r.Body)
+		request.Store(&body)
 		panic(http.ErrAbortHandler)
 	})
 	pay(ada, order, "tok_ok").want(202)
@@ -88,7 +90,7 @@ func TestAChargeThatStartsLateIsPaidBack(t *testing.T) {
 	wantState(ada, order, "pending_payment", "failed")
 
 	s.inSilence(func() {
-		s.fakepay.Handler().ServeHTTP(discard{}, httptest.NewRequest("POST", "/charges", bytes.NewReader(request)))
+		s.fakepay.Handler().ServeHTTP(discard{}, httptest.NewRequest("POST", "/charges", bytes.NewReader(*request.Load())))
 	})
 	equal(t, s.charge(order).Status, "captured")
 	s.clock.advance(time.Minute)

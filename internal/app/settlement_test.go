@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -128,13 +129,14 @@ func TestAFrozenProviderDelaysAnOrderForSecondsOnly(t *testing.T) {
 			s := newShop(t)
 			ada := s.signedIn("ada", "learner")
 			order, refund := buy(ada, s.addCourse(course{})), s.own(ada, s.addCourse(course{}))
-			var late *http.Request
+			var late atomic.Pointer[http.Request] // without an answer, nothing else orders the two sides
 			s.providerAnswers(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
 				if r.Method == "POST" && r.URL.Path == "/charges" {
-					late = httptest.NewRequest(r.Method, r.URL.Path, bytes.NewReader(body))
+					call := httptest.NewRequest(r.Method, r.URL.Path, bytes.NewReader(body))
+					late.Store(call)
 					if arrived {
-						s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), late)
+						s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), call)
 					}
 				}
 				panic(http.ErrAbortHandler)
@@ -156,7 +158,7 @@ func TestAFrozenProviderDelaysAnOrderForSecondsOnly(t *testing.T) {
 			if !arrived {
 				// The provider knows nothing yet. That is no proof, so the attempt stays open.
 				wantState(ada, order, "pending_payment", "processing")
-				s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), late)
+				s.fakepay.Handler().ServeHTTP(httptest.NewRecorder(), late.Load())
 				s.wait(11 * time.Second)
 				s.work()
 			}
