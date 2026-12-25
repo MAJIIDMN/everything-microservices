@@ -219,7 +219,7 @@ The last line says who owns payments. After `here`, tell the core so. **A backup
 $dc exec -T core-db psql -U market -d restored -c "UPDATE payments.ownership SET state = 'away'"
 ```
 
-Then let payments send its events since the backup again. Write the time of the backup into the command, or an earlier one: what the core knows already changes nothing. The broker drops what it got a second time within 10 minutes, and a restart makes it forget that.
+Then let payments send its events since the backup again. This needs a backup that is younger than 90 days: older events are deleted, and refused. Write the time of the backup into the command, or an earlier one: what the core knows already changes nothing. The broker drops what it got a second time within 10 minutes, and a restart makes it forget that.
 
 ```bash
 $dc exec -T core-db psql -U market -d postgres -c 'DROP DATABASE market WITH (FORCE)' -c 'ALTER DATABASE restored RENAME TO market'
