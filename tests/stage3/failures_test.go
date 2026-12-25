@@ -192,6 +192,20 @@ func (c *crowd) settle() {
 	if query(c.t, "payments-db", "payments", "SELECT state FROM payments.ownership") == "here" {
 		database, user = "payments-db", "payments"
 	}
+	// An event that a killed core had taken comes again after 30 seconds, and the order may have expired by
+	// then. Its refund is on the way for a moment. It has to arrive, and nothing else may be wrong.
+	var wrong []string
+	for started := time.Now(); time.Since(started) < time.Minute; time.Sleep(time.Second) {
+		if wrong = c.wrongMoney(states, database, user, list); len(wrong) == 0 {
+			return
+		}
+	}
+	c.t.Error(strings.Join(wrong, "\n"))
+}
+
+// wrongMoney names the orders for which the provider has more or less money than it should.
+func (c *crowd) wrongMoney(states map[string]string, database, user, list string) (wrong []string) {
+	c.t.Helper()
 	taken := map[string]int{}
 	for payment, order := range pairs(query(c.t, database, user, "SELECT id, order_id FROM payments.payments WHERE order_id IN "+list)) {
 		if _, charge := ask(c.t, "GET", os.Getenv("PROVIDER_URL")+"/charges?reference="+url.QueryEscape(payment), ""); charge["status"] == "captured" {
@@ -200,9 +214,10 @@ func (c *crowd) settle() {
 	}
 	for order, status := range states {
 		if want := map[string]int{"completed": 1}[status]; taken[order] != want {
-			c.t.Errorf("the order %s is %s, and the provider has the money for it %d times", order, status, taken[order])
+			wrong = append(wrong, fmt.Sprintf("the order %s is %s, and the provider has the money for it %d times", order, status, taken[order]))
 		}
 	}
+	return wrong
 }
 
 func pairs(rows string) map[string]string {
