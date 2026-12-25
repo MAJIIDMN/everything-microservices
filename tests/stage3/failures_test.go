@@ -221,6 +221,7 @@ func TestNoPurchaseIsLostWhenServersRestart(t *testing.T) {
 	c.settle()
 }
 
+// The gateway keeps its connections, so a second core gets few requests until the first one leaves.
 func TestTwoCoresShareTheWork(t *testing.T) {
 	gateway(t)
 	defer up(t, "--scale", "core=1", "core")
@@ -230,11 +231,18 @@ func TestTwoCoresShareTheWork(t *testing.T) {
 	c.buysOn()
 	logs := compose(t, "logs", "--no-color", "--since", "10s", "core")
 	for _, name := range []string{"core-1 ", "core-2 "} {
-		if strings.Count(logs, name) < 20 {
-			t.Errorf("%s does little", name)
+		if !strings.Contains(logs, name) {
+			t.Errorf("%s does nothing", name)
 		}
 	}
-	up(t, "--scale", "core=1", "core") // one leaves
+	first := os.Getenv("STAGE3_NAME") + "-core-1"
+	if output, err := exec.Command("docker", "kill", first).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	c.buysOn() // from the second one alone
+	up(t, "--scale", "core=2", "core")
+	c.buysOn()
+	up(t, "--scale", "core=1", "core") // the second one leaves
 	c.buysOn()
 	c.settle()
 }
