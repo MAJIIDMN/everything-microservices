@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# source.sh 1|2|3: puts the code of a stage into .stages/, builds its frontend, and prints the folder.
-# It is the code of the tag, unchanged. Only the first two stages get a Dockerfile, because they had none.
+# source.sh 1|2|3 [commit]: puts the code of a stage into .stages/, builds its frontend, and prints the folder.
+# It is the code of the tag, unchanged, and for stage 3 that of the commit, which the protocol files in load/ name.
+# Only the first two stages get a Dockerfile, because they had none.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case $1 in
   1) ref=stage-1-monolith ;;
   2) ref=stage-2-modular ;;
-  3) ref=stage-3-microservices ;;
+  3) ref=${2:?stage 3 needs a commit} ;;
   *) echo "there is no stage $1" >&2 && exit 1 ;;
 esac
 commit=$(git rev-parse "$ref^{commit}")

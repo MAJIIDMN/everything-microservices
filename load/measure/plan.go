@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -28,8 +29,9 @@ func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Durat
 // Protocol says what is measured, how long and how often.
 type Protocol struct {
 	Name   string `json:"-"`
-	Dry    bool   `json:"dry"`  // proves that the tools work. Its numbers are no results
-	Seed   uint64 `json:"seed"` // of the order of the runs
+	Dry    bool   `json:"dry"`    // proves that the tools work. Its numbers are no results
+	Seed   uint64 `json:"seed"`   // of the order of the runs
+	Stage3 string `json:"stage3"` // the commit that is measured as stage 3. The other stages are their tags
 	WarmUp Duration
 	Rest   Duration // before L7 looks at the memory
 	Tests  []Test
@@ -64,13 +66,16 @@ func (r Run) Name() string {
 	return fmt.Sprintf("%s-r%d", name, r.Repeat)
 }
 
-// containers are those that serve the shop. L4 stops each of them once per repeat.
+// containers are those that a request needs. L4 stops each of them once per repeat. The shop has one more,
+// `cores`, which counts at rest. Without it the gateway keeps its last list of the cores.
 func containers(stage int) []string {
 	if stage < 3 {
 		return []string{"market", "db"}
 	}
 	return []string{"gateway", "core", "payments", "recommendations", "nats", "core-db", "payments-db", "recommendations-db"}
 }
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func loadProtocol(path string) (Protocol, error) {
 	content, err := os.ReadFile(path)
@@ -80,6 +85,9 @@ func loadProtocol(path string) (Protocol, error) {
 	p := Protocol{Name: filepath.Base(path)}
 	if err := json.Unmarshal(content, &p); err != nil {
 		return p, fmt.Errorf("%s: %w", path, err)
+	}
+	if !fullCommit.MatchString(p.Stage3) {
+		return p, fmt.Errorf("%s: stage3 is %q and not a full commit. A branch or a tag could move between two runs", path, p.Stage3)
 	}
 	return p, nil
 }
@@ -133,6 +141,7 @@ func (p Protocol) Takes(r Run) time.Duration {
 
 // Print shows what will run and how long it takes.
 func (p Protocol) Print(runs []Run) {
+	fmt.Printf("Stages 1 and 2 from their tags, stage 3 from %s\n", p.Stage3)
 	var total time.Duration
 	tests := map[string]time.Duration{}
 	numbers := map[string]int{}

@@ -2,7 +2,6 @@ package main
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -171,7 +170,7 @@ func writeReport(protocol Protocol, folder, target string) error {
 		return err
 	}
 	var results []Result
-	code := map[int]string{}
+	versions := map[int]Version{}
 	refused := 0
 	for _, path := range paths {
 		result, err := load(path)
@@ -182,15 +181,32 @@ func writeReport(protocol Protocol, folder, target string) error {
 			refused++
 			continue
 		}
-		if known, ok := code[result.Stage]; ok && known != result.Code {
-			return errors.New("the results of stage " + strconv.Itoa(result.Stage) + " come from different code. Measure it again")
+		if result.Stage == 3 && result.Commit != protocol.Stage3 {
+			return fmt.Errorf("%s: its results come from commit %s, and the protocol measures %s. Measure stage 3 again", path, result.Commit, protocol.Stage3)
 		}
-		code[result.Stage] = result.Code
+		if known, ok := versions[result.Stage]; ok && known != result.Version {
+			return fmt.Errorf("the results of stage %d come from different code or rows. Measure it again", result.Stage)
+		}
+		versions[result.Stage] = result.Version
 		results = append(results, result)
 	}
 	text := strings.ReplaceAll(page, "<!-- tables -->", render(results))
 	text = strings.ReplaceAll(text, "<!-- runs -->", about(protocol, results, refused))
+	text = strings.ReplaceAll(text, "<!-- commits -->", commits(protocol, versions))
 	return os.WriteFile(target, []byte(text), 0o644)
+}
+
+// commits says which code each stage runs: that of its results, or what the next measurement will take.
+func commits(protocol Protocol, versions map[int]Version) string {
+	plan := map[int]string{1: "the tag `stage-1-monolith`", 2: "the tag `stage-2-modular`", 3: "`" + protocol.Stage3 + "`"}
+	text := "| | Commit |\n|---|---|"
+	for stage := 1; stage <= 3; stage++ {
+		if version, ok := versions[stage]; ok {
+			plan[stage] = "`" + version.Commit + "`"
+		}
+		text += fmt.Sprintf("\n| Stage %d | %s |", stage, plan[stage])
+	}
+	return text
 }
 
 func render(results []Result) string {

@@ -128,7 +128,9 @@ func TestTheHighestRateHeld(t *testing.T) {
 func TestTheReport(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "report.md")
 	report := func(folder string) string {
-		if err := writeReport(protocol(t, "protocol.json"), folder, target); err != nil {
+		p := protocol(t, "protocol.json")
+		p.Stage3 = "abc" // of testdata
+		if err := writeReport(p, folder, target); err != nil {
 			t.Fatal(err)
 		}
 		text, err := os.ReadFile(target)
@@ -145,6 +147,8 @@ func TestTheReport(t *testing.T) {
 		"| Checkout, recovery | none | none | 3 s |",
 		"| Browse, recovery | none | none | 0 s |",
 		"4 of 133 runs are in the tables, and 2 were refused",
+		"| Stage 1 | `abc` |", // from the results
+		"| Stage 3 | `abc` |",
 	} {
 		if !strings.Contains(text, line) {
 			t.Errorf("the report has no %q", line)
@@ -153,20 +157,55 @@ func TestTheReport(t *testing.T) {
 	if strings.Contains(text, "999") {
 		t.Error("a dry run or a run with a problem is in the report")
 	}
-	if empty := report(t.TempDir()); !strings.Contains(empty, "measured at the end, on all three stages") || strings.Contains(empty, " ms (") {
+	if empty := report(t.TempDir()); !strings.Contains(empty, "| Stage 1 | the tag `stage-1-monolith` |") || !strings.Contains(empty, "measured at the end, on all three stages") || strings.Contains(empty, " ms (") {
 		t.Error("a report without results has numbers or no reason")
 	}
 }
 
-func TestResultsOfDifferentCodeAreNotMixed(t *testing.T) {
-	folder := t.TempDir()
-	for i, code := range []string{"old", "new"} {
-		if err := save(filepath.Join(folder, fmt.Sprintf("%d.json", i)), Result{Test: "L1", Stage: 3, Code: code}); err != nil {
-			t.Fatal(err)
+func TestResultsOfAnotherCommitAreNotMixed(t *testing.T) {
+	now := protocol(t, "protocol.json")
+	other := strings.Repeat("a", 40)
+	for _, c := range []struct {
+		name    string
+		results []Result
+		problem string
+	}{
+		{"the commit of the protocol", []Result{{Stage: 3, Version: Version{now.Stage3, "s"}}, {Stage: 3, Version: Version{now.Stage3, "s"}}}, ""},
+		{"stage 3 of another commit", []Result{{Stage: 3, Version: Version{other, "s"}}}, "come from commit " + other},
+		{"a tag that has moved", []Result{{Stage: 1, Version: Version{"old", "s"}}, {Stage: 1, Version: Version{"new", "s"}}}, "come from different code"},
+		{"other rows", []Result{{Stage: 3, Version: Version{now.Stage3, "s"}}, {Stage: 3, Version: Version{now.Stage3, "t"}}}, "come from different code"},
+		{"a run with a problem is in no table", []Result{{Stage: 3, Version: Version{other, "s"}, Problems: []string{"slow"}}}, ""},
+	} {
+		folder := t.TempDir()
+		for i, result := range c.results {
+			if err := save(filepath.Join(folder, fmt.Sprintf("%d.json", i)), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := writeReport(now, folder, filepath.Join(folder, "report.md"))
+		if (err == nil) != (c.problem == "") || err != nil && !strings.Contains(err.Error(), c.problem) {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.problem)
 		}
 	}
-	if err := writeReport(Protocol{}, folder, filepath.Join(folder, "report.md")); err == nil || !strings.Contains(err.Error(), "different code") {
-		t.Errorf("got %v", err)
+}
+
+func TestARunCountsForItsCommitOnly(t *testing.T) {
+	r := protocol(t, "protocol.json").Runs()[0]
+	version := Version{"this", "seed"}
+	good := Result{Version: version, Settings: r.Test}
+	for name, change := range map[string]func(*Result){
+		"another commit": func(r *Result) { r.Commit = "that" },
+		"other rows":     func(r *Result) { r.Seed = "other" },
+		"other settings": func(r *Result) { r.Settings.Rate++ },
+		"a problem":      func(r *Result) { r.Problems = []string{"slow"} },
+	} {
+		result := good
+		if !result.countsFor(r, version) {
+			t.Fatal("a good result does not count")
+		}
+		if change(&result); result.countsFor(r, version) {
+			t.Errorf("%s: the run would not be repeated", name)
+		}
 	}
 }
 
@@ -177,15 +216,76 @@ func TestADryRunLeavesNoResults(t *testing.T) {
 	}
 }
 
-// Main goes on after the tags. What it changes in deploy/ must not reach a measurement.
-func TestStage3RunsAsItWasTagged(t *testing.T) {
-	script, err := os.ReadFile("../../scripts/source.sh")
+// Main goes on. Stage 3 is one commit of it, and every protocol has to mean the same one.
+func TestTheProtocolsFixTheCommitOfStage3(t *testing.T) {
+	want := protocol(t, "protocol.json").Stage3
+	for _, name := range []string{"protocol-night.json", "protocol-dry.json"} {
+		if got := protocol(t, name).Stage3; got != want {
+			t.Errorf("%s measures %s, and protocol.json %s", name, got, want)
+		}
+	}
+	for _, moves := range []string{"", "main", "HEAD", "stage-3-microservices", want[:12]} {
+		file := filepath.Join(t.TempDir(), "protocol.json")
+		if err := os.WriteFile(file, fmt.Appendf(nil, `{"stage3": %q}`, moves), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadProtocol(file); err == nil {
+			t.Errorf("%q can mean another commit tomorrow", moves)
+		}
+	}
+}
+
+func TestTheSourceOfAStageIsItsCommit(t *testing.T) {
+	script, err := filepath.Abs("../../scripts/source.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(script), "ref=HEAD") {
-		t.Error("without its tag, stage 3 would be whatever main holds")
+	t.Chdir(t.TempDir())
+	bin := t.TempDir() // this test needs no frontend
+	if err := os.WriteFile(filepath.Join(bin, "pnpm"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	must := func(name string, args ...string) string {
+		t.Helper()
+		output, err := command(t.Context(), os.Environ(), name, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(output)
+	}
+	must("git", "init", "--quiet")
+	must("mkdir", "scripts", "deploy")
+	must("cp", script, "scripts/")
+	must("touch", "deploy/Dockerfile", ".dockerignore")
+	var commits []string
+	for _, text := range []string{"first", "second"} {
+		if err := os.WriteFile("shop", []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		must("git", "add", ".")
+		must("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--message", text)
+		if text == "first" {
+			must("git", "tag", "stage-1-monolith")
+			must("git", "tag", "stage-3-microservices")
+		}
+		commits = append(commits, must("git", "rev-parse", "HEAD"))
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{{[]string{"1"}, "first"}, {[]string{"3", commits[1]}, "second"}, {[]string{"3", commits[0]}, "first"}, {[]string{"3", commits[1]}, "second"}} {
+		if got := read(filepath.Join(must("scripts/source.sh", c.args...), "shop")); got != c.want {
+			t.Errorf("source.sh %v gives the %s commit, want the %s", c.args, got, c.want)
+		}
+	}
+	if _, err := command(t.Context(), os.Environ(), "scripts/source.sh", "3"); err == nil {
+		t.Error("stage 3 without a commit is whatever somebody guesses")
+	}
+}
+
+// What main changes in deploy/ later must not reach a measurement.
+func TestStage3BringsItsOwnContainers(t *testing.T) {
 	t.Chdir(t.TempDir())
 	bin := t.TempDir() // a docker that only says which files it is asked to use
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"$3 $STAGE_SOURCE\"\n"), 0o755); err != nil {

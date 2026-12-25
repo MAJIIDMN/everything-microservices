@@ -80,7 +80,7 @@ func (s *Shop) compose(ctx context.Context, args ...string) (string, error) {
 	return command(ctx, s.env, "docker", append([]string{"compose", "--file", deployed(s.stage, fmt.Sprintf("compose.stage%d.yaml", s.stage))}, args...)...)
 }
 
-// deployed is the path of a file that says how a stage runs. Stage 3 brings its own ones in its tag, so
+// deployed is the path of a file that says how a stage runs. Stage 3 brings its own ones in its commit, so
 // a change on main changes nothing that is measured. The first two stages had none.
 func deployed(stage int, file string) string {
 	if stage < 3 {
@@ -168,6 +168,10 @@ func (s *Shop) copyVolumes(ctx context.Context, from, to string) error {
 func (s *Shop) restoreRoutes(seed string) error {
 	if s.stage < 3 {
 		return nil
+	}
+	// The program that lists the cores writes a new one. An old one would call the stage ready too early.
+	if err := os.RemoveAll(filepath.Join(folder, "routes", "cores.yaml")); err != nil {
+		return err
 	}
 	source := routesOf(seed)
 	for _, name := range []string{"payments.yaml", "recommendations.yaml", "core.yaml"} {
@@ -304,9 +308,9 @@ func signIn(ctx context.Context, people int) ([]string, error) {
 	return tokens, errors.Join(append(errs, ctx.Err())...)
 }
 
-// prepare builds the stages and makes the seeds, unless they are there already. It returns which code
+// prepare builds the stages and makes the seeds, unless they are there already. It returns what
 // each stage runs, so that a result can name it.
-func prepare(ctx context.Context) (code map[int]string, err error) {
+func prepare(ctx context.Context, p Protocol) (map[int]Version, error) {
 	if err := os.MkdirAll(filepath.Join(folder, "routes"), 0o755); err != nil {
 		return nil, err
 	}
@@ -320,19 +324,17 @@ func prepare(ctx context.Context) (code map[int]string, err error) {
 			return nil, err
 		}
 	}
-	code = map[int]string{}
+	commits := map[int]string{}
 	for stage := 1; stage <= 3; stage++ {
 		fmt.Printf("stage %d: code and images\n", stage)
-		if _, err := command(ctx, os.Environ(), "scripts/source.sh", fmt.Sprint(stage)); err != nil {
+		if _, err := command(ctx, os.Environ(), "scripts/source.sh", fmt.Sprint(stage), p.Stage3); err != nil {
 			return nil, err
 		}
 		commit, err := os.ReadFile(filepath.Join(folder, fmt.Sprint(stage), "commit"))
 		if err != nil {
 			return nil, err
 		}
-		if code[stage], err = codeOf(ctx, strings.TrimSpace(string(commit)), stage); err != nil {
-			return nil, err
-		}
+		commits[stage] = strings.TrimSpace(string(commit))
 		shop, err := newShop(stage)
 		if err != nil {
 			return nil, err
@@ -352,15 +354,15 @@ func prepare(ctx context.Context) (code map[int]string, err error) {
 			return nil, err
 		}
 	}
-	first := fmt.Sprintf("%s %x", code[1], sha256.Sum256(append(sql, secret("CORE_DB_PASSWORD")...)))
+	first := fmt.Sprintf("%s %x", commits[1], sha256.Sum256(append(sql, secret("CORE_DB_PASSWORD")...)))
 	const third = " 2" // count up when seedStage3 changes
 	for _, seed := range []struct {
 		name, key string
 		make      func(context.Context) error
 	}{
 		{"1", first, func(ctx context.Context) error { return seedStage1(ctx, string(sql)) }},
-		{"2", first + code[2], seedStage2},
-		{"3", first + code[3] + third, seedStage3},
+		{"2", first + commits[2], seedStage2},
+		{"3", first + commits[3] + third, seedStage3},
 	} {
 		if made[seed.name] == seed.key {
 			continue
@@ -375,20 +377,11 @@ func prepare(ctx context.Context) (code map[int]string, err error) {
 			return nil, err
 		}
 	}
-	for stage := range code { // other rows are another experiment too
-		code[stage] = fmt.Sprintf("%.12s, seed %.12x", code[stage], sha256.Sum256([]byte(made[fmt.Sprint(stage)])))
+	versions := map[int]Version{}
+	for stage, commit := range commits {
+		versions[stage] = Version{Commit: commit, Seed: fmt.Sprintf("%.12x", sha256.Sum256([]byte(made[fmt.Sprint(stage)])))}
 	}
-	return code, nil
-}
-
-// codeOf names what a stage runs. For stage 3 it is not the commit, because one that changes a text or
-// adds results changes nothing that is measured.
-func codeOf(ctx context.Context, commit string, stage int) (string, error) {
-	if stage < 3 {
-		return commit, nil
-	}
-	parts, err := command(ctx, os.Environ(), "git", "rev-parse", commit+":cmd", commit+":internal", commit+":contracts", commit+":deploy", commit+":go.sum", commit+":web/src")
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(parts)))[:40], err
+	return versions, nil
 }
 
 func seedStage1(ctx context.Context, sql string) error {

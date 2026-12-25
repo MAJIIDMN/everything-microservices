@@ -1,5 +1,6 @@
 {
   "dry": true,
+  "stage3": "78de11399b2e2da1de66d86b441fa2cd972ea5b0",
   "seed": 1,
   "warmup": "5s",
   "rest": "5s",

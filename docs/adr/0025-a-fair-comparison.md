@@ -1,6 +1,6 @@
 # 0025. Every stage gets 4 CPUs and 4 GB
 
-Status: accepted, 2026-12-24
+Status: accepted, 2026-12-24. Stage 3 comes from a commit since 2026-12-25
 
 ## Context
 
@@ -8,13 +8,15 @@ The question of this project is what microservices cost and what they bring. The
 
 ## Decision
 
-**Each stage runs its own code.** `scripts/source.sh` takes all three from their tags and builds them unchanged, with their own frontend. Stage 3 also brings its own Compose file, broker settings and routes, so nothing that changes on `main` later reaches a measurement. The first two stages had no containers. Their Compose files and the Dockerfile are on `main`, and they only pack the programs.
+**Each stage runs its own code.** `scripts/source.sh` takes stages 1 and 2 from their tags and stage 3 from one commit of `main`, and builds them unchanged, with their own frontend. Stage 3 also brings its own Compose file, broker settings and routes, so nothing that changes on `main` later reaches a measurement.
+
+**The commit of stage 3 is the setting `stage3` in the protocol files.** Its tag is older than the fixes that gave each core a fair share of the requests and closed security holes. Those are mistakes of this repository and not costs of microservices, and tags never move. The setting has to be a full commit, because a branch could move between two runs. Every result names the commit that it measured. A run of another commit is repeated, and the report refuses to mix two. The first two stages had no containers. Their Compose files and the Dockerfile are on `main`, and they only pack the programs.
 
 **One budget for everything that serves the shop: 4 CPUs and 4 GB.** Gateway, programs, broker and databases are inside. A stage that needs more parts has to share the same computer among them. That is the cost that this comparison is about.
 
 | Container | Stages 1 and 2 | Stage 3 |
 |---|---|---|
-| gateway | none | 0.6 CPU, 256 MB. On `main`, 0.05 CPU and 32 MB of it belong to the program that lists the cores, see [ADR 0020](0020-gateway.md) |
+| gateway | none | 0.6 CPU, 256 MB. 0.05 CPU and 32 MB of it belong to the program that lists the cores, see [ADR 0020](0020-gateway.md) |
 | market, or core | 2 CPU, 1 GB | 0.85 CPU, 512 MB |
 | payments | inside | 0.25 CPU, 256 MB |
 | recommendations | inside | 0.25 CPU, 256 MB |
@@ -39,7 +41,7 @@ The split was written down before the first measurement. The dry runs of the loa
 - **Copies of events.** While recommendations works as a service, the module in the core goes on with the same events. Stage 3 handles them twice, see [ADR 0023](0023-recommendations-as-a-service.md).
 - **Rechecks of payments.** Stage 3 asks the provider again about payments that have ended, see [ADR 0022](0022-rechecks.md). Stages 1 and 2 ask only about payments without an end.
 - **Fields for traces.** Stage 3 has two more columns and passes a header on. Nobody records traces while a measurement runs, see [ADR 0024](0024-traces-and-metrics.md).
-- **Bugs that were fixed later** stay in the earlier stages. Changing them would compare a stage that never existed. One of them counts under load: in stages 1 and 2 a request that its client gives up costs a database connection.
+- **Bugs that were fixed later** stay in the earlier stages, and stage 3 is measured without those that were found after its tag. Changing the first two would compare a stage that never existed. One of them counts under load: in stages 1 and 2 a request that its client gives up costs a database connection.
 - **One disk.** All databases and the broker write to the same one. Several servers that wait for the same `fsync` are slower than on several computers.
 
 ## Alternatives

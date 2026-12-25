@@ -10,12 +10,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// Version tells the code and the rows of a stage. Another commit or other rows are another experiment.
+type Version struct {
+	Commit string `json:"commit"`
+	Seed   string `json:"seed"`
+}
 
 // Result is what one run has found. A run with problems is not part of any table.
 type Result struct {
@@ -27,7 +34,7 @@ type Result struct {
 	Protocol string             `json:"protocol"`
 	Settings Test               `json:"settings"`
 	Dry      bool               `json:"dry,omitempty"`
-	Code     string             `json:"code"` // what the stage runs
+	Version                     // what the stage runs
 	Started  time.Time          `json:"started"`
 	Seconds  float64            `json:"seconds"`
 	Before   Machine            `json:"before"`
@@ -39,9 +46,9 @@ type Result struct {
 }
 
 // measure makes one run from start to end. It returns a result in every case.
-func measure(ctx context.Context, p Protocol, r Run, code string) Result {
+func measure(ctx context.Context, p Protocol, r Run, version Version) Result {
 	result := Result{Run: r.Name(), Test: r.ID, Stage: r.Stage, Target: r.Target, Repeat: r.Repeat, Protocol: p.Name, Settings: r.Test,
-		Dry: p.Dry, Code: code, Started: time.Now().UTC(), Measures: map[string]float64{}, Problems: []string{}}
+		Dry: p.Dry, Version: version, Started: time.Now().UTC(), Measures: map[string]float64{}, Problems: []string{}}
 	result.Before = machine(ctx)
 	shop, err := newShop(r.Stage)
 	if err == nil {
@@ -64,6 +71,11 @@ func measure(ctx context.Context, p Protocol, r Run, code string) Result {
 	}
 	result.Seconds = time.Since(result.Started).Round(time.Second).Seconds()
 	return result
+}
+
+// countsFor tells whether this result makes the run unnecessary.
+func (r *Result) countsFor(run Run, version Version) bool {
+	return len(r.Problems) == 0 && r.Version == version && reflect.DeepEqual(r.Settings, run.Test)
 }
 
 func (r *Result) problem(format string, args ...any) {
@@ -405,7 +417,11 @@ func (s *Shop) atRest(ctx context.Context, p Protocol, result *Result) error {
 	result.Measures["start_s"] = took.Seconds()
 	wait(ctx, time.Duration(p.Rest))
 	images := map[string]bool{}
-	for _, service := range containers(s.stage) {
+	serving := containers(s.stage)
+	if s.stage == 3 {
+		serving = append(serving, "cores")
+	}
+	for _, service := range serving {
 		id, err := s.compose(ctx, "ps", "--quiet", service)
 		if err != nil {
 			return err
@@ -433,7 +449,7 @@ func (s *Shop) atRest(ctx context.Context, p Protocol, result *Result) error {
 		}
 		result.Measures["images_mb"] += number(strings.TrimSpace(size)) / 1e6
 	}
-	result.Measures["containers"] = float64(len(containers(s.stage)))
+	result.Measures["containers"] = float64(len(serving))
 	return ctx.Err()
 }
 

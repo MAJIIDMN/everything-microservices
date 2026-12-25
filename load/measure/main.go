@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"syscall"
 	"time"
@@ -56,7 +55,7 @@ func run(ctx context.Context, args []string) error {
 		protocol.Print(runs)
 		return nil
 	case "prepare":
-		_, err := prepare(ctx)
+		_, err := prepare(ctx, protocol)
 		return err
 	case "run":
 		return runAll(ctx, protocol, runs, *results)
@@ -72,25 +71,25 @@ func runAll(ctx context.Context, p Protocol, runs []Run, folder string) error {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
-	code, err := prepare(ctx)
+	versions, err := prepare(ctx, p)
 	if err != nil {
 		return err
 	}
 	path := func(r Run) string { return filepath.Join(folder, r.Name()+".json") }
 	left := open(runs, func(r Run) bool {
 		found, err := load(path(r))
-		return err == nil && len(found.Problems) == 0 && found.Code == code[r.Stage] && reflect.DeepEqual(found.Settings, r.Test)
+		return err == nil && found.countsFor(r, versions[r.Stage])
 	})
 	fmt.Printf("%d of %d runs have a result\n", len(runs)-len(left), len(runs))
 	p.Print(left)
 	failed := 0
 	for i, r := range left {
 		fmt.Printf("%s  %d of %d  %s\n", time.Now().Format("15:04:05"), i+1, len(left), r.Name())
-		result := measure(ctx, p, r, code[r.Stage])
+		result := measure(ctx, p, r, versions[r.Stage])
 		if ctx.Err() != nil {
 			return errors.New("stopped. The same command goes on with this run")
 		}
-		if before, err := load(path(r)); err == nil && len(before.Problems) > 0 {
+		if before, err := load(path(r)); err == nil && len(before.Problems) > 0 && before.Version == result.Version {
 			result.Earlier = append(before.Earlier, before.Problems)
 		}
 		if err := save(path(r), result); err != nil {
