@@ -45,9 +45,9 @@ func Expand(ctx context.Context, url string) error {
 
 // Retire removes the tables of a module that has moved into a service, from the database of the core.
 // No other call runs these files, because there is no way back. Package cutover checks first whether
-// the service has everything.
-func Retire(ctx context.Context, url, module string) error {
-	return migrate(ctx, url, "contract", func(file string) bool { return file == "contract/"+module+".sql" })
+// the service has everything, and gives the connection that holds its lock: without the lock, nothing may go.
+func Retire(ctx context.Context, conn *pgx.Conn, module string) error {
+	return migrateOver(ctx, conn, "contract", func(file string) bool { return file == "contract/"+module+".sql" })
 }
 
 func migrate(ctx context.Context, url, directory string, wanted func(file string) bool) error {
@@ -56,7 +56,10 @@ func migrate(ctx context.Context, url, directory string, wanted func(file string
 		return err
 	}
 	defer conn.Close(ctx) // which also gives the lock back
+	return migrateOver(ctx, conn, directory, wanted)
+}
 
+func migrateOver(ctx context.Context, conn *pgx.Conn, directory string, wanted func(file string) bool) error {
 	// Two processes that start together must not run the same file.
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
 		return err

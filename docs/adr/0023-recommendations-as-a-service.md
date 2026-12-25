@@ -24,7 +24,7 @@ Two questions stay. Where does a new service get the data from before its first 
 
 After a break the service finds its way back from the events that waited at the broker. After a loss of its database it gets a new copy.
 
-**Both places work at the same time.** The module in the core goes on listening under its own name, and each of the two gets all events. Two readers do no harm, so the requests can move in parts: 10, 50, 100 percent, and back with 0. The command writes the weights into a file of the gateway. There is no owner, no lock and nothing to bring back.
+**Both places work at the same time.** The module in the core goes on listening under its own name, and each of the two gets all events. Two readers do no harm, so the requests can move in parts: 10, 50, 100 percent, and back with 0. The command writes the weights into a file of the gateway. There is no owner and nothing to bring back.
 
 **The gateway waits for 300 ms.** It gives a connection 100 ms and the answer 200 ms, and then answers 504 or 502. The course page does not depend on the answer: it hides the block. The core never calls the service, so it has nothing to wait for.
 

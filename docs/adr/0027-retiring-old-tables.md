@@ -22,7 +22,7 @@ Removing them ends the possibility to go back. A migration that runs with the ne
 
 For recommendations: the service is ready and has its copy, and the gateway sends it 100 percent.
 
-The command holds the same locks as a cut-over, so no move can start in between. A change of the share of recommendations holds its lock until the route is written, or the gateway could send requests to a core that was retired a moment before. The migration of payments looks at the owner once more, in the transaction that drops the tables.
+The command holds the same locks as a cut-over, so no move can start in between. A change of the share of recommendations holds its lock until the route is written, or the gateway could send requests to a core that was retired a moment before. The lock ends with its connection, so each command looks at the connection after it has written a route. When it is gone, the command takes the lock again, makes the route fit what the databases say, and fails. The tables go over the connection that holds the lock, so a command without the lock drops nothing. The migration of payments looks at the owner once more, in the transaction that drops the tables.
 
 **What a program cannot check, the operator decides.** All of these have to be true:
 

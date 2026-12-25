@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -70,7 +71,13 @@ func TestPaymentsKeepsItsOldTablesWhileTheyMayBeNeeded(t *testing.T) {
 		}
 		wantRefusal(t, s.retirePayments(true), "Finish `market cutover payments` first")
 		if pair[0] != "away" { // the migration looks for itself as well
-			if err := database.Retire(t.Context(), s.urls.core, "payments"); err == nil || !strings.Contains(err.Error(), "has not left") {
+			conn, err := pgx.Connect(t.Context(), s.urls.core)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = database.Retire(t.Context(), conn, "payments")
+			_ = conn.Close(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "has not left") {
 				t.Fatalf("%v: the migration says %v", pair, err)
 			}
 		}

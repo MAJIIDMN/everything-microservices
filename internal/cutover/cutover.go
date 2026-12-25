@@ -139,8 +139,12 @@ func (m *move) step(ctx context.Context) (done bool, err error) {
 		return false, m.change(ctx, m.from, "moving", "away")
 
 	case "away here":
+		m.reached("decided the route")
 		if err := m.moveRoute(); err != nil {
 			return false, fmt.Errorf("payments has moved, but its routes have not, run the command again: %w", err)
+		}
+		if err := errors.Join(m.from.conn.Ping(ctx), m.to.conn.Ping(ctx)); err != nil {
+			return false, repairRoute(ctx, m.fitRoute)
 		}
 		m.reached("route")
 		m.say("done, payments works in the %s", m.to.name)
@@ -225,6 +229,53 @@ func (m *move) moveRoute() error {
 		return removeRoute(m.RouteFile)
 	}
 	return writeRoute(m.RouteFile, route)
+}
+
+// fitRoute reads who works now and sends the routes there.
+func (m *move) fitRoute(ctx context.Context) error {
+	core, service, err := bothSides(ctx, m.Options)
+	if err != nil {
+		return err
+	}
+	defer core.close()
+	defer service.close()
+	left, err := core.state(ctx)
+	if err != nil {
+		return err
+	}
+	right, err := service.state(ctx)
+	if err != nil {
+		return err
+	}
+	switch left + " " + right {
+	case "away here":
+		err = writeRoute(m.RouteFile, route)
+	case "here away":
+		err = removeRoute(m.RouteFile)
+	default:
+		err = fmt.Errorf("a move is not finished, the core says %q and the service says %q", left, right)
+	}
+	return errors.Join(err, core.conn.Ping(ctx), service.conn.Ping(ctx))
+}
+
+// repairRoute is for a command whose connection was gone after it had written the route. The lock went with
+// the connection, so another command may have worked meanwhile, and the route may be wrong for what it did.
+// fit takes the lock again and corrects the route.
+func repairRoute(ctx context.Context, fit func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	const lost = "the connection to a database was lost while the route changed, and another command may have worked meanwhile"
+	for {
+		err := fit(ctx)
+		if err == nil {
+			return errors.New(lost + ". The route fits the databases again. Look where the module works now, and run the command again if it is the wrong place")
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s. The route may be wrong, run the command again: %w", lost, err)
+		case <-time.After(500 * time.Millisecond): // the other command still works
+		}
+	}
 }
 
 func removeRoute(file string) error {

@@ -60,8 +60,25 @@ func Recommendations(ctx context.Context, options Options, share int) error {
 			return err
 		}
 	}
+	if err := core.conn.Ping(ctx); err != nil {
+		return repairRoute(ctx, options.fitShare)
+	}
 	options.say("done, the service answers %d %% of the requests", share)
 	return nil
+}
+
+// fitShare sends all requests to the service when the core has no tables any more. Before that, every share is fine.
+func (o Options) fitShare(ctx context.Context) error {
+	core, err := connect(ctx, "core", o.CoreURL)
+	if err != nil {
+		return err
+	}
+	defer core.close()
+	retired, err := core.retired(ctx, "recommendations.courses")
+	if err == nil && retired {
+		err = writeRoute(o.RouteFile, fmt.Appendf(nil, shareRoute, 0, 100))
+	}
+	return errors.Join(err, core.conn.Ping(ctx))
 }
 
 const shareRoute = `# A cut-over writes this file into the folder of the gateway. It shares the requests for recommendations.

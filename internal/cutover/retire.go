@@ -68,7 +68,10 @@ func RetirePayments(ctx context.Context, options Options, forGood bool) error {
 		options.say(onlyLooked, "payments")
 		return nil
 	}
-	if err := database.Retire(ctx, options.CoreURL, "payments"); err != nil {
+	if options.After != nil {
+		options.After("the service has everything")
+	}
+	if err := database.Retire(ctx, core.conn, "payments"); err != nil {
 		return fmt.Errorf("nothing has changed: %w", err)
 	}
 	options.say(isRetired, "payments")
@@ -111,7 +114,7 @@ func RetireRecommendations(ctx context.Context, options Options, forGood bool) e
 			options.say(onlyLooked, "recommendations")
 			return nil
 		}
-		if err := database.Retire(ctx, options.CoreURL, "recommendations"); err != nil {
+		if err := database.Retire(ctx, core.conn, "recommendations"); err != nil {
 			return fmt.Errorf("nothing has changed: %w", err)
 		}
 	}
