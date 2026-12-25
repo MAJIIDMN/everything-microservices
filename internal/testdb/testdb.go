@@ -14,6 +14,22 @@ import (
 // Variable names the PostgreSQL server for the tests. Without it they are skipped.
 const Variable = "MARKET_TEST_DATABASE_URL"
 
+// roles makes the roles of the migrations, one test database after the other. They belong to the whole server.
+// When many databases make them at the same moment, a connection can remember that a role does not exist.
+// In the shop every server has one database, so there the migrations make them.
+const roles = `DO $$
+DECLARE
+	role_name text;
+BEGIN
+	PERFORM pg_advisory_xact_lock(7201227);
+	FOREACH role_name IN ARRAY ARRAY['identity', 'catalog', 'ordering', 'payments', 'learning', 'recommendations'] LOOP
+		role_name := 'market_' || role_name;
+		IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
+			EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+		END IF;
+	END LOOP;
+END $$`
+
 // Create returns the URL of a new, empty database and a function that drops it. The URL is empty
 // when no server is configured. The process id in the name lets packages run side by side, and the
 // number is for more databases in one of them.
@@ -24,6 +40,9 @@ func Create(ctx context.Context, number int) (databaseURL string, drop func(), e
 	}
 	admin, err := pgx.Connect(ctx, server)
 	if err != nil {
+		return "", nil, err
+	}
+	if _, err := admin.Exec(ctx, roles); err != nil {
 		return "", nil, err
 	}
 	name := fmt.Sprintf("market_test_%d_%d", os.Getpid(), number)
