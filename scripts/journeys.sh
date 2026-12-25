@@ -24,3 +24,13 @@ docker compose run --rm operator audit
 docker compose run --rm operator cutover payments rollback
 docker compose run --rm operator cutover recommendations 0
 docker compose run --rm operator audit
+
+# The last step has no way back, so it comes last: the core gives its old tables up, and the shop goes on.
+docker compose run --rm operator cutover payments
+docker compose run --rm operator cutover recommendations 100
+docker compose run --rm operator retire payments # only looks
+docker compose run --rm operator retire payments for good
+docker compose run --rm operator retire recommendations for good
+if docker compose run --rm operator cutover payments rollback; then echo "payments went back to tables that are gone" >&2; exit 1; fi
+pnpm --filter e2e test -g 'J[126] '
+docker compose run --rm operator audit
