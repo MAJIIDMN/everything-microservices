@@ -43,8 +43,8 @@ With two programs behind one contract, something has to send each path to the ri
 
 - HTTPS is not part of this local setup. Without it, passwords and tokens travel in the open, so only `127.0.0.1` is published. A real deployment needs a certificate at the gateway.
 - On one computer, Docker shows the gateway one address for all clients of the host. Two real clients can only be seen from containers, which is how the test does it.
-- The new program takes 0.05 CPU and 32 MB from the share of the gateway, so stage 3 on `main` still has 4 CPUs and 4 GB. The measurement takes the tag, which has neither the program nor the second core.
+- The new program takes 0.05 CPU and 32 MB from the share of the gateway, so stage 3 on `main` still has 4 CPUs and 4 GB. The measurement runs with the program and with one core, see [ADR 0025](0025-a-fair-comparison.md).
 - The core still knows the services by one name each. A second payments service would get an uneven share of its calls.
 - The gateway is one more process that everything depends on.
 - The fake provider is published as well, because it plays the outside world and the end-to-end tests ask it.
-- What `sync_interval` costs is to be determined, measured at the end, on all three stages.
+- What `sync_interval` costs is not known. Every run used `always`, so no result compares it with the default.

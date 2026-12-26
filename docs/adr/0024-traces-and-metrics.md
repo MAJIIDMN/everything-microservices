@@ -41,4 +41,4 @@ The three stages will be measured against each other. Whatever watches the shop 
 - A client can send its own `traceparent` and so ask to be recorded. On a public shop the gateway would have to drop that header first.
 - Work that the shop starts by itself, such as the end of an unpaid order, begins a new trace.
 - Three programs ask for the lag of the same consumer. A chart takes the largest answer and not the sum.
-- What tracing costs is to be determined, measured at the end, on all three stages.
+- What tracing costs is not known. Nobody records traces while a measurement runs, so no result compares the two.

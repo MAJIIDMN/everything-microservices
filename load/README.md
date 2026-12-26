@@ -1,6 +1,8 @@
 # Measuring the three stages
 
-One command measures every stage on this computer and writes the comparison. No measurement has been made yet: until then [COMPARISON.md](../docs/COMPARISON.md) says TBD.
+One command measures every stage on this computer, and a second one writes [the comparison](../docs/COMPARISON.md). Its 75 results are in [results/](results/), measured with `protocol-night.json`.
+
+Before you repeat it, move them away. `make measure` skips every run that has a valid result, and `make comparison` reads all that are there.
 
 ## Run it
 

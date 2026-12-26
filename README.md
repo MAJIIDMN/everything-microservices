@@ -26,7 +26,7 @@ The learner wants the money back
 |---|---|---|---|
 | Shape | One program, one database | One program of six modules, each with its own tables | Three programs with a database each, a broker and a gateway |
 | A purchase | One transaction for payment and course | Four events between modules | The same events through a broker, and one HTTP call |
-| Containers that serve the shop | 2 | 2 | 8 |
+| Containers that serve the shop | 2 | 2 | 9 |
 | What it shows | How simple it was | That the borders are most of the work, and need no network | What the network adds |
 | Its code | tag `stage-1-monolith` | tag `stage-2-modular` | this branch |
 
@@ -34,10 +34,23 @@ What got worse on the way:
 
 - Stage 1 could join orders and payments in one query. Now `market audit` has to compare databases that have no common moment.
 - A learner pays and does not see the course at once. The page asks until the events have arrived.
-- Eight containers can fail one by one, and [each case](docs/DESIGN.md#8-failure-rules) needs an answer. The [runbook](docs/RUNBOOK.md) has the six that need a person.
+- Nine containers can fail one by one, and [each case](docs/DESIGN.md#8-failure-rules) needs an answer. The [runbook](docs/RUNBOOK.md) has the six that need a person.
 - The recommendations service stores courses and purchases a second time, and both places handle every event.
 
-What got better: payments and recommendations can stop, and the learners go on browsing. A change of payments restarts one small program. How much each of these costs or saves is not measured yet, see [Results](#results).
+What got better: payments and recommendations can stop, and the learners go on browsing. A change of payments restarts one small program, and the other eight containers keep running.
+
+Measured on one laptop, with the same 4 CPUs and 4 GB for each stage. Stage 3 pays for its parts on this one computer, and what it could gain from several computers is not in these numbers:
+
+| | Stage 1 | Stage 2 | Stage 3 |
+|---|---|---|---|
+| Browse at 40 visitors/s, p95 | 5.88 ms | 5.29 ms | 25.3 ms |
+| Highest rate held | 153 visitors/s | 153 visitors/s | 40 visitors/s |
+| From the click on pay to the course, p95 | 296 ms | 347 ms | 396 ms |
+| Browsing that fails while payments is away for a minute | payments cannot stop alone | payments cannot stop alone | 0 % |
+| Memory at rest | 51.7 MB | 89.6 MB | 240 MB |
+| Start until ready | 5.06 s | 5.10 s | 11.1 s |
+
+Stage 3 stops at 40 visitors/s because the database of recommendations has used up its share of the CPU, and the gateway then leaves recommendations out. By response time alone it holds 98. The [comparison](docs/COMPARISON.md) has all numbers with their ranges, and explains [what limits stage 3](docs/COMPARISON.md#what-limits-stage-3).
 
 ## Quick start
 
@@ -182,13 +195,14 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | JavaScript of a visit that starts on the first page, compressed | 119 KB, the limit is 130 | `make web` |
 | The same for the largest page, a course | 156 KB, the limit is 165 | `make web` |
 | Statements covered, without generated code | 88 % | `go test -coverpkg=./internal/...,./cmd/market,./cmd/payments,./cmd/recommendations -coverprofile=cover.out ./...` |
-| Latency, throughput, memory | To be determined | Measured at the end, on all three stages, see [the comparison](docs/COMPARISON.md) |
+| Runs of the comparison that count | 75 of 75, see [the comparison](docs/COMPARISON.md) | `make measure PROTOCOL=load/protocol-night.json` |
 
 ## Limitations
 
 - The provider is fake and keeps its charges in memory. Real payments are not planned.
 - There are no pages for instructors, and CI tests the pages in Chromium only. `make e2e-browsers` runs the same tests in Firefox and WebKit.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
+- With hundreds of thousands of orders, recommendations fail for about a minute after their cut-over, and the pages hide them. [The comparison](docs/COMPARISON.md#why-recommendations-fail-during-a-cut-over) explains it.
 - An access token stays valid for up to 15 minutes after a logout.
 - There is no HTTPS. A real deployment needs a certificate at the gateway. Without one, Safari signs you out when you reload a page, because it does not keep the cookie.
 
@@ -196,7 +210,7 @@ More limits, and what changes with more load, are in the [design](docs/DESIGN.md
 
 ## Compare the stages yourself
 
-Every stage gets 4 CPUs and 4 GB for all of its containers, the same 200,000 orders and the same visitors. One command measures them over a night and writes [the comparison](docs/COMPARISON.md). [load/README.md](load/README.md) tells how, and [ADR 0025](docs/adr/0025-a-fair-comparison.md) what is fair about it and what is not.
+Every stage gets 4 CPUs and 4 GB for all of its containers, the same 200,000 orders and the same visitors. `make measure PROTOCOL=load/protocol-night.json` takes about six hours, and `make comparison PROTOCOL=load/protocol-night.json` writes [the comparison](docs/COMPARISON.md) from the results. [load/README.md](load/README.md) tells how, and [ADR 0025](docs/adr/0025-a-fair-comparison.md) what is fair about it and what is not.
 
 ## Develop
 

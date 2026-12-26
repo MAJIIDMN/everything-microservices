@@ -435,11 +435,11 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does a module keep to its own tables? | Each role asks for a row of every table and is refused outside of its schema |
 | Does the data of stage 1 survive? | The real stage 1 writes it, and it is compared after the migration, see [ADR 0018](adr/0018-schemas-and-migration.md) |
 | Does it stop cleanly? | A test stops the process during an open request and a round of the worker |
-| How do the stages compare? | One command runs the same load against each of them, see [load/README.md](../load/README.md). No measurement has been made yet, so [COMPARISON.md](COMPARISON.md) says TBD |
+| How do the stages compare? | One command runs the same load against each of them, see [load/README.md](../load/README.md). [COMPARISON.md](COMPARISON.md) has the numbers, and explains the two largest gaps |
 
 ## 14. What changes with more load
 
-Nothing here is measured yet. These are the places to look at first:
+These are the places to look at first. The [comparison](COMPARISON.md#what-limits-stage-3) shows which of them a stage 3 on one computer meets before the others:
 
 - A request that gives up must not cost a database connection. pgx closes the connection of a canceled query, and new sessions are the most expensive thing to ask of a full database. Stage 3 cancels the query and keeps the connection.
 - Course search and "bought together" read more rows with every sale. The next step is a table of pairs that events fill.

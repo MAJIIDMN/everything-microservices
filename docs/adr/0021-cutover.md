@@ -47,7 +47,7 @@ The way back is the same table with the places swapped. A command does not remem
 
 ## Consequences
 
-- The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. How long that is with many payments is to be determined, measured at the end, on all three stages.
+- The first copy runs while the shop works, so the time without an owner depends on what is new since then and on the checksums over all rows. With 200,000 orders and traffic, the whole command took a median of 55.3 s in three runs (49.1 to 68.9), see the [comparison](../COMPARISON.md). The part without an owner was not timed by itself.
 - Payments stands still while both sides compute the checksums of all rows, so the time grows with the table. With 200,000 payments it is longer than the 5 seconds, and learners are asked to try again. After 30 seconds the command gives up and the old place goes on. A shop with a million payments has to compare ranges of keys, or only what changed since the first copy.
 - A command that died loses no report for good. The provider reports each change six times within 31 seconds, and the worker finds what was missed once payments works again, see [ADR 0022](0022-rechecks.md). Until then nobody can pay.
 - The command holds one checksum per row of each side in memory, about 105 MB for 200,000 payments. The operator container may use 256 MB. Give it more before a shop with over 400,000 payments moves, or it swaps while payments stands still.

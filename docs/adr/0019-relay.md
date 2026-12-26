@@ -21,6 +21,6 @@ A purchase crosses four events between the report of the provider and the finish
 
 ## Consequences
 
-- Without load an event leaves right after the commit. How long a checkout takes is to be determined, measured at the end, on all three stages.
+- Without load an event leaves right after the commit. A whole checkout has a median of 292 ms in stage 1, 291 ms in stage 2 and 303 ms in stage 3, and the provider takes 200 ms of each, see L3 in the [comparison](../COMPARISON.md).
 - Events overtake each other. That is why listeners compare versions and counts, see [ADR 0008](0008-calls-or-events.md).
 - After a crash the events that were being sent wait for up to 30 seconds.
