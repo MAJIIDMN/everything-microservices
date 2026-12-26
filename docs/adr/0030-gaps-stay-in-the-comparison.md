@@ -1,10 +1,10 @@
 # 0030. What the measurement found stays in its numbers
 
-Status: accepted, 2026-12-26
+Status: accepted, 2026-12-26. Stage 3 was measured again on the same day, after the fix
 
 ## Context
 
-The first full measurement has two large gaps, and the [comparison](../COMPARISON.md#the-two-largest-gaps) explains both. Neither is a plain cost of microservices:
+The first full measurement had two large gaps, and the [comparison](../COMPARISON.md#the-largest-gap-and-one-that-was-a-fault) explains both. Neither is a plain cost of microservices:
 
 - Stage 3 fails L2 at 50 or 63 visitors/s, because the database of recommendations runs into its limit of 0.45 CPU and the gateway gives up after 200 ms. This comes from the split of the 4 CPUs in [ADR 0025](0025-a-fair-comparison.md) and from the time limit in [ADR 0023](0023-recommendations-as-a-service.md).
 - In L5, every recommendation fails from the moment the service gets the requests until the run ends. The copy leaves its database without statistics, so PostgreSQL reads all purchases for each request. It collects them by itself about a minute later, when the run is over. The 504 is by design, the reason for it is not.
@@ -13,11 +13,13 @@ It is tempting to change the split or the code and measure again.
 
 ## Decision
 
-**The results stay as they are, and the text next to them says what they contain.** The split was written down before the measurement. A split that is chosen after looking at the results measures the choice.
+**No number is made better by changing the split, and the text next to the results says what they contain.** The split was written down before the measurement. A split that is chosen after looking at the results measures the choice.
 
 **The rule of L2 stays.** An error is an error, also when the page can do without the answer. The comparison names the rate that stage 3 holds by time alone, so that a reader sees both.
 
-**The missing statistics are a fault of the cut-over and are fixed there.** Since commit `8267230`, `fill` in `internal/cutover/recommendations.go` runs `ANALYZE` on the three tables, in the transaction of the copy and before the route moves. L5 was measured before that commit. The commit of stage 3 is fixed in the protocol, so the fix does not change these results. Whoever measures a later commit repeats all runs of stage 3.
+**The missing statistics are a fault of the cut-over and are fixed there.** Since commit `8267230`, `fill` in `internal/cutover/recommendations.go` runs `ANALYZE` on the three tables, in the transaction of the copy and before the route moves. The first measurement took `657e484`, before that commit.
+
+**All 33 runs of stage 3 were repeated with `45392cc`, not only L5.** It is the last commit that changes the shop. A table with two commits of stage 3 would describe a shop that never existed, and `make comparison` refuses it. The runs of stages 1 and 2 stay, because their code, their rows and the test did not change.
 
 **Every place that fills a database brings the statistics.** The same gap was in four more places:
 
@@ -36,6 +38,8 @@ It is tempting to change the split or the code and measure again.
 
 ## Consequences
 
-- The 23 % in L5 describes this commit and not every cut-over of this kind.
-- With the rows of the seed and the limits of `compose.stage3.yaml`, the cut-over of the measured commit left 308 of 311 recommendations without an answer in the 40 seconds after it. The new one left none of 319. This is a check of the fix and no result of the measurement.
+- In L5, 1.61 % of the recommendations fail (1.04 to 1.72), and it was 23.0 % (22.3 to 30.5). The failures still begin when the route moves. What is left comes mostly in the first seconds, and nobody has looked for the reason.
+- L2 gives 50 visitors/s in all three runs, and it was 40 (40 to 50). That is one step, and the fix does not explain it. The limit is the same as before.
+- The stages were no longer measured in one mixed order. The comparison says so, and that all runs of L1 and L2 in stage 3 were slowed by heat.
+- With the rows of the seed and the limits of `compose.stage3.yaml`, the cut-over of `657e484` left 308 of 311 recommendations without an answer in the 40 seconds after it. The new one left none of 319. That check sent one request every 125 ms. L5 sends about four times as many, and there some do fail.
 - Payments did not need it: with 200,000 rows in each table, its queries use the same indexes with and without statistics. It gets them because the next query may be another one.

@@ -23,13 +23,13 @@ Known without a measurement, because it is in the code:
 
 What got better is just as real: payments can stop without stopping the shop, and a change of it restarts one small program. The tables under L4 and L8 show how much that is.
 
-## The two largest gaps
+## The largest gap, and one that was a fault
 
-The numbers come from the result files. What each container did was watched in extra runs of the same tests on a throwaway stage. Those runs are in no table.
+The numbers come from the result files. What each container did was watched in extra runs of the same tests on a throwaway stage, with the code of the first measurement. Those runs are in no table.
 
 ### What limits stage 3
 
-**The split of the 4 CPUs, first at the database of recommendations.** L2 says that stage 3 holds 40 visitors/s and the others 153. The step that stage 3 fails first is not slow: in all three runs its p95 is 187 ms or less, where 500 ms are allowed. It fails because more than 1 % of the requests get an error.
+**The split of the 4 CPUs, first at the database of recommendations.** L2 says that stage 3 holds 50 visitors/s and the others 153. The step that stage 3 fails first, 63, is not slow: in all three runs its p95 is 204 ms or less, where 500 ms are allowed. It fails because more than 1 % of the requests get an error: 2.50, 1.35 and 9.68 %.
 
 - **Which requests.** Of the failures that the extra run wrote down before its end, every one is a 504 of the gateway for recommendations. The gateway waits 200 ms for that answer and then gives up, so that a page never waits for an optional block ([ADR 0023](adr/0023-recommendations-as-a-service.md)). Recommendations are about a fifth of all requests, so a small part of them is enough for 1 %.
 - **Why they are late.** "Bought together" reads every order that holds the course, and everything else in those orders. In stages 1 and 2 it may use the 2 CPUs of the one database. In stage 3 its database has 0.45 CPU. In a clean extra run it was stopped by its limit in 18 % of all periods of 100 ms at 63 visitors/s, and in 93 % at 78, where the errors began.
@@ -40,29 +40,36 @@ The numbers come from the result files. What each container did was watched in e
 
 Another split would move the limit. It was written down before the measurement and stays, see [ADR 0025](adr/0025-a-fair-comparison.md).
 
-The p99 of L1 fits the same picture. A container that has used its share of CPU stands still until its next period of 100 ms begins. Most requests never meet that: the median of browse in stage 3 is 4.35 ms. Those that do wait for most of a period, and the p99 is 85.1 ms.
+The p99 of L1 fits the same picture. A container that has used its share of CPU stands still until its next period of 100 ms begins. Most requests never meet that: the median of browse in stage 3 is 4.36 ms. Those that do wait for most of a period, and the p99 is 84.5 ms.
 
-### Why recommendations fail during a cut-over
+### What the cut-over of recommendations cost
 
-**Part of it is by design, and the 23 % are not.** By design, a page without recommendations stays complete, and the gateway answers 504 after 200 ms so that nobody waits. No request to browse or to the cart failed in these runs. But the service should have answered.
+**It was a fault, and most of it is gone.** The first measurement of stage 3 took commit `657e484`. In L5, 23.0 % of the recommendations failed (22.3 to 30.5). After the fix it is 1.61 % (1.04 to 1.72).
 
-- **When.** In all three runs, no recommendation fails before the cut-over has sent the requests to the service, 125 to 140 s after the measurement began. From then on every one fails, until the visitors stop 40 to 55 s later. So 23 % is the share of the run that was left, and not a chance of 23 % for each request.
-- **Why.** The copy fills an empty database, and nobody tells PostgreSQL what is in it. Without statistics it expects many more rows than there are, and reads the whole table of about 267,000 purchases for each request instead of using the index. On 0.45 CPU that takes far longer than 200 ms.
-- **How long.** PostgreSQL collects the statistics by itself, and looks for work once a minute. In the extra run, which went on for longer, they came 55 s after the copy. The plan changed to the index, and the failures ended. The measured runs were over before that.
-- **Why no other test shows it.** Their data was copied in advance, and the runner had PostgreSQL collect the statistics afterwards.
+- **What was wrong.** The copy fills an empty database, and nobody told PostgreSQL what is in it. It expected many more rows than there are, and read the whole table of about 267,000 purchases for each request instead of using the index. That ended only when PostgreSQL collected its statistics by itself, up to a minute later. Now the copy brings its statistics before the route moves, see [ADR 0030](adr/0030-gaps-stay-in-the-comparison.md).
+- **What changed.** Before, every request failed from the new route until the visitors stopped: 1285, 1756 and 1322 of them. Now 93, 60 and 99 fail.
+- **What did not change.** The failures still begin when the route moves, and none comes before. Half of them fall into the first 2.5 seconds in all three runs. In two runs the last one comes 5 and 12 seconds after the move, and in the third a few follow until the end. Moving all requests at once still costs some answers.
+- **What is not known.** The files do not tell why the first seconds fail. L1 loses 0.05 to 1.30 % of the recommendations without any cut-over, so some of the later ones are the limit of 200 ms from above.
+- **What the visitors saw.** No request to browse or to the cart failed, before the fix or after it. A page without recommendations is complete.
 
-This is a fault of the cut-over, which should collect the statistics before it moves the route. It is not repaired in these numbers, see [ADR 0030](adr/0030-gaps-stay-in-the-comparison.md). The runs also move all requests at once. `make cutover-recommendations SHARE=10` sends only a tenth of them into that minute.
+The runs move all requests at once. `make cutover-recommendations SHARE=10` begins with a tenth of them. No run measures that.
 
-Commit `8267230` fixes the fault: the copy now brings its statistics. L5 was measured before it, on the commit of stage 3 named above.
+## Measured at two times
+
+Stages 1 and 2 ran in the morning of 26 December, mixed with the first measurement of stage 3. The runs of stage 3 in the tables were made alone in the afternoon, after the fix. The rows, the visitors and the computer are the same, but a slow hour of the computer no longer hits all stages alike.
+
+Apart from L5, stage 3 is where it was. The first measurement had a p95 of 25.3 ms for browse in L1 and now it is 32.4 ms, but the ranges overlap (13.2 to 31.1, and 20.5 to 55.6). In L3 the p95 was 396 ms and is 398 ms. L2 went up by one step, from 40 (40 to 50) to 50 in all three runs. The fix cannot be the reason, because the database of L2 had its statistics before as well. The results of the first measurement are in the history of `load/results`.
 
 ## What the heat means
 
-In 31 of the 75 runs the processor slowed down at least once, and the runs are in the tables. The counter tells how often it happened and not for how long.
+In 39 of the 75 runs the processor slowed down at least once, and the runs are in the tables. The counter tells how often it happened and not for how long. It hit stage 3 more than the others: 27 of its 33 runs, and 12 of the 42 runs of stages 1 and 2.
 
-- **L1 and L3.** Slowed repeats differ little from the others of the same stage, so the gaps between the stages are not made of heat.
-- **L2.** All three runs of stage 1 were slowed, and two of three in stage 3. One run of stage 1 held 98 visitors/s and not 153. Stage 3 held 40 in its two slowed runs and 50 in the other. The clean extra run of stage 3, with the same settings, held 63. A step is a quarter, so read these numbers as one or two steps more or less. The gap to 153 is four steps even then.
+- **L1.** All five runs of stage 3 were slowed, so nothing here shows what it does without heat. In stages 1 and 2 the slowed repeats differ little from the others.
+- **L2.** All three runs of stage 1 were slowed, all three of stage 3, and one of stage 2. One run of stage 1 held 98 visitors/s and not 153. A clean extra run of stage 3 held 63. A step is a quarter, so read these numbers as one or two steps more or less. The gap between 63 and 153 is four steps.
+- **L3.** Slowed repeats differ little from the others of the same stage.
+- **L6.** In one run no event waited longer than 0.08 s, and in the other two one waited for 4.6 s. The files do not tell why.
 - **L8.** Every build was slowed, by far the most in stage 2, and each was made once. Do not compare the build times with each other.
-- **L4** has one run for each container, so it cannot show how much chance is in its numbers.
+- **L4** has one run for each container, so it cannot show how much chance is in its numbers. Without the gateway, the core, payments or one of their databases, at most 0.94 % of the recommendations fail in stage 3. L1 loses up to 1.30 % with everything running, so these are not costs of the outage, and their recovery is only the time of the last failure.
 
 ## Results
 

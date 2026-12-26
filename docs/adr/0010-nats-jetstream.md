@@ -33,7 +33,7 @@ Three questions had no obvious answer: which broker, when an event counts as sen
 
 ## Consequences
 
-- An event crosses two more network calls and a disk. The p95 of a checkout is 347 ms in stage 2 and 396 ms in stage 3, see L3 in the [comparison](../COMPARISON.md). That difference also holds the gateway and the call to payments, so the share of the broker alone is not known.
+- An event crosses two more network calls and a disk. The p95 of a checkout is 347 ms in stage 2 and 398 ms in stage 3, see L3 in the [comparison](../COMPARISON.md). That difference also holds the gateway and the call to payments, so the share of the broker alone is not known.
 - A consumer has to exist before the first event for it is sent. Every process creates its consumers before it sends anything.
 - The stream lives on one server. If its disk is lost, events that were sent and not handled are lost with it. They are still in the outboxes, and `market audit` counts them, but no command sends them again yet.
 - Tests need a broker as well. They use the same image as the deployment, because the server needs a newer Go than this project and cannot be built as one of its tools.

@@ -19,35 +19,35 @@
     "after": "0s",
     "outage": "0s"
   },
-  "commit": "657e484616ca4e30d73085c5b2a7ddb56304d17e",
-  "seed": "709a0e447bd2f9eddbf860f0",
-  "started": "2026-12-26T00:41:34.802412302Z",
+  "commit": "45392ccbefde12949e82f282cbaa4775f4d4f3be",
+  "seed": "17f1ac4839f2d15b98663c71",
+  "started": "2026-12-26T11:13:17.569594339Z",
   "seconds": 96,
   "before": {
     "on_battery": false,
-    "hottest_celsius": 65.05,
-    "throttled": 16414,
-    "load": 1.25,
-    "free_mb": 11747,
+    "hottest_celsius": 79.05,
+    "throttled": 42410,
+    "load": 2.94,
+    "free_mb": 12069,
     "other_containers": 0,
     "governor": "powersave",
     "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
   },
   "after": {
     "on_battery": false,
-    "hottest_celsius": 60,
-    "throttled": 16414,
-    "load": 1.03,
-    "free_mb": 11689,
+    "hottest_celsius": 63,
+    "throttled": 42410,
+    "load": 2.72,
+    "free_mb": 12076,
     "other_containers": 0,
     "governor": "powersave",
     "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
   },
   "measures": {
     "containers": 9,
-    "images_mb": 233.398417,
-    "memory_mb": 246.93800000000002,
-    "start_s": 11.855343022
+    "images_mb": 233.399747,
+    "memory_mb": 228.429,
+    "start_s": 11.075564305
   },
   "problems": []
 }

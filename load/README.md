@@ -19,7 +19,7 @@ Stop it with Ctrl+C whenever you like. The same command goes on with the runs th
 
 ## Which code is measured
 
-Stages 1 and 2 are their tags. Stage 3 is the commit in `"stage3"` of the protocol files, always a full one and the same in all three files. After a change of it, the next `make measure` builds that commit, makes its rows again and repeats every run of stage 3. `make comparison` refuses results of another commit, and names the commit of every stage in the comparison.
+Stages 1 and 2 are their tags. Stage 3 is the commit in `"stage3"` of the protocol files, always a full one and the same in all three files. After a change of it, the next `make measure` builds that commit, makes its rows again and repeats every run of stage 3. Those runs then come alone and not mixed with the other stages, which the comparison has to say. `make comparison` refuses results of another commit, and names the commit of every stage in the comparison.
 
 ## Two protocols
 
