@@ -43,7 +43,9 @@ $dc exec -T core-db psql -U market -qv ON_ERROR_STOP=1 -c "COPY (
 		INSERT INTO payments.inbox (event_id, processed_at) SELECT id, now() FROM asked ON CONFLICT DO NOTHING;
 		-- The provider may have paid back some that the backup calls captured.
 		UPDATE payments.payments SET next_check_at = now() WHERE status = 'captured' AND refund_requested_at IS NULL;
-		COMMIT;"
+		COMMIT;
+		-- A backup holds no statistics, and without them PostgreSQL may read whole tables for each query.
+		ANALYZE;"
 } | $dc exec -T payments-db psql -U payments -d restored -qv ON_ERROR_STOP=1
 
 $dc exec -T payments-db psql -U payments -d postgres -qv ON_ERROR_STOP=1 \

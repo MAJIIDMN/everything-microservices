@@ -49,6 +49,10 @@ func TestPaymentsComesBackFromABackup(t *testing.T) {
 	if output, err := restore.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}
+	const unknown = "SELECT string_agg(relname, ' ') FROM pg_stat_user_tables WHERE schemaname = 'payments' AND last_analyze IS NULL"
+	if tables := strings.TrimSpace(compose(t, "exec", "-T", "payments-db", "psql", "-U", "payments", "-Atc", unknown)); tables != "" {
+		t.Errorf("PostgreSQL knows nothing about the restored rows of %s", tables)
+	}
 	up(t, "payments")
 	// The payment that the backup does not know is there again when the provider has been asked.
 	for started := time.Now(); ; time.Sleep(time.Second) {

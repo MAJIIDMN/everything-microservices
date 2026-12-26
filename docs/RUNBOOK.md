@@ -213,6 +213,7 @@ The way back. If the volume itself is gone, `$dc up --detach --wait` makes an em
 $dc stop core
 $dc exec -T core-db psql -U market -d postgres -c 'CREATE DATABASE restored'
 $dc exec -T core-db pg_restore -U market -d restored --exit-on-error < core.dump
+$dc exec -T core-db psql -U market -d restored -c ANALYZE # a backup holds no statistics, and queries would read whole tables
 $dc exec -T payments-db psql -U payments -Atc 'SELECT state FROM payments.ownership'
 ```
 
