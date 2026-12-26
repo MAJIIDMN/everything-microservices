@@ -17,7 +17,16 @@ It is tempting to change the split or the code and measure again.
 
 **The rule of L2 stays.** An error is an error, also when the page can do without the answer. The comparison names the rate that stage 3 holds by time alone, so that a reader sees both.
 
-**The missing statistics are a fault of the cut-over and will be fixed there.** `fill` in `internal/cutover/recommendations.go` should run `ANALYZE` on the three tables before the route moves. The commit of stage 3 is fixed in the protocol, so the fix does not change these results. Whoever measures a later commit repeats all runs of stage 3. The fix is not made yet.
+**The missing statistics are a fault of the cut-over and are fixed there.** Since commit `8267230`, `fill` in `internal/cutover/recommendations.go` runs `ANALYZE` on the three tables, in the transaction of the copy and before the route moves. L5 was measured before that commit. The commit of stage 3 is fixed in the protocol, so the fix does not change these results. Whoever measures a later commit repeats all runs of stage 3.
+
+**Every place that fills a database brings the statistics.** The same gap was in four more places:
+
+| Place | When it runs `ANALYZE` |
+|---|---|
+| Payments moves, in both directions | After the first copy, while the old place still works. After that nobody can pay |
+| `scripts/restore-payments.sh` | Before the restored database takes over. A backup of `pg_dump` holds no statistics |
+| The core comes back from a backup, see the [runbook](../RUNBOOK.md#the-database-of-the-core-is-lost) | The same |
+| Migration 0018, for the rows that 0011 makes from stage 1 | Before the new core starts |
 
 ## Alternatives
 
@@ -28,4 +37,5 @@ It is tempting to change the split or the code and measure again.
 ## Consequences
 
 - The 23 % in L5 describes this commit and not every cut-over of this kind.
-- Until the fix, an operator of a large shop meets the same gap for about a minute, and the pages hide the block meanwhile. `SHARE=10` first, and the rest a few minutes later, keeps it to a tenth of the requests. Payments is copied without `ANALYZE` as well. No query of it was seen to suffer, and nobody has looked for one.
+- With the rows of the seed and the limits of `compose.stage3.yaml`, the cut-over of the measured commit left 308 of 311 recommendations without an answer in the 40 seconds after it. The new one left none of 319. This is a check of the fix and no result of the measurement.
+- Payments did not need it: with 200,000 rows in each table, its queries use the same indexes with and without statistics. It gets them because the next query may be another one.

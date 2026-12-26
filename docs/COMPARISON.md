@@ -57,6 +57,8 @@ The p99 of L1 fits the same picture. A container that has used its share of CPU 
 
 This is a fault of the cut-over, which should collect the statistics before it moves the route. It is not repaired in these numbers, see [ADR 0030](adr/0030-gaps-stay-in-the-comparison.md). The runs also move all requests at once. `make cutover-recommendations SHARE=10` sends only a tenth of them into that minute.
 
+Commit `8267230` fixes the fault: the copy now brings its statistics. L5 was measured before it, on the commit of stage 3 named above.
+
 ## What the heat means
 
 In 31 of the 75 runs the processor slowed down at least once, and the runs are in the tables. The counter tells how often it happened and not for how long.

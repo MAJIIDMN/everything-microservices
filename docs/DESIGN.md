@@ -326,7 +326,7 @@ Learning keeps the `payment_id` of `OrderPaid` with each enrolment. So `PaymentR
 Payments moves with `make cutover` and comes back with `make rollback`, while the shop goes on:
 
 1. The service runs next to the core and waits. The command asks it first, and stops when it does not answer.
-2. The rows of payments are copied while the core still works with them.
+2. The rows of payments are copied while the core still works with them, and PostgreSQL collects their statistics.
 3. The core stops writing payments. New payments wait for up to 5 seconds.
 4. The rest is copied. Counts and checksums of both databases have to be equal, or the core goes on as before.
 5. The service becomes the owner, and the gateway sends it the routes.
@@ -334,7 +334,7 @@ Payments moves with `make cutover` and comes back with `make rollback`, while th
 
 A command that dies leaves a state from which the next one goes on, in either direction, see [ADR 0021](adr/0021-cutover.md). Payments moves in one step, because two writers would break its unique index across databases.
 
-Recommendations is simpler, because it only listens. `make cutover-recommendations SHARE=10` copies its rows from the core once, compares them, and sends 10 % of the requests to the service. 50 and 100 only change the weights at the gateway, and 0 brings all requests back. The module in the core goes on listening, so both places know the same at any share, see [ADR 0023](adr/0023-recommendations-as-a-service.md).
+Recommendations is simpler, because it only listens. `make cutover-recommendations SHARE=10` copies its rows from the core once, compares them, collects their statistics, and sends 10 % of the requests to the service. 50 and 100 only change the weights at the gateway, and 0 brings all requests back. The module in the core goes on listening, so both places know the same at any share, see [ADR 0023](adr/0023-recommendations-as-a-service.md).
 
 When nobody wants to go back any more, `market retire payments` and `market retire recommendations` remove the old tables from the core. They refuse while a move is not complete or a row is missing in the service, and no migration does this by itself, see [ADR 0027](adr/0027-retiring-old-tables.md). The code of both modules stays, because stage 2 is the same program.
 
@@ -428,7 +428,7 @@ docs/               DESIGN.md, RUNBOOK.md, COMPARISON.md, adr/
 | Does every order come to rest? | A test for each row of the failure table and for events in the wrong order, and 200 random runs with faults of the provider, the webhooks, the broker, the databases and the payments service, and with moves that die, each with an audit |
 | Can an event get lost or count twice? | Tests stop a relay in the middle, deliver twice, also after months, let two processes compete, cut the line to the broker, and kill a broker while events are on their way |
 | Do the services work as services? | The same tests run a second time with payments and recommendations in their own databases and broker connections. Others lose the question or the answer of a call, and each service runs alone in a test without any core |
-| Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service |
+| Does the copy of recommendations keep up? | Both places have to give the same answers after events before, during and after the copy, and after a break of the service. With as many rows as the measurement has, the first request after the copy has to use the index |
 | Does a move of payments keep every payment? | The command is stopped after each of its steps, in both directions, with a webhook and a new payment in between. Learners pay during a move, and 50 new payments survive the way back |
 | Is a purchase lost when servers die? | In a running stage 3 a crowd buys courses while databases, broker and programs restart or are killed, while a second core comes, takes its half of the requests and goes, and while cut-overs die. Afterwards the money at the provider is compared with every order |
 | Does an outage stay where it is? | Containers are stopped and paused in a running stage 3 while a learner browses, orders and pays |

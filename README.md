@@ -202,7 +202,6 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 - The provider is fake and keeps its charges in memory. Real payments are not planned.
 - There are no pages for instructors, and CI tests the pages in Chromium only. `make e2e-browsers` runs the same tests in Firefox and WebKit.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
-- With hundreds of thousands of orders, recommendations fail for about a minute after their cut-over, and the pages hide them. [The comparison](docs/COMPARISON.md#why-recommendations-fail-during-a-cut-over) explains it.
 - An access token stays valid for up to 15 minutes after a logout.
 - There is no HTTPS. A real deployment needs a certificate at the gateway. Without one, Safari signs you out when you reload a page, because it does not keep the cookie.
 
