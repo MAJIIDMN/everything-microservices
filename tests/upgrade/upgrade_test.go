@@ -451,6 +451,12 @@ func checkCopies(t *testing.T, url string) {
 			t.Errorf("%d %s", count, name)
 		}
 	}
+	// The new core reads these tables at once, and PostgreSQL would look at them a minute later.
+	var tables int
+	err = db.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_user_tables WHERE schemaname = 'recommendations' AND relname IN ('courses', 'purchases') AND last_analyze IS NOT NULL").Scan(&tables)
+	if err != nil || tables != 2 {
+		t.Errorf("%d of the 2 tables of recommendations have statistics: %v", tables, err)
+	}
 }
 
 // discard reads the rest of an answer, so that its connection can be used again.
