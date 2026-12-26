@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -347,41 +348,94 @@ func prepare(ctx context.Context, p Protocol) (map[int]Version, error) {
 	if err != nil {
 		return nil, err
 	}
-	made := map[string]string{}
-	path := filepath.Join(folder, "seeds.json")
-	if content, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(content, &made); err != nil {
-			return nil, err
-		}
-	}
 	first := fmt.Sprintf("%s %x", commits[1], sha256.Sum256(append(sql, secret("CORE_DB_PASSWORD")...)))
 	const third = " 2" // count up when seedStage3 changes
-	for _, seed := range []struct {
-		name, key string
-		make      func(context.Context) error
-	}{
-		{"1", first, func(ctx context.Context) error { return seedStage1(ctx, string(sql)) }},
-		{"2", first + commits[2], seedStage2},
-		{"3", first + commits[3] + third, seedStage3},
-	} {
-		if made[seed.name] == seed.key {
-			continue
-		}
-		fmt.Printf("stage %s: 5,000 courses, 50,000 users and 200,000 orders\n", seed.name)
-		if err := seed.make(ctx); err != nil {
-			return nil, fmt.Errorf("the seed of stage %s: %w", seed.name, err)
-		}
-		made[seed.name] = seed.key
-		content, _ := json.Marshal(made)
-		if err := os.WriteFile(path, content, 0o644); err != nil {
-			return nil, err
-		}
+	made, err := makeSeeds(ctx, filepath.Join(folder, "seeds.json"), []seed{
+		{"1", first, []string{"1"}, func(ctx context.Context) error { return seedStage1(ctx, string(sql)) }},
+		{"2", first + commits[2], []string{"2"}, seedStage2},
+		{"3", first + commits[3] + third, []string{"3-core", "3"}, seedStage3},
+	})
+	if err != nil {
+		return nil, err
 	}
 	versions := map[int]Version{}
 	for stage, commit := range commits {
 		versions[stage] = Version{Commit: commit, Seed: fmt.Sprintf("%.12x", sha256.Sum256([]byte(made[fmt.Sprint(stage)])))}
 	}
 	return versions, nil
+}
+
+// seed is the data of one stage. The key says what it was made from, and copies are the names of its volumes.
+type seed struct {
+	stage, key string
+	copies     []string
+	make       func(context.Context) error
+}
+
+// makeSeeds makes those that are missing. The file at path remembers the keys of the others, but only
+// Docker knows whether their volumes are still there.
+func makeSeeds(ctx context.Context, path string, seeds []seed) (map[string]string, error) {
+	made := map[string]string{}
+	if content, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(content, &made); err != nil {
+			return nil, err
+		}
+	}
+	remember := func() error {
+		content, err := json.Marshal(made)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, content, 0o644)
+	}
+	for _, seed := range seeds {
+		if made[seed.stage] == seed.key {
+			empty, err := emptyVolumes(ctx, seed)
+			if err != nil {
+				return nil, err
+			}
+			if empty == "" {
+				continue
+			}
+			fmt.Printf("stage %s: its data is gone from %s\n", seed.stage, empty)
+		}
+		delete(made, seed.stage) // first, because a seed that is stopped halfway is none
+		if err := remember(); err != nil {
+			return nil, err
+		}
+		fmt.Printf("stage %s: 5,000 courses, 50,000 users and 200,000 orders\n", seed.stage)
+		if err := seed.make(ctx); err != nil {
+			return nil, fmt.Errorf("the seed of stage %s: %w", seed.stage, err)
+		}
+		made[seed.stage] = seed.key
+		if err := remember(); err != nil {
+			return nil, err
+		}
+	}
+	return made, nil
+}
+
+// emptyVolumes names the volumes of a seed without data. It has to look inside: when a volume is gone,
+// Docker makes an empty one for whoever asks for it next, and that may have happened already.
+func emptyVolumes(ctx context.Context, seed seed) (string, error) {
+	stage, err := strconv.Atoi(seed.stage)
+	if err != nil {
+		return "", err
+	}
+	shop, err := newShop(stage)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"run", "--rm", "--network", "none"}
+	for _, name := range seed.copies {
+		for _, volume := range shop.volumes() {
+			full := seedVolumes(name) + volume
+			args = append(args, "--volume", full+":/seed/"+full+":ro")
+		}
+	}
+	empty, err := docker(ctx, append(args, "--entrypoint", "sh", helper, "-c",
+		`cd /seed && for volume in *; do [ -n "$(ls -A "$volume")" ] || echo "$volume"; done`)...)
+	return strings.Join(strings.Fields(empty), ", "), err
 }
 
 func seedStage1(ctx context.Context, sql string) error {

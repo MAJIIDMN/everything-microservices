@@ -51,7 +51,7 @@ Of 100 visitors, 80 browse: a list, a course, its reviews and its recommendation
 
 **Sessions.** The runner signs people in through the login of the shop before the visitors come. Passwords go through Argon2, which is slow by design, so a test with logins would measure Argon2. The limits for logins and registrations stay as they are, and nobody meets them: each person signs in once, and nobody registers.
 
-**The rows.** [seed.sql](seed.sql) makes 5,000 courses, 50,000 users and 200,000 orders in the tables of stage 1, always the same ones. The migrations of stages 2 and 3 turn them into theirs, and the audit has to find nothing wrong. Each run starts from a copy of these files.
+**The rows.** [seed.sql](seed.sql) makes 5,000 courses, 50,000 users and 200,000 orders in the tables of stage 1, always the same ones. The migrations of stages 2 and 3 turn them into theirs, and the audit has to find nothing wrong. Each run starts from a copy of these files. When the copy is gone or empty, the next start makes it again.
 
 **Stage 1 has no audit**, because one transaction writes order, payment and enrolment there. After the run, stage 2 migrates its data and audits it. The audit of stage 2 needs an index for this many rows, which exists only while it runs.
 

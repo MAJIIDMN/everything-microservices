@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -335,6 +337,48 @@ func TestStage3BringsItsOwnContainers(t *testing.T) {
 	here, _ := os.Getwd()
 	if want := ".stages/3/deploy/compose.stage3.yaml " + here + "/.stages/3\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Somebody removes the volumes, and the file still says that the seeds are made.
+func TestASeedWithoutDataIsMadeAgain(t *testing.T) {
+	bin := t.TempDir() // a docker that finds one of the volumes of stage 3 empty, and those of the others full
+	script := "#!/bin/sh\ncase \"$*\" in *everything-ms-seed-3-nats:*) echo everything-ms-seed-3-nats;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	path := filepath.Join(t.TempDir(), "seeds.json")
+	if err := os.WriteFile(path, []byte(`{"1": "one", "2": "old", "3": "three"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var again []string
+	var fails error
+	makes := func(stage string) func(context.Context) error {
+		return func(context.Context) error {
+			again = append(again, stage)
+			return fails
+		}
+	}
+	seeds := []seed{{"1", "one", []string{"1"}, makes("1")}, {"2", "two", []string{"2"}, makes("2")}, {"3", "three", []string{"3-core", "3"}, makes("3")}}
+	made, err := makeSeeds(t.Context(), path, seeds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"2", "3"}; !slices.Equal(again, want) {
+		t.Errorf("made the seeds of stages %v, want %v: one is from other code, and one has lost its data", again, want)
+	}
+	if want := map[string]string{"1": "one", "2": "two", "3": "three"}; !maps.Equal(made, want) {
+		t.Errorf("remembers %v, want %v", made, want)
+	}
+
+	// Half a seed is not empty. So nothing may remember it.
+	fails = errors.New("stopped")
+	if _, err := makeSeeds(t.Context(), path, seeds); !errors.Is(err, fails) {
+		t.Errorf("got %v, want %v", err, fails)
+	}
+	if text := read(path); strings.Contains(text, "three") || !strings.Contains(text, "two") {
+		t.Errorf("after a stop in stage 3 the file says %s", text)
 	}
 }
 
