@@ -1,0 +1,53 @@
+{
+  "run": "L7-stage1-r3",
+  "test": "L7",
+  "stage": 1,
+  "repeat": 3,
+  "protocol": "protocol-night.json",
+  "settings": {
+    "id": "L7",
+    "stages": [
+      1,
+      2,
+      3
+    ],
+    "repeats": 5,
+    "measure": "0s",
+    "rate": 0,
+    "steps": 0,
+    "people": 0,
+    "after": "0s",
+    "outage": "0s"
+  },
+  "commit": "87cad4b2d32391b64f2e33f348034da6edf98195",
+  "seed": "65e2996a94919404f405458a",
+  "started": "2026-12-25T23:33:25.197261506Z",
+  "seconds": 71,
+  "before": {
+    "on_battery": false,
+    "hottest_celsius": 66,
+    "throttled": 14412,
+    "load": 1.53,
+    "free_mb": 11689,
+    "other_containers": 0,
+    "governor": "powersave",
+    "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
+  },
+  "after": {
+    "on_battery": false,
+    "hottest_celsius": 62,
+    "throttled": 14412,
+    "load": 0.71,
+    "free_mb": 11724,
+    "other_containers": 0,
+    "governor": "powersave",
+    "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
+  },
+  "measures": {
+    "containers": 2,
+    "images_mb": 128.487952,
+    "memory_mb": 51.67,
+    "start_s": 5.068533005
+  },
+  "problems": []
+}

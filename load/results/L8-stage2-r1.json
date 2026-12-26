@@ -1,0 +1,53 @@
+{
+  "run": "L8-stage2-r1",
+  "test": "L8",
+  "stage": 2,
+  "repeat": 1,
+  "protocol": "protocol-night.json",
+  "settings": {
+    "id": "L8",
+    "stages": [
+      1,
+      2,
+      3
+    ],
+    "repeats": 1,
+    "measure": "0s",
+    "rate": 0,
+    "steps": 0,
+    "people": 0,
+    "after": "0s",
+    "outage": "0s"
+  },
+  "commit": "cbc3ea1db653e2dccf4a0283e74ca99dafd0b284",
+  "seed": "c8038e72dcf1f28a2627ee81",
+  "started": "2026-12-25T21:35:15.982765265Z",
+  "seconds": 42,
+  "before": {
+    "on_battery": false,
+    "hottest_celsius": 78.05,
+    "throttled": 7966,
+    "load": 1.38,
+    "free_mb": 11722,
+    "other_containers": 0,
+    "governor": "powersave",
+    "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
+  },
+  "after": {
+    "on_battery": false,
+    "hottest_celsius": 74,
+    "throttled": 13788,
+    "load": 3.34,
+    "free_mb": 11442,
+    "other_containers": 0,
+    "governor": "powersave",
+    "description": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz, Linux 7.0.0-44-generic, Docker 29.1.3"
+  },
+  "measures": {
+    "build_s": 30.215828016,
+    "deploy_s": 3.188795045,
+    "files": 1,
+    "restarted": 1
+  },
+  "problems": []
+}
