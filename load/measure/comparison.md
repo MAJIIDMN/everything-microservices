@@ -48,8 +48,8 @@ The p99 of L1 fits the same picture. A container that has used its share of CPU 
 
 - **What was wrong.** The copy fills an empty database, and nobody told PostgreSQL what is in it. It expected many more rows than there are, and read the whole table of about 267,000 purchases for each request instead of using the index. That ended only when PostgreSQL collected its statistics by itself, up to a minute later. Now the copy brings its statistics before the route moves, see [ADR 0030](adr/0030-gaps-stay-in-the-comparison.md).
 - **What changed.** Before, every request failed from the new route until the visitors stopped: 1285, 1756 and 1322 of them. Now 93, 60 and 99 fail.
-- **What did not change.** The failures still begin when the route moves, and none comes before. Half of them fall into the first 2.5 seconds in all three runs. In two runs the last one comes 5 and 12 seconds after the move, and in the third a few follow until the end. Moving all requests at once still costs some answers.
-- **What is not known.** The files do not tell why the first seconds fail. L1 loses 0.05 to 1.30 % of the recommendations without any cut-over, so some of the later ones are the limit of 200 ms from above.
+- **What did not change.** The failures still begin when the route moves, and none comes before. Half of them fall into the first 2.5 seconds in all three runs. In two runs the last one comes 12 and 5 seconds after the move, and in the third a few follow until the end. Moving all requests at once still costs some answers.
+- **What is not known.** The files do not tell why the first seconds fail. L1 loses 0.05 to 1.30 % of the recommendations without any cut-over, so some of the later ones may come from the same limit as those.
 - **What the visitors saw.** No request to browse or to the cart failed, before the fix or after it. A page without recommendations is complete.
 
 The runs move all requests at once. `make cutover-recommendations SHARE=10` begins with a tenth of them. No run measures that.
