@@ -247,3 +247,7 @@ make e2e test-stage3 test-cores test-failures  # each starts a stage 3 of its ow
 ```
 
 Both workflows can still be started by hand on the Actions page of a copy on GitHub. [slow.yml](.github/workflows/slow.yml) holds the checks that take longer.
+
+## License
+
+[MIT](LICENSE), copyright 2026 MAJIIDMN.
