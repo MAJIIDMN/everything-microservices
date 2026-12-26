@@ -138,6 +138,9 @@ func fill(ctx context.Context, options Options, core *side) error {
 					return fmt.Errorf("%s differs: %d rows with checksum %s in the core, %d rows with checksum %s in the service",
 						name, left.rows, left.checksum, right.rows, right.checksum)
 				}
+				if err := service.analyze(ctx, name); err != nil {
+					return err
+				}
 				options.say("  %-25s %6d rows, checksum %s", name, left.rows, left.checksum)
 			}
 			_, err := tx.Exec(ctx, "INSERT INTO recommendations.filled DEFAULT VALUES")

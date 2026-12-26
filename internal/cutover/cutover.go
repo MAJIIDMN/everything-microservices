@@ -114,6 +114,11 @@ func (m *move) step(ctx context.Context) (done bool, err error) {
 		if _, err := m.copy(ctx); err != nil {
 			return false, fmt.Errorf("nothing has changed: %w", err)
 		}
+		for _, t := range tables { // now, because nobody can pay while they are closed
+			if err := m.to.analyze(ctx, "payments."+t.name); err != nil {
+				return false, fmt.Errorf("nothing has changed: %w", err)
+			}
+		}
 		m.reached("copied")
 		m.closed = time.Now()
 		return false, m.change(ctx, m.from, "here", "moving")

@@ -80,6 +80,15 @@ func (s *side) sum(ctx context.Context, table, key string) (found sum, err error
 	return found, err
 }
 
+// analyze collects the statistics of a table that was just filled. PostgreSQL chooses its plans by them, and does
+// this by itself only once a minute. Until then a query may read the whole table, see docs/adr/0030.
+func (s *side) analyze(ctx context.Context, table string) error {
+	if _, err := s.conn.Exec(ctx, "ANALYZE "+table); err != nil {
+		return fmt.Errorf("the statistics of %s in the %s: %w", table, s.name, err)
+	}
+	return nil
+}
+
 // digest is what sum returns for a table with these checksums, without another look at the table.
 func digest(checksums map[string]string) sum {
 	all := md5.New()
