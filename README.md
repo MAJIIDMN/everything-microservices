@@ -4,6 +4,8 @@ One online course shop, moved from a monolith to microservices, to show what eac
 
 Learn how a monolith becomes microservices by running all three versions of the same shop. The HTTP contract and the end-to-end tests did not change between them, so every difference you see is the architecture.
 
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Use the API](#use-the-api) · [Comparison](docs/COMPARISON.md) · [Develop](#develop) · [License](#license)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.png">
   <img src="docs/images/lesson-light.png" alt="A lesson of the course Git without fear. One of three lessons is marked as done, and a form asks for a review.">
@@ -43,14 +45,14 @@ Measured on one laptop, with the same 4 CPUs and 4 GB for each stage. Stage 3 pa
 
 | | Stage 1 | Stage 2 | Stage 3 |
 |---|---|---|---|
-| Browse at 40 visitors/s, p95 | 5.88 ms | 5.29 ms | 25.3 ms |
-| Highest rate held | 153 visitors/s | 153 visitors/s | 40 visitors/s |
-| From the click on pay to the course, p95 | 296 ms | 347 ms | 396 ms |
+| Browse at 40 visitors/s, p95 | 5.88 ms | 5.29 ms | 32.4 ms |
+| Highest rate held | 153 visitors/s | 153 visitors/s | 50 visitors/s |
+| From the click on pay to the course, p95 | 296 ms | 347 ms | 398 ms |
 | Browsing that fails while payments is away for a minute | payments cannot stop alone | payments cannot stop alone | 0 % |
-| Memory at rest | 51.7 MB | 89.6 MB | 240 MB |
+| Memory at rest | 51.7 MB | 89.6 MB | 238 MB |
 | Start until ready | 5.06 s | 5.10 s | 11.1 s |
 
-Stage 3 stops at 40 visitors/s because the database of recommendations has used up its share of the CPU, and the gateway then leaves recommendations out. By response time alone it holds 98. The [comparison](docs/COMPARISON.md) has all numbers with their ranges, and explains [what limits stage 3](docs/COMPARISON.md#what-limits-stage-3).
+Stage 3 stops at 50 visitors/s because the database of recommendations has used up its share of the CPU, and the gateway then leaves recommendations out. By response time alone it holds 98. The [comparison](docs/COMPARISON.md) has all numbers with their ranges, and explains [what limits stage 3](docs/COMPARISON.md#what-limits-stage-3). Moving recommendations into their service during traffic costs 1.61 % of their answers, and no request to browse.
 
 ## Quick start
 
@@ -187,7 +189,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 | What | Value | How to get it |
 |---|---|---|
 | Operations of the contract that exist and are checked | 33 of 33 | `make test-pg` |
-| Test functions in Go, all run with the race detector | 323 | `make test-pg test-stage3 test-cores test-failures` |
+| Test functions in Go, all run with the race detector | 325 | `make test-pg test-stage3 test-cores test-failures` |
 | Random purchases with faults, without a mismatch afterwards | 200 of 200 | `make test-faults` |
 | Requests that failed while stage 1 became stage 2 | 0, without the restart between the two | `make test-upgrade` |
 | Component and unit tests of the frontend | 121 | `make test-web` |
@@ -247,6 +249,10 @@ make e2e test-stage3 test-cores test-failures  # each starts a stage 3 of its ow
 ```
 
 Both workflows can still be started by hand on the Actions page of a copy on GitHub. [slow.yml](.github/workflows/slow.yml) holds the checks that take longer.
+
+## Questions and mistakes
+
+Open an [issue](https://github.com/MAJIIDMN/everything-microservices/issues). For a number that you doubt, name its result file in [load/results](load/results).
 
 ## License
 
