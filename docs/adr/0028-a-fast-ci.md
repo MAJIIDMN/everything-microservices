@@ -1,6 +1,6 @@
 # 0028. CI compiles things once and tests everything every time
 
-Status: accepted, 2026-12-25
+Status: accepted, 2026-12-25. Changed on 2026-12-26: a push no longer starts the workflow, because the project has no more minutes on GitHub. The same `make` targets run on the computer of the developer before a push, see [the README](../../README.md#ci). The workflow can be started by hand, and what is below holds for such a run.
 
 ## Context
 
@@ -14,7 +14,7 @@ A job in CI may take 8 minutes. The slowest one needed up to 7 minutes and 27 se
 
 **The tests of a running stage 3 are in three groups.** `test-cores` and `test-failures` name their tests, and `test-stage3` runs all others. A new test that nobody puts into a group runs there, so none can be forgotten.
 
-**CI runs everything on every push.** It does not look at which files have changed. A list of what a change can break would have to be right every time, and nobody would notice when it is not.
+**A run tests everything.** It does not look at which files have changed. A list of what a change can break would have to be right every time, and nobody would notice when it is not.
 
 ## What a cache may not do
 

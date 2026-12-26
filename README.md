@@ -200,7 +200,7 @@ The settings are environment variables. [.env.example](.env.example) lists all o
 ## Limitations
 
 - The provider is fake and keeps its charges in memory. Real payments are not planned.
-- There are no pages for instructors, and CI tests the pages in Chromium only. `make e2e-browsers` runs the same tests in Firefox and WebKit.
+- There are no pages for instructors, and `make e2e` tests the pages in Chromium only. `make e2e-browsers` runs the same tests in Firefox and WebKit.
 - One currency (USD), no free courses, and a withdrawn course does not come back.
 - An access token stays valid for up to 15 minutes after a logout.
 - There is no HTTPS. A real deployment needs a certificate at the gateway. Without one, Safari signs you out when you reload a page, because it does not keep the cookie.
@@ -231,3 +231,19 @@ make generate      # after a change in the SQL of a module
 ```
 
 The decisions and their consequences are in [docs/adr/](docs/adr/). Two to start with: [which service leaves first](docs/adr/0007-payments-leaves-first.md) and [why there is no transaction over a purchase](docs/adr/0009-checkout-choreography.md).
+
+### CI
+
+A push starts nothing on GitHub. All checks are `make` targets and run on your computer. Before a push, run what [ci.yml](.github/workflows/ci.yml) lists, in a clean clone:
+
+```bash
+make setup
+make -j2 --output-sync lint-go lint-web
+make test vuln web test-load test-alerts
+make db-up
+make test-pg test-service test-upgrade fuzz test-faults
+make db-down
+make e2e test-stage3 test-cores test-failures  # each starts a stage 3 of its own
+```
+
+Both workflows can still be started by hand on the Actions page of a copy on GitHub. [slow.yml](.github/workflows/slow.yml) holds the checks that take longer.

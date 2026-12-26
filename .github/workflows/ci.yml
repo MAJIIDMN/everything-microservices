@@ -1,8 +1,7 @@
+# The checks run locally with the same make targets, see "Develop" in the README. This runs them on GitHub, by hand:
+# gh workflow run ci
 name: ci
-on:
-  push:
-    branches: [main]
-  pull_request:
+on: workflow_dispatch
 permissions:
   contents: read
 concurrency:
