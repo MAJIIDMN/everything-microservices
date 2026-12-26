@@ -37,7 +37,7 @@ The long one is the plan of the project, and most of it is L4. The short one kee
 1. It brings back the same rows, starts the stage and signs people in.
 2. k6 sends visitors, 60 seconds of them as a warm-up that does not count. L4 to L6 stop, move or restart something meanwhile.
 3. It waits until no order is on its way.
-4. It compares what the visitors were told with what the database holds. Every accepted payment has to be a completed order. In L4 it may also have failed: payments was away and never heard of it, no money moved, and the learner can pay again. The result counts these as `payments_given_up`.
+4. It compares what the visitors were told with what the database holds, order by order. Every accepted payment has to be a completed order, and every completed order one that a visitor asked to pay for. L2 ends early when a stage is far beyond its limit, and k6 then breaks off requests to pay. The shop may have completed those orders or not, and the result counts them as `payments_unanswered`, see [ADR 0029](../docs/adr/0029-purchases-one-by-one.md). In L4 it may also have failed: payments was away and never heard of it, no money moved, and the learner can pay again. The result counts these as `payments_given_up`.
 5. `market audit` compares orders, payments and enrolments.
 6. It writes the numbers, the state of the computer before and after, and every problem into `load/results`.
 

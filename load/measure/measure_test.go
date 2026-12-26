@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,21 +75,36 @@ func TestAStoppedNightGoesOn(t *testing.T) {
 }
 
 func TestARunHasToSellWhatItSays(t *testing.T) {
+	done, stuck, failed := order{Completed: true}, order{Moving: true}, order{}
+	givenUp := order{GivenUp: true} // payments was away when it was asked, and has never heard of it. The learner can pay again
+	const yes, unanswered = true, false
 	for _, test := range []struct {
-		name           string
-		accepted, sold int
-		moving, failed int
-		problem        string
+		name    string
+		outage  time.Duration
+		orders  map[string]order
+		asked   payments
+		problem string
 	}{
-		{"all is well", 10, 10, 0, 0, ""},
-		{"only status codes", 0, 0, 0, 0, "nobody has bought"},
-		{"a lost order", 10, 9, 0, 0, "only 9 orders"},
-		{"an order that is stuck is not lost", 10, 9, 1, 0, ""},
-		{"an order that nobody paid for", 10, 11, 0, 0, "only 10 payments"},
-		{"an answer that got lost", 10, 11, 0, 3, ""},
+		{"all is well", 0, map[string]order{"a": done, "b": done}, payments{"a": yes, "b": yes}, ""},
+		{"only status codes", 0, nil, nil, "nobody has bought"},
+		{"a lost order", 0, map[string]order{"a": done, "b": failed}, payments{"a": yes, "b": yes}, "1 of their orders are not completed"},
+		{"an order that is not even there", 0, map[string]order{"a": done}, payments{"a": yes, "b": yes}, "1 of their orders are not completed"},
+		{"an order that is stuck is not lost", 0, map[string]order{"a": done, "b": stuck}, payments{"a": yes, "b": yes}, ""},
+		{"an order that nobody paid for", 0, map[string]order{"a": done, "b": done}, payments{"a": yes}, "nobody asked to pay for 1 of them"},
+		{"k6 broke off, and the shop sold it", 0, map[string]order{"a": done, "b": done}, payments{"a": yes, "b": unanswered}, ""},
+		{"k6 broke off, and the shop did not sell it", 0, map[string]order{"a": done, "b": failed}, payments{"a": yes, "b": unanswered}, ""},
+		{"one broken off does not make up for a lost one", 0, map[string]order{"a": failed, "b": done}, payments{"a": yes, "b": unanswered}, "1 of their orders are not completed"},
+		{"given up in an outage", time.Minute, map[string]order{"a": done, "b": givenUp}, payments{"a": yes, "b": yes}, ""},
+		{"given up in a shop that works", 0, map[string]order{"a": done, "b": givenUp}, payments{"a": yes, "b": yes}, "1 of their orders are not completed"},
+		{"one more is gone in an outage", time.Minute, map[string]order{"a": done, "b": givenUp, "c": failed}, payments{"a": yes, "b": yes, "c": yes}, "1 of their orders are not completed"},
 	} {
-		r := Result{Test: "L4", Measures: map[string]float64{"payments_accepted.count": float64(test.accepted), "checkout_failed.passes": float64(test.failed), "checkout_failed.fails": 100}}
-		r.judge(counts{completed: 200000}, counts{completed: 200000 + test.sold, moving: test.moving})
+		var orders []order
+		for id, o := range test.orders {
+			o.ID = id
+			orders = append(orders, o)
+		}
+		r := Result{Test: "L2", Settings: Test{Outage: Duration(test.outage)}, Measures: map[string]float64{}}
+		r.judge(orders, test.asked)
 		got := strings.Join(r.Problems, "; ")
 		if (got == "") != (test.problem == "") || !strings.Contains(got, test.problem) {
 			t.Errorf("%s: got %q, want %q", test.name, got, test.problem)
@@ -96,23 +112,19 @@ func TestARunHasToSellWhatItSays(t *testing.T) {
 	}
 }
 
-// Payments was away when it was asked, and has never heard of the payment. The learner can pay again.
-func TestAPaymentThatIsGivenUpIsNotLost(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		outage        time.Duration
-		sold, givenUp int
-		problem       string
-	}{
-		{"in an outage", time.Minute, 9, 1, ""},
-		{"in a shop that works", 0, 9, 1, "only 9 orders"},
-		{"one more is gone", time.Minute, 8, 1, "only 8 orders"},
-	} {
-		r := Result{Test: "L4", Settings: Test{Outage: Duration(test.outage)}, Measures: map[string]float64{"payments_accepted.count": 10}}
-		r.judge(counts{givenUp: 5}, counts{completed: test.sold, givenUp: 5 + test.givenUp})
-		if got := strings.Join(r.Problems, "; "); (got == "") != (test.problem == "") || !strings.Contains(got, test.problem) {
-			t.Errorf("%s: got %q, want %q", test.name, got, test.problem)
+func TestK6NamesThePayments(t *testing.T) {
+	const first, second = "019b5a3e-0000-7000-8000-000000000001", "019b5a3e-0000-7000-8000-000000000002"
+	asked := payments{}
+	for _, line := range []string{"payment asked " + first, "payment asked " + second, "payment accepted " + first} {
+		if !asked.read(`time="2026-12-26T01:00:00Z" level=info msg="` + line + `" source=console`) {
+			t.Errorf("%q was not read", line)
 		}
+	}
+	if asked.read(`time="2026-12-26T01:00:00Z" level=info msg=started source=console`) {
+		t.Error("the start is no payment")
+	}
+	if want := (payments{first: true, second: false}); !maps.Equal(asked, want) {
+		t.Errorf("got %v, want %v", asked, want)
 	}
 }
 

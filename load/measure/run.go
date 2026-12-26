@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -91,10 +93,6 @@ func (s *Shop) traffic(ctx context.Context, p Protocol, r Run, result *Result) e
 	if _, err := s.start(ctx, seed); err != nil {
 		return err
 	}
-	before, err := s.orders(ctx)
-	if err != nil {
-		return err
-	}
 	work, err := os.MkdirTemp("", "everything-ms-load-")
 	if err != nil {
 		return err
@@ -113,17 +111,18 @@ func (s *Shop) traffic(ctx context.Context, p Protocol, r Run, result *Result) e
 	case "L6":
 		event = func(ctx context.Context, _ time.Time) error { return s.restartBroker(ctx, r, result) }
 	}
-	if err := s.k6(ctx, p, r, work, event); err != nil {
+	asked := payments{}
+	if err := s.k6(ctx, p, r, work, asked, event); err != nil {
 		return err
 	}
 	if err := readSummary(filepath.Join(work, "summary.json"), result.Measures); err != nil {
 		return err
 	}
-	after, err := s.settle(ctx, result)
+	orders, err := s.settle(ctx, result)
 	if err != nil {
 		return err
 	}
-	result.judge(before, after)
+	result.judge(orders, asked)
 	if r.ID == "L2" {
 		result.Measures["held_rate"] = held(result.Measures, r.Test)
 	}
@@ -172,8 +171,9 @@ func (s *Shop) visitors(ctx context.Context, work string, people int) error {
 	return nil
 }
 
-// k6 sends the visitors. event happens to the shop meanwhile, some time after the measurement began.
-func (s *Shop) k6(ctx context.Context, p Protocol, r Run, work string, event func(context.Context, time.Time) error) error {
+// k6 sends the visitors, and writes into asked what they wanted to pay. event happens to the shop meanwhile,
+// some time after the measurement began.
+func (s *Shop) k6(ctx context.Context, p Protocol, r Run, work string, asked payments, event func(context.Context, time.Time) error) error {
 	script, address := "mixed.js", "http://market:8080"
 	switch r.ID {
 	case "L2":
@@ -210,6 +210,9 @@ func (s *Shop) k6(ctx context.Context, p Protocol, r Run, work string, event fun
 	happened := make(chan error, 1)
 	said, first := []string{}, true
 	for lines := bufio.NewScanner(output); lines.Scan(); {
+		if asked.read(lines.Text()) {
+			continue
+		}
 		if first && strings.Contains(lines.Text(), "started") {
 			first = false
 			began := time.Now().Add(time.Duration(p.WarmUp))
@@ -311,68 +314,121 @@ func (s *Shop) restartBroker(ctx context.Context, r Run, result *Result) error {
 	return <-restarted
 }
 
-// counts is what the database knows about the orders.
-type counts struct{ completed, moving, givenUp int } // givenUp: nobody has ever heard of the accepted payment
+// payments are the orders that a visitor asked to pay for. The value tells whether the shop said yes.
+//
+// k6 names them one by one, because two totals cannot be compared: when L2 ends early, k6 breaks off every
+// request at once. The shop still completes some of those orders, and no visitor has counted them.
+type payments map[string]bool
 
-func (s *Shop) orders(ctx context.Context) (c counts, err error) {
+var paymentLine = regexp.MustCompile(`msg="payment (asked|accepted) ([0-9a-f-]{36})"`)
+
+// read takes a line of k6 and tells whether it was about a payment, see shop.js.
+func (p payments) read(line string) bool {
+	found := paymentLine.FindStringSubmatch(line)
+	if found == nil {
+		return false
+	}
+	order, accepted := found[2], found[1] == "accepted"
+	p[order] = p[order] || accepted
+	return true
+}
+
+// order is what the database knows about an order of this run.
+type order struct {
+	ID        string
+	Completed bool
+	Moving    bool
+	GivenUp   bool // nobody has ever heard of the accepted payment
+}
+
+// orders returns those that were made since the run began, so none of the seed.
+func (s *Shop) orders(ctx context.Context, began time.Time) ([]order, error) {
 	db, err := s.connect(ctx, s.mainDatabase())
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	defer func() { _ = db.Close(ctx) }()
-	sql := `SELECT count(*) FILTER (WHERE status = 'completed'),
-		count(*) FILTER (WHERE status IN ('paid', 'refund_pending') OR payment_status = 'processing'),
-		count(*) FILTER (WHERE payment_failure_code IN ('not_started', 'not_received')) FROM ordering.orders`
+	sql := `SELECT id::text, status = 'completed' AS completed,
+		(status IN ('paid', 'refund_pending') OR payment_status = 'processing') IS TRUE AS moving,
+		(payment_failure_code IN ('not_started', 'not_received')) IS TRUE AS given_up FROM ordering.orders WHERE created_at >= $1`
 	if s.stage == 1 {
-		sql = `SELECT count(*) FILTER (WHERE status = 'completed'), count(*) FILTER (WHERE status IN ('paid', 'refund_pending')
-			OR id IN (SELECT order_id FROM payments WHERE status = 'processing')),
-			count(*) FILTER (WHERE id IN (SELECT order_id FROM payments WHERE failure_code IN ('not_started', 'not_received'))) FROM orders`
+		sql = `SELECT id::text, status = 'completed' AS completed,
+			status IN ('paid', 'refund_pending') OR id IN (SELECT order_id FROM payments WHERE status = 'processing') AS moving,
+			id IN (SELECT order_id FROM payments WHERE failure_code IN ('not_started', 'not_received')) AS given_up FROM orders WHERE created_at >= $1`
 	}
-	return c, db.QueryRow(ctx, sql).Scan(&c.completed, &c.moving, &c.givenUp)
+	rows, err := db.Query(ctx, sql, began)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[order])
 }
 
 // settle waits until no order is on its way any more. What still moves after five minutes is stuck.
-func (s *Shop) settle(ctx context.Context, result *Result) (c counts, err error) {
-	began := time.Now()
+func (s *Shop) settle(ctx context.Context, result *Result) (orders []order, err error) {
+	began, moving := time.Now(), 0
 	for {
-		if c, err = s.orders(ctx); err != nil || c.moving == 0 || time.Since(began) > 5*time.Minute || ctx.Err() != nil {
+		orders, err = s.orders(ctx, result.Started)
+		moving = 0
+		for _, o := range orders {
+			if o.Moving {
+				moving++
+			}
+		}
+		if err != nil || moving == 0 || time.Since(began) > 5*time.Minute || ctx.Err() != nil {
 			break
 		}
 		wait(ctx, 2*time.Second)
 	}
-	result.Measures["stuck_orders"] = float64(c.moving)
+	result.Measures["stuck_orders"] = float64(moving)
 	result.Measures["settled_after_s"] = time.Since(began).Seconds()
-	return c, errors.Join(err, ctx.Err())
+	return orders, errors.Join(err, ctx.Err())
 }
 
-// judge compares what the visitors were told with what the database holds. Status codes alone would
-// also be fine in a shop that sells nothing.
-func (r *Result) judge(before, after counts) {
-	accepted, sold := int(r.Measures["payments_accepted.count"]), after.completed-before.completed
+// judge compares what the visitors were told with what the database holds, order by order. Status codes
+// alone would also be fine in a shop that sells nothing.
+func (r *Result) judge(orders []order, asked payments) {
+	sold, accepted, unknown := 0, 0, 0
+	if r.Settings.Outage > 0 {
+		r.Measures["payments_given_up"] = 0
+	}
+	left := maps.Clone(asked) // without the orders that are accounted for
+	for _, o := range orders {
+		if o.Completed {
+			sold++
+			if _, ok := asked[o.ID]; !ok {
+				unknown++
+			}
+		}
+		// During an outage payments may never hear of an accepted payment. No money moves, and a minute later
+		// the learner can pay again, see docs/adr/0007. In every other run that is a mistake.
+		givenUp := o.GivenUp && r.Settings.Outage > 0
+		if givenUp && asked[o.ID] {
+			r.Measures["payments_given_up"]++
+		}
+		if o.Completed || o.Moving || givenUp {
+			delete(left, o.ID)
+		}
+	}
+	lost := 0
+	for order, yes := range asked {
+		if yes {
+			accepted++
+		}
+		if left[order] {
+			lost++
+		}
+	}
 	r.Measures["sold"] = float64(sold)
+	r.Measures["payments_accepted.count"] = float64(accepted)
+	r.Measures["payments_unanswered"] = float64(len(asked) - accepted) // broken off, refused or failed. The shop may have sold them
 	if sold == 0 {
 		r.problem("nobody has bought anything")
 	}
-	found := sold + after.moving
-	if r.Settings.Outage > 0 {
-		// During an outage payments may never hear of an accepted payment. No money moves, and a minute later
-		// the learner can pay again, see docs/adr/0007. In every other run that is a mistake.
-		givenUp := after.givenUp - before.givenUp
-		r.Measures["payments_given_up"] = float64(givenUp)
-		found += givenUp
+	if lost > 0 {
+		r.problem("%d payments were accepted, and %d of their orders are not completed", accepted, lost)
 	}
-	if found < accepted {
-		r.problem("%d payments were accepted, and only %d orders are completed", accepted, sold)
-	}
-	// A visitor whose answer got lost does not count as accepted, and may still get the course.
-	lost := 0.0
-	for name, value := range r.Measures {
-		if strings.HasSuffix(name, "_failed.passes") { // k6 counts here how often "failed" was true
-			lost += value
-		}
-	}
-	if sold > accepted && lost == 0 {
-		r.problem("%d orders are completed, and only %d payments were accepted", sold, accepted)
+	if unknown > 0 {
+		r.problem("%d orders are completed, and nobody asked to pay for %d of them", sold, unknown)
 	}
 	if (r.Test == "L1" || r.Test == "L3") && r.Measures["dropped_iterations.count"] > 0 {
 		r.problem("%g visitors were not sent, so the rate was not the same as in the other stages", r.Measures["dropped_iterations.count"])

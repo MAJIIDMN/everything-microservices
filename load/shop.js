@@ -20,10 +20,13 @@ for (const flow of flows) {
     failedAt: new Trend(`${flow}_failed_at_s`), // seconds since the measurement began
   }
 }
-const accepted = new Counter('payments_accepted') // also those of the warm-up, to compare with the database
 const completed = new Counter('orders_completed')
 const unfinished = new Counter('orders_unfinished') // not completed within the time that somebody would wait
 const completion = new Trend('completion_ms') // from the click on "pay" until the page shows the course
+
+// The runner compares these lines with the database, also those of the warm-up. An order that was asked for and not
+// accepted has no answer: k6 breaks off every visitor when a threshold ends the run.
+const payment = (what, order) => console.log(`payment ${what} ${order}`)
 
 const elapsed = () => (Date.now() - exec.scenario.startTime) / 1000
 
@@ -91,10 +94,12 @@ export function checkout(observe) {
     added = ask('checkout', observe, 'PUT', `/v1/cart/items/${pick(courses, salt).id}`, [200, 409])
   }
   const order = ask('checkout', observe, 'POST', '/v1/orders', [201], { expected_total: added.json('total') }, { 'Idempotency-Key': crypto.randomUUID() })
-  const path = `/v1/orders/${order.json('id')}`
+  const id = order.json('id')
+  const path = `/v1/orders/${id}`
   const clicked = Date.now()
+  payment('asked', id)
   ask('checkout', observe, 'POST', `${path}/payment`, [202], { payment_token: 'tok_ok' })
-  accepted.add(1)
+  payment('accepted', id)
   while (Date.now() - clicked < 15000) {
     sleep(0.05)
     if (ask('checkout', observe, 'GET', path, [200]).json('status') === 'completed') {
