@@ -46,4 +46,4 @@ After a break the service finds its way back from the events that waited at the 
 - While both places work, which ends with `market retire recommendations`, every event is handled twice. That is a cost of stage 3 in the measurements.
 - A service that stays away for long makes the broker keep all of its events. At 256 MB the broker refuses new ones, and then no purchase goes on. Whoever switches the service off for good has to delete its consumer, see [the runbook](../RUNBOOK.md).
 - Access tokens from before this change are not valid any more. The pages get a new one by themselves.
-- The time that the copy takes with many sales is to be determined, measured at the end, on all three stages.
+- With 200,000 orders and traffic, copy, comparison and the new route took a median of 16.0 s in three runs (11.0 to 23.5), see the [comparison](../COMPARISON.md). The service then failed every request for about a minute, because its database had no statistics yet, see [ADR 0030](0030-gaps-stay-in-the-comparison.md).
